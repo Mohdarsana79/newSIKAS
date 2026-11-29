@@ -23,8 +23,17 @@ import RkasAiReviewModal from '@/Components/Rkas/RkasAiReviewModal';
 import ArkasUraianSelect, { ArkasCatalogItem, ArkasPtkItem } from '@/Components/Rkas/ArkasUraianSelect';
 import ArkasAwalPreviewModal from '@/Components/Rkas/ArkasAwalPreviewModal';
 import ArkasSyncReportModal, { ArkasSyncReport } from '@/Components/Rkas/ArkasSyncReportModal';
+import RkasCompactBudgetStrip from '@/Components/Rkas/RkasCompactBudgetStrip';
+import RkasPergeseranCards from '@/Components/Rkas/RkasPergeseranCards';
+import RkasPergeseranHistoryModal from '@/Components/Rkas/RkasPergeseranHistoryModal';
+import RkasPergeseranPendingBanner from '@/Components/Rkas/RkasPergeseranPendingBanner';
+import BulanSelect from '@/Components/Rkas/BulanSelect';
+import RkasSecondaryActionBar from '@/Components/Rkas/RkasSecondaryActionBar';
+import SatuanCombobox from '@/Components/Rkas/SatuanCombobox';
+import { ActivePergeseranSession, PendingPergeseranSession, PergeseranCategoryKey, sumRkasItemsTotal } from '@/Components/Rkas/pergeseranTypes';
 import { useArkasSyncState } from '@/Hooks/useArkasSyncState';
-import { AlertTriangle, ArrowLeft, ArrowLeftRight, Brain, CheckCircle2, Clock, MessageSquare } from 'lucide-react';
+import useVariantRoute from '@/Hooks/useVariantRoute';
+import { AlertTriangle, ArrowLeft, ArrowLeftRight, CheckCircle2, Clock, MessageSquare } from 'lucide-react';
 
 interface Option {
     id: number;
@@ -44,6 +53,8 @@ interface RkasItem {
     program: string;
     kegiatan: string;
     rekening: string;
+    kode_rekening?: string;
+    pergeseran_category?: PergeseranCategoryKey;
     uraian: string;
     uraian_arkas?: string | null;
     id_barang_arkas?: string | null;
@@ -52,6 +63,7 @@ interface RkasItem {
     satuan: string;
     harga: string;
     total: string;
+    total_raw?: number;
     bulan: string;
     reviewable_type?: string;
     review?: RkasItemReviewData | null;
@@ -80,9 +92,14 @@ interface Props extends Record<string, unknown> {
         referensi_prev_year?: number | null;
         tahun: string;
         pagu_total: string;
+        pagu_total_raw?: number;
         sumber_dana: string;
         status: string;
         status_persetujuan?: string;
+        disahkan_otomatis?: boolean;
+        diajukan_user?: { id: number; name: string } | null;
+        tanggal_pengajuan?: string | null;
+        catatan_pengajuan?: string | null;
         persetujuan_user?: { id: number; name: string } | null;
         tanggal_persetujuan?: string | null;
         catatan_persetujuan?: string | null;
@@ -94,6 +111,10 @@ interface Props extends Record<string, unknown> {
     kegiatanOptions: Option[];
     rekeningOptions: Option[];
     satuanOptions?: string[];
+    activePergeseran?: ActivePergeseranSession | null;
+    pendingPergeseran?: PendingPergeseranSession | null;
+    hasKepalaSekolahApprover?: boolean;
+    pergeseranHistoryCount?: number;
     routePrefix?: string;
     flash?: {
         success?: string | null;
@@ -103,12 +124,44 @@ interface Props extends Record<string, unknown> {
     };
 }
 
-export default function Index({ auth, anggaran, items, months, kegiatanOptions, rekeningOptions, satuanOptions = [], routePrefix = '', flash }: PageProps<Props>) {
+export default function Index({ auth, anggaran, items, months, kegiatanOptions, rekeningOptions, satuanOptions = [], activePergeseran = null, pendingPergeseran = null, hasKepalaSekolahApprover = false, pergeseranHistoryCount = 0, routePrefix = '', flash }: PageProps<Props>) {
+    const vRoute = useVariantRoute();
     const isKepalaSekolah = Boolean(auth?.user?.is_kepala_sekolah || auth?.user?.role === 'kepala_sekolah');
+    const canApproveRkas = Boolean(auth?.permissions?.abilities?.rkas_approve);
+    const hasPenganggaranWrite = auth?.permissions?.modules
+        ? auth.permissions.modules.penganggaran === 'write'
+        : Boolean(auth?.user?.is_bendahara);
+    const canWriteRkas = Boolean(!isKepalaSekolah && hasPenganggaranWrite);
     const [localItems, setLocalItems] = useState<RkasItem[]>(items);
     const [reviewItem, setReviewItem] = useState<RkasItem | null>(null);
     const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
     const [isAiReviewOpen, setIsAiReviewOpen] = useState(false);
+    const [isStartingPergeseran, setIsStartingPergeseran] = useState(false);
+    const [isPergeseranHistoryOpen, setIsPergeseranHistoryOpen] = useState(false);
+    const isPergeseranActive = Boolean(activePergeseran);
+    const isPendingPergeseran = Boolean(pendingPergeseran);
+    const isPendingRkasApproval = anggaran.status_persetujuan === 'menunggu_pengesahan';
+    const isMutationLocked = isPendingPergeseran || isPendingRkasApproval;
+
+    const handleStartPergeseran = () => {
+        if (isKepalaSekolah || isStartingPergeseran || isPergeseranActive || isMutationLocked) return;
+        setIsStartingPergeseran(true);
+        router.post(
+            vRoute('rkas-perubahan.pergeseran.start', anggaran.id),
+            {},
+            {
+                preserveScroll: true,
+                onError: (errors) => {
+                    const errMsg = errors.pergeseran || errors.message || Object.values(errors)[0];
+                    if (errMsg) {
+                        setAlertMessage(String(errMsg));
+                        setIsAlertModalOpen(true);
+                    }
+                },
+                onFinish: () => setIsStartingPergeseran(false),
+            },
+        );
+    };
 
     useEffect(() => {
         setLocalItems(items);
@@ -487,10 +540,10 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
         }
 
         // Validasi Input Kosong pada Card Bulan
-        const hasEmptyAllocation = data.alokasi.some(a => !a.quantity || !a.unit);
+        const hasEmptyAllocation = data.alokasi.some(a => !a.month || !a.quantity || !a.unit);
         if (hasEmptyAllocation) {
             setShowValidationErrors(true);
-            setAlertMessage("Mohon lengkapi Jumlah dan Satuan pada bagian detail bulan.");
+            setAlertMessage("Mohon lengkapi Bulan, Jumlah, dan Satuan pada bagian detail bulan.");
             setIsAlertModalOpen(true);
             return;
         }
@@ -619,6 +672,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
         const val = Number(curr.total.replace(/[^0-9,-]+/g, "").replace(",", "."));
         return acc + (isNaN(val) ? 0 : val);
     }, 0);
+    const dianggarkanTotal = useMemo(() => sumRkasItemsTotal(localItems), [localItems]);
 
     return (
         <AuthenticatedLayout>
@@ -652,17 +706,19 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                     subtitle={`${anggaran.sumber_dana} · Tahun Anggaran ${anggaran.tahun}`}
                     actions={
                         <>
-                            <Link
-                                href={route(`${routePrefix}penganggaran.index`)}
-                                className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[11px] font-extrabold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-slate-50 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 dark:hover:text-white"
-                            >
-                                <ArrowLeft className="h-4 w-4" />
-                                Kembali
-                            </Link>
                             {!isKepalaSekolah && (
                                 <>
                                     <PrimaryButton
+                                        disabled={isMutationLocked}
+                                        title={
+                                            isPendingRkasApproval
+                                                ? 'Pengajuan RKAS Perubahan sedang menunggu pengesahan Kepala Sekolah'
+                                                : isPendingPergeseran
+                                                  ? 'Pergeseran sedang menunggu pengesahan Kepala Sekolah'
+                                                  : undefined
+                                        }
                                         onClick={() => {
+                                            if (isMutationLocked) return;
                                             reset();
                                             setBatasAtasArkas(null);
                                             setSelectedArkasUnit('');
@@ -679,55 +735,36 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                     </PrimaryButton>
 
                                     <button
-                                        onClick={handleCheckArkas}
-                                        disabled={isCheckingArkas}
-                                        className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-200 bg-pastel-mint px-3.5 py-2.5 text-[11px] font-extrabold text-emerald-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-400/20 dark:bg-mint/10 dark:text-emerald-300 dark:hover:bg-mint/15"
+                                        type="button"
+                                        onClick={handleStartPergeseran}
+                                        disabled={isStartingPergeseran || isPergeseranActive || isMutationLocked}
+                                        title={
+                                            isPendingRkasApproval
+                                                ? 'Pengajuan RKAS Perubahan sedang menunggu pengesahan Kepala Sekolah'
+                                                : undefined
+                                        }
+                                        className={`inline-flex items-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-[11px] font-extrabold shadow-sm transition ${
+                                            isPergeseranActive
+                                                ? 'border-sky-300 bg-sky-50 text-sky-700 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-300'
+                                                : isPendingPergeseran
+                                                  ? 'border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-300'
+                                                  : 'border-sky-200 bg-pastel-sky text-sky-700 hover:-translate-y-0.5 hover:bg-sky-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-sky-400/25 dark:bg-sky/10 dark:text-sky-300 dark:hover:bg-sky/20'
+                                        }`}
                                     >
-                                        {isCheckingArkas ? (
-                                            <svg className="animate-spin h-4 w-4 text-emerald-600 dark:text-emerald-300" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                                            </svg>
-                                        ) : (
-                                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                            </svg>
-                                        )}
-                                        Tarik dari ARKAS
+                                        <ArrowLeftRight className="h-4 w-4" />
+                                        {isStartingPergeseran
+                                            ? 'Memulai...'
+                                            : isPergeseranActive
+                                              ? 'Pergeseran Aktif'
+                                              : isPendingPergeseran
+                                                ? 'Menunggu Kepsek'
+                                                : 'Pergeseran'}
                                     </button>
                                 </>
                             )}
 
-                            {/* Tombol Perubahan Disabled or Active Style */}
-                            <button disabled className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-2xl bg-slate-100 px-3.5 py-2.5 text-[11px] font-extrabold text-slate-400 dark:bg-white/5 dark:text-slate-500">
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                                </svg>
-                                Perubahan (Aktif)
-                            </button>
-
-                            {/* Tombol Record / Rekaman Perubahan */}
-                            <button
-                                onClick={handleShowLogs}
-                                className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-[11px] font-extrabold text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white"
-                            >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                Rekaman Perubahan
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => setIsAiReviewOpen(true)}
-                                className="inline-flex items-center gap-1.5 rounded-2xl border border-brand-500/20 bg-pastel-lavender px-3.5 py-2.5 text-[11px] font-extrabold text-brand-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-brand-500/15 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-300"
-                            >
-                                <Brain className="h-4 w-4" />
-                                Telaah AI
-                            </button>
-
                             <Link
-                                href={route(`${routePrefix}rkas-perubahan.summary`, anggaran.id)}
+                                href={vRoute('rkas-perubahan.summary', anggaran.id)}
                                 className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-900 px-3.5 py-2.5 text-[11px] font-extrabold text-white shadow-pill transition hover:-translate-y-0.5 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
                             >
                                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -739,6 +776,53 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                     }
                 />
 
+                {/* Baris 2: Strip Tombol Utilitas & Riwayat */}
+                <RkasSecondaryActionBar
+                    isPergeseranActive={isPergeseranActive || isMutationLocked}
+                    lockReason={
+                        isPendingRkasApproval
+                            ? 'Pengajuan RKAS Perubahan sedang menunggu pengesahan Kepala Sekolah'
+                            : isPendingPergeseran
+                              ? 'Pergeseran sedang menunggu pengesahan Kepala Sekolah'
+                              : 'Selesaikan atau batalkan sesi Pergeseran terlebih dahulu'
+                    }
+                    pergeseranHistoryCount={pergeseranHistoryCount}
+                    onOpenPergeseranHistory={() => setIsPergeseranHistoryOpen(true)}
+                    onOpenAiReview={() => setIsAiReviewOpen(true)}
+                    showArkasSync={!isKepalaSekolah}
+                    isCheckingArkas={isCheckingArkas}
+                    onCheckArkas={handleCheckArkas}
+                    onShowLogs={handleShowLogs}
+                />
+
+                {/* Panel Deteksi 3/4 Card Pergeseran (Tampil saat mode Pergeseran aktif) */}
+                <RkasPergeseranCards
+                    activePergeseran={activePergeseran}
+                    items={localItems}
+                    submitUrl={vRoute('rkas-perubahan.pergeseran.submit', anggaran.id)}
+                    cancelUrl={vRoute('rkas-perubahan.pergeseran.cancel', anggaran.id)}
+                    isReadOnly={isKepalaSekolah}
+                    hasKepalaSekolahApprover={hasKepalaSekolahApprover}
+                    onErrorMessage={(msg) => {
+                        setAlertMessage(msg);
+                        setIsAlertModalOpen(true);
+                    }}
+                />
+
+                {/* Panel Pengajuan Pergeseran Menunggu Pengesahan Kepala Sekolah */}
+                <RkasPergeseranPendingBanner
+                    pendingPergeseran={pendingPergeseran}
+                    canApprove={canApproveRkas}
+                    canWithdraw={canWriteRkas}
+                    approveUrl={vRoute('rkas-perubahan.pergeseran.approve', anggaran.id)}
+                    reviseUrl={vRoute('rkas-perubahan.pergeseran.revise', anggaran.id)}
+                    withdrawUrl={vRoute('rkas-perubahan.pergeseran.withdraw', anggaran.id)}
+                    onErrorMessage={(msg) => {
+                        setAlertMessage(msg);
+                        setIsAlertModalOpen(true);
+                    }}
+                />
+
                 {/* Banner Peringatan Soft-Guard Referensi Kode Tahun Anggaran */}
                 <ReferensiYearWarningBanner
                     tahun={anggaran.tahun}
@@ -748,96 +832,11 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                     routePrefix={routePrefix || ''}
                 />
 
-                {/* Banner Persetujuan Kepala Sekolah */}
-                <RkasApprovalBanner
-                    anggaran={anggaran}
-                    routePrefix={routePrefix}
-                    isKepalaSekolah={isKepalaSekolah}
-                    reviewStats={reviewStats}
-                />
-
-                {/* Kartu ringkas */}
-                <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                    {/* Pagu Card */}
-                    <div className="group sikas-card sikas-card-hover animate-rise relative overflow-hidden p-4" style={{ animationDelay: '60ms' }}>
-                        <div className="flex items-center gap-2.5">
-                            <IconTile tone="violet" size="md" className="transition-transform duration-300 group-hover:scale-110">
-                                <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                                    <path d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" />
-                                </svg>
-                            </IconTile>
-                            <div className="min-w-0">
-                                <p className="text-[11.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">Pagu Dana BOSP</p>
-                                <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">Total Anggaran Tahunan</p>
-                            </div>
-                        </div>
-                        <p className="mt-3 truncate text-sikas-num text-[19px] font-extrabold tracking-tight text-slate-900 dark:text-white">Rp {anggaran.pagu_total}</p>
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-white/5">
-                            <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">Status: {anggaran.status}</span>
-                            <span className="inline-flex items-center rounded-lg bg-slate-100 px-2 py-1 text-[9px] font-bold text-slate-500 dark:bg-white/5 dark:text-slate-400">{anggaran.tahun}</span>
-                        </div>
-                    </div>
-
-                    {/* Tahap 1 Card */}
-                    <div className="group sikas-card sikas-card-hover animate-rise relative overflow-hidden p-4" style={{ animationDelay: '110ms' }}>
-                        <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                                <IconTile tone="sky" size="md" className="transition-transform duration-300 group-hover:scale-110">
-                                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2" />
-                                        <path d="M9 3h6v4H9z" />
-                                        <path d="M9 12h6M9 16h4" />
-                                    </svg>
-                                </IconTile>
-                                <div className="min-w-0">
-                                    <p className="text-[11.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">Anggaran Tahap 1</p>
-                                    <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">{anggaran.tahap_1.periode}</p>
-                                    <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">(Semester 1)</p>
-                                </div>
-                            </div>
-                            <span className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-sky px-2 text-[9.5px] font-extrabold text-white shadow-sm">{anggaran.tahap_1.persen}</span>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-slate-400 dark:text-slate-500">Sisa Anggaran</span>
-                            <span className="text-sikas-num font-extrabold text-slate-900 dark:text-white">Rp {anggaran.tahap_1.sisa}</span>
-                        </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
-                            <div className="h-1.5 rounded-full bg-gradient-to-r from-sky to-brand-500" style={{ width: '100%' }}></div>
-                        </div>
-                    </div>
-
-                    {/* Tahap 2 Card */}
-                    <div className="group sikas-card sikas-card-hover animate-rise relative overflow-hidden p-4 md:col-span-2 xl:col-span-1" style={{ animationDelay: '160ms' }}>
-                        <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                                <IconTile tone="mint" size="md" className="transition-transform duration-300 group-hover:scale-110">
-                                    <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                    </svg>
-                                </IconTile>
-                                <div className="min-w-0">
-                                    <p className="text-[11.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">Anggaran Tahap 2</p>
-                                    <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">{anggaran.tahap_2.periode}</p>
-                                    <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">(Semester 2)</p>
-                                </div>
-                            </div>
-                            <span className="inline-flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full bg-mint px-2 text-[9.5px] font-extrabold text-white shadow-sm">{anggaran.tahap_2.persen}</span>
-                        </div>
-                        <div className="mt-3 flex items-center justify-between gap-2 text-[11px]">
-                            <span className="font-semibold text-slate-400 dark:text-slate-500">Sisa Anggaran</span>
-                            <span className="text-sikas-num font-extrabold text-slate-900 dark:text-white">Rp {anggaran.tahap_2.sisa}</span>
-                        </div>
-                        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
-                            <div className="h-1.5 rounded-full bg-gradient-to-r from-mint to-emerald-400" style={{ width: '100%' }}></div>
-                        </div>
-                    </div>
-                </div>
-
-                {/* Toolbar filter & pencarian */}
+                {/* Toolbar filter, ringkasan pagu & pencarian */}
                 <div className="animate-rise" style={{ animationDelay: '170ms' }}>
                     <Surface padding="sm">
                         <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex min-w-0 items-center gap-2.5">
                                 <IconTile tone="ink" size="sm">
                                     <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                                         <rect x="3" y="4" width="18" height="18" rx="3" />
@@ -845,31 +844,53 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                     </svg>
                                 </IconTile>
                                 <div className="min-w-0">
-                                    <h2 className="text-[12.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">Periode Anggaran {anggaran.tahun} (Perubahan)</h2>
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        <h2 className="text-[12.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">Periode Anggaran {anggaran.tahun} (Perubahan)</h2>
+                                        <RkasApprovalBanner
+                                            scope="rkas_perubahan"
+                                            anggaran={anggaran}
+                                            currentUserId={auth?.user?.id ?? null}
+                                            isKepalaSekolah={isKepalaSekolah}
+                                            canApprove={canApproveRkas}
+                                            canSubmit={canWriteRkas}
+                                            hasKepalaSekolahApprover={hasKepalaSekolahApprover}
+                                            itemsCount={localItems.length}
+                                            dianggarkanTotal={dianggarkanTotal}
+                                            isPergeseranBusy={isPergeseranActive || isPendingPergeseran}
+                                            reviewStats={reviewStats}
+                                            onErrorMessage={(msg) => {
+                                                setAlertMessage(msg);
+                                                setIsAlertModalOpen(true);
+                                            }}
+                                        />
+                                    </div>
                                     <p className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
                                         {filteredItems.length} baris data{selectedMonth ? ` · ${selectedMonth}` : ''}
                                     </p>
                                 </div>
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <div className="relative w-full md:w-64">
-                                    <input
-                                        type="text"
-                                        placeholder="Cari..."
-                                        value={searchQuery}
-                                        onChange={(e) => setSearchQuery(e.target.value)}
-                                        className="w-full rounded-xl border border-slate-200/90 bg-white py-2 pl-9 pr-3 text-[11.5px] font-semibold text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                    />
-                                    <svg className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                                    </svg>
-                                </div>
-                                <div className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-right dark:border-white/5 dark:bg-white/5">
-                                    <span className="block text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Dianggarkan </span>
-                                    <span className="block text-sikas-num text-[12px] font-extrabold text-slate-900 dark:text-white">Rp {items.reduce((acc, curr) => acc + parseInt(curr.total.replace(/\./g, ''), 10), 0).toLocaleString('id-ID')}</span>
-                                </div>
+                            <div className="relative w-full md:w-64">
+                                <input
+                                    type="text"
+                                    placeholder="Cari..."
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    className="w-full rounded-xl border border-slate-200/90 bg-white py-2 pl-9 pr-3 text-[11.5px] font-semibold text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
+                                />
+                                <svg className="absolute left-3 top-2.5 h-4 w-4 text-slate-400 dark:text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                                </svg>
                             </div>
                         </div>
+
+                        {/* Strip Ringkas Pagu BOSP, Tahap 1, Tahap 2 & Dianggarkan (permanen di header tabs bulan) */}
+                        <RkasCompactBudgetStrip
+                            tahun={anggaran.tahun}
+                            paguTotal={anggaran.pagu_total}
+                            tahap1={anggaran.tahap_1}
+                            tahap2={anggaran.tahap_2}
+                            dianggarkanTotal={dianggarkanTotal}
+                        />
 
                         {/* Month Filters */}
                         <div className="mt-3 flex flex-wrap gap-1.5">
@@ -1122,7 +1143,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                                                 {isKepalaSekolah ? 'Telaah / Komentar' : 'Catatan Kepsek'}
                                                                             </button>
                                                                         )}
-                                                                        {!isKepalaSekolah && !isBelanja && (
+                                                                        {!isKepalaSekolah && !isBelanja && !isMutationLocked && (
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={(e) => {
@@ -1153,7 +1174,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                                             </svg>
                                                                             Detail
                                                                         </button>
-                                                                        {!isKepalaSekolah && !isBelanja && (
+                                                                        {!isKepalaSekolah && !isBelanja && !isMutationLocked && (
                                                                             <Dropdown.Link as="button" href="#" onClick={(e) => {
                                                                                 e.preventDefault();
                                                                                 handleSisip(item.id);
@@ -1190,7 +1211,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
             </div>
 
             {/* Modal Tambah / Edit RKAS */}
-            <Modal show={isModalOpen} onClose={() => { if (!isAlertModalOpen && !isDeleteModalOpen) closeModal(); }} maxWidth="2xl">
+            <Modal show={isModalOpen} onClose={() => { if (!isAlertModalOpen && !isDeleteModalOpen) closeModal(); }} maxWidth="5xl">
                 <div className="relative overflow-hidden">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/[0.08]" />
                     <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
@@ -1425,19 +1446,17 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                 )}
 
                                                 <div className="mb-3 grid grid-cols-2 gap-3">
-                                                    <select
-                                                        className={`h-9 w-full rounded-xl border bg-white px-3 py-1 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:bg-[#1b1829] dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10 ${hasSpent ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:border-white/10 dark:bg-slate-900 dark:text-slate-500' : 'border-slate-200/90 dark:border-white/10'}`}
+                                                    <BulanSelect
                                                         value={alloc.month}
-                                                        onChange={(e) => updateAllocation(index, 'month', e.target.value)}
+                                                        onChange={(val) => updateAllocation(index, 'month', val)}
+                                                        months={monthOptions}
+                                                        excludedMonths={data.alokasi
+                                                            .filter((_, i) => i !== index)
+                                                            .map((a) => a.month)}
+                                                        placeholder="Pilih Bulan"
                                                         disabled={hasSpent}
-                                                    >
-                                                        <option value="" className="bg-white text-slate-800 dark:bg-[#15131f] dark:text-slate-100">Pilih Bulan</option>
-                                                        {monthOptions.map(m => {
-                                                            const isSelectedElsewhere = data.alokasi.some((a, i) => i !== index && a.month === m);
-                                                            if (isSelectedElsewhere) return null;
-                                                            return <option key={m} value={m} className="bg-white text-slate-800 dark:bg-[#15131f] dark:text-slate-100">{m}</option>;
-                                                        })}
-                                                    </select>
+                                                        hasError={showValidationErrors && !alloc.month}
+                                                    />
                                                     <div className="flex items-center justify-end rounded-xl border border-slate-100 bg-slate-50 px-3 text-[11.5px] font-extrabold text-slate-700 text-sikas-num dark:border-white/5 dark:bg-white/5 dark:text-slate-200">
                                                         Rp {new Intl.NumberFormat('id-ID').format(
                                                             (Number(alloc.quantity) || 0) * (Number(data.harga_satuan) || 0)
@@ -1463,21 +1482,14 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                             disabled={isLunas}
                                                         />
                                                     </div>
-                                                    <input
-                                                        type="text"
-                                                        list="arkas-ref-satuans"
-                                                        className={`h-9 w-full rounded-xl border bg-white px-3 text-[11.5px] font-semibold text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10 
-                                                            ${(index > 0 || isLunas) ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:border-white/10 dark:bg-white/5 dark:text-slate-500' :
-                                                                (showValidationErrors && !alloc.unit
-                                                                    ? 'border-rose-400 bg-rose-50 focus:border-rose-400 focus:ring-rose-200/60 dark:border-rose-500/50 dark:bg-rose-500/10'
-                                                                    : 'border-slate-200/90 dark:border-white/10')
-                                                            }
-                                                        `}
-                                                        placeholder="Satuan"
+                                                    <SatuanCombobox
                                                         value={alloc.unit}
-                                                        onChange={(e) => updateAllocation(index, 'unit', e.target.value)}
+                                                        onChange={(val) => updateAllocation(index, 'unit', val)}
+                                                        options={satuanOptions}
+                                                        placeholder="Satuan"
                                                         readOnly={index > 0 || isLunas}
                                                         disabled={isLunas}
+                                                        hasError={showValidationErrors && !alloc.unit}
                                                     />
                                                 </div>
                                             </div>
@@ -1498,13 +1510,6 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                         </button>
                                     )}
                                 </div>
-                                {satuanOptions.length > 0 && (
-                                    <datalist id="arkas-ref-satuans">
-                                        {satuanOptions.map((sat) => (
-                                            <option key={sat} value={sat} />
-                                        ))}
-                                    </datalist>
-                                )}
                             </div>
 
                             <div className="flex justify-end gap-3 border-t border-slate-100 pt-4 dark:border-white/5">
@@ -1861,6 +1866,15 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                 report={syncReport}
                 onClose={() => setIsSyncReportOpen(false)}
                 onFilterUnpaired={activateUnpairedFilter}
+            />
+
+            {/* Modal Riwayat Pergeseran Anggaran */}
+            <RkasPergeseranHistoryModal
+                show={isPergeseranHistoryOpen}
+                historyUrl={vRoute('rkas-perubahan.pergeseran.history', anggaran.id)}
+                scopeTitle={anggaran.sumber_dana}
+                tahun={anggaran.tahun}
+                onClose={() => setIsPergeseranHistoryOpen(false)}
             />
         </AuthenticatedLayout>
     );

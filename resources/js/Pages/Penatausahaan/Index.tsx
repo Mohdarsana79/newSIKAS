@@ -20,6 +20,7 @@ import Surface from '@/Components/ui/Surface';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import EmptyState from '@/Components/ui/EmptyState';
+import MobilePenatausahaanIndexView from '@/Components/Mobile/MobilePenatausahaanIndexView';
 
 interface PenerimaanRecord {
     id: number;
@@ -428,7 +429,35 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
         <AuthenticatedLayout>
             <Head title="Penatausahaan" />
 
-            <div className="space-y-4">
+            {/* Tampilan Android / Mobile Finora (< md) */}
+            <MobilePenatausahaanIndexView
+                activeTab={activeTab}
+                tahun={tahun}
+                penganggaranList={penganggaranList}
+                statusPerTahun={statusPerTahun}
+                months={months}
+                penerimaanData={penerimaanData}
+                selectedPenganggaranId={currentPenganggaranId}
+                onSelectPenganggaran={(id) => {
+                    setCurrentPenganggaranId(id);
+                    fetchPenerimaanData(id);
+                }}
+                onOpenPenerimaanModal={(id) => {
+                    resetArkasPenerimaanState();
+                    setCurrentPenganggaranId(id);
+                    setIsModalOpen(true);
+                    setShowCreateForm(false);
+                    reset();
+                    clearErrors();
+                    setData((prev) => ({ ...prev, penganggaran_id: String(id) }));
+                    fetchPenerimaanData(id);
+                }}
+                onOpenArkasBkuModal={handleOpenArkasBkuModal}
+                onValidation={() => setIsValidationOpen(true)}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -604,7 +633,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
             </div>
 
             {/* Modal Penerimaan Dana */}
-            <Modal show={isModalOpen} onClose={closeModal} maxWidth="2xl">
+            <Modal show={isModalOpen} onClose={closeModal} maxWidth="2xl" panelClassName="!overflow-visible">
                 <div className="relative overflow-visible rounded-[26px] bg-white dark:bg-[#15131F]">
                     {/* Layer efek blur dekoratif yang di-clip terpisah */}
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
@@ -886,23 +915,53 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                     <div className="space-y-3.5">
                                         <div>
                                             <InputLabel htmlFor="sumber_dana" value="Sumber Dana" />
-                                            <select
-                                                id="sumber_dana"
-                                                className="mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                                value={data.sumber_dana}
-                                                onChange={(e: any) => setData('sumber_dana', e.target.value)}
-                                                required
+                                            <div
+                                                role="radiogroup"
+                                                aria-label="Pilih Sumber Dana"
+                                                className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2"
                                             >
-                                                <option value="">Pilih Sumber Dana</option>
                                                 {sumberDanaOptions.map((opt: string) => {
                                                     const isRecorded = recordedSumberDanaSet.has(opt);
+                                                    const isSelected = data.sumber_dana === opt;
                                                     return (
-                                                        <option key={opt} value={opt} disabled={isRecorded}>
-                                                            {isRecorded ? `${opt} (Sudah tercatat)` : opt}
-                                                        </option>
+                                                        <button
+                                                            key={opt}
+                                                            type="button"
+                                                            disabled={isRecorded}
+                                                            onClick={() => setData('sumber_dana', opt)}
+                                                            className={`flex items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-3 text-left transition-all ${
+                                                                isRecorded
+                                                                    ? 'cursor-not-allowed border-slate-100 bg-slate-100/70 opacity-65 dark:border-white/5 dark:bg-white/[0.02]'
+                                                                    : isSelected
+                                                                      ? 'border-emerald-500 bg-emerald-50/90 shadow-sm ring-2 ring-emerald-500/20 dark:border-lime-400 dark:bg-lime-400/10 dark:ring-lime-400/20'
+                                                                      : 'border-slate-200/90 bg-white hover:border-brand-300 hover:bg-slate-50/70 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-white/20'
+                                                            }`}
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <p className="truncate text-[12px] font-extrabold text-slate-900 dark:text-white">
+                                                                    {opt}
+                                                                </p>
+                                                                <p className="mt-0.5 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                                                                    {isRecorded ? 'Sudah tercatat di BKU' : 'Ketuk untuk memilih'}
+                                                                </p>
+                                                            </div>
+                                                            {isRecorded ? (
+                                                                <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                                                                    Tercatat
+                                                                </span>
+                                                            ) : isSelected ? (
+                                                                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white dark:bg-lime-400 dark:text-slate-950">
+                                                                    <svg className="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                                                    </svg>
+                                                                </span>
+                                                            ) : (
+                                                                <span className="h-4 w-4 shrink-0 rounded-full border-2 border-slate-300 dark:border-slate-600" />
+                                                            )}
+                                                        </button>
                                                     );
                                                 })}
-                                            </select>
+                                            </div>
                                             <InputError message={errors.sumber_dana} className="mt-1.5" />
                                         </div>
 
@@ -997,7 +1056,11 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                     <SecondaryButton type="button" onClick={handleBackToList} disabled={processing}>
                                         Kembali
                                     </SecondaryButton>
-                                    <PrimaryButton type="submit" disabled={processing} className={processing ? 'opacity-25' : ''}>
+                                    <PrimaryButton
+                                        type="submit"
+                                        disabled={processing || !data.sumber_dana}
+                                        className={processing || !data.sumber_dana ? 'opacity-40' : ''}
+                                    >
                                         {processing ? 'Menyimpan...' : 'Simpan Penerimaan'}
                                     </PrimaryButton>
                                 </div>

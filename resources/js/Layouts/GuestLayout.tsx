@@ -209,27 +209,52 @@ export default function Guest({ children }: PropsWithChildren) {
                     </aside>
 
                     {/* Panel Kanan: Kanvas Ice-White Bersih + Kartu Formulir Putih */}
-                    <main className="relative flex min-w-0 flex-col items-center justify-center bg-[#F8FBFB] px-4 py-8 sm:px-8 lg:px-10 lg:py-12">
-                        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-                            <div className="auth-dots absolute inset-0 opacity-[0.45]" />
-                            <div className="absolute -bottom-28 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-[#8BE6DC]/25 blur-[95px]" />
-                        </div>
+                    <main className="relative flex min-w-0 flex-col items-center justify-start bg-[#F8FBFB] px-0 pb-8 pt-0 lg:justify-center lg:px-10 lg:py-12">
+                        {/* Hero Onboarding Mobile ala Layar 1 Finora (< lg) */}
+                        <div className="sikas-mobile-hero sikas-shimmer-line relative w-full overflow-hidden px-5 pb-12 pt-safe text-white lg:hidden">
+                            <div aria-hidden="true" className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-emerald-300/25 blur-2xl" />
+                            <div aria-hidden="true" className="pointer-events-none absolute -bottom-10 -left-8 h-32 w-32 rounded-full bg-lime-300/20 blur-2xl" />
 
-                        <div className="relative z-10 w-full min-w-0 max-w-[456px]">
-                            {/* Logo Mobile + Link Kembali */}
-                            <div className="auth-rise mb-7 flex items-center justify-between gap-3 lg:hidden">
+                            <div className="relative z-10 flex items-center justify-between pt-2">
                                 <Link href="/" aria-label="SIKAS — beranda" className="max-w-full">
-                                    <AuthWordmark compact tone="light" />
+                                    <AuthWordmark compact tone="dark" />
                                 </Link>
                                 <Link
                                     href="/"
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-[#0D3B47]/20 bg-[#EAF4F4] px-3.5 py-1.5 text-xs font-semibold text-[#08222B] transition-colors hover:bg-[#DCF0F0]"
+                                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3.5 py-1.5 text-xs font-bold text-white backdrop-blur-md transition active:scale-95"
                                 >
-                                    <ArrowLeft className="h-3.5 w-3.5" />
+                                    <ArrowLeft className="h-3.5 w-3.5 text-lime-300" />
                                     Beranda
                                 </Link>
                             </div>
 
+                            <div className="relative z-10 mt-5">
+                                <h2 className="text-[22px] font-extrabold leading-tight tracking-tight text-white">
+                                    Kendalikan Keuangan Sekolah Lebih Cerdas.
+                                </h2>
+                                <p className="mt-1.5 text-[12.5px] font-medium text-emerald-100/85">
+                                    RKAS 4 Varian, BKU otomatis, dan pelaporan BOSP dalam genggaman.
+                                </p>
+                                <div className="mt-3.5 flex flex-wrap gap-1.5">
+                                    {HIGHLIGHT_PILLS.map((item) => (
+                                        <span
+                                            key={item.label}
+                                            className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10.5px] font-semibold text-white/90 backdrop-blur-sm"
+                                        >
+                                            <item.icon className="h-3 w-3 text-lime-300" />
+                                            {item.label}
+                                        </span>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden overflow-hidden lg:block">
+                            <div className="auth-dots absolute inset-0 opacity-[0.45]" />
+                            <div className="absolute -bottom-28 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-[#8BE6DC]/25 blur-[95px]" />
+                        </div>
+
+                        <div className="relative z-10 -mt-6 w-full min-w-0 max-w-[456px] px-4 sm:px-6 lg:mt-0 lg:px-0">
                             {/* Kartu Formulir Putih Bersih */}
                             <div className="relative">
                                 <div
@@ -237,10 +262,10 @@ export default function Guest({ children }: PropsWithChildren) {
                                     className="absolute -inset-2 rounded-[30px] bg-gradient-to-br from-[#8BE6DC]/20 via-transparent to-[#146670]/10 blur-xl"
                                 />
 
-                                <div className="relative overflow-hidden rounded-[26px] border border-[#D5EAEA] bg-white px-5 py-7 shadow-[0_28px_65px_-32px_rgba(8,34,43,0.18)] sm:px-8 sm:py-9">
+                                <div className="relative overflow-hidden rounded-[28px] border border-[#D5EAEA] bg-white px-5 py-7 shadow-[0_28px_65px_-32px_rgba(8,34,43,0.18)] sm:px-8 sm:py-9">
                                     <div
                                         aria-hidden="true"
-                                        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#146670] via-[#8BE6DC] to-[#146670]"
+                                        className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#064E3B] via-[#10B981] to-[#D8F275]"
                                     />
 
                                     <div className="relative">{children}</div>

@@ -6,7 +6,9 @@ use App\Models\Penganggaran;
 use App\Models\SekolahProfile;
 use App\Models\SkDokumen;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use PhpOffice\PhpWord\TemplateProcessor;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
@@ -502,6 +504,7 @@ class SkSuratService
 
         // Retry once with an isolated temporary profile in case the shared profile was locked/corrupted
         $isolatedProfileDir = $tempDir.DIRECTORY_SEPARATOR.'lo_profile_'.uniqid('', true);
+        $retryResult = null;
         try {
             $retryResult = $this->runLibreOfficeConvert($sofficePath, $docxPath, $tempDir, $isolatedProfileDir);
             if ($retryResult['exitCode'] === 0 && file_exists($expectedPdfPath) && filesize($expectedPdfPath) > 0) {
@@ -514,13 +517,55 @@ class SkSuratService
             }
         }
 
+        $timedOut = ($result['timedOut'] ?? false) || ($retryResult['timedOut'] ?? false);
+
+        Log::warning('LibreOffice PDF conversion failed.', [
+            'soffice_path' => $sofficePath,
+            'docx_path' => $docxPath,
+            'warm_exit_code' => $result['exitCode'],
+            'warm_timed_out' => $result['timedOut'] ?? false,
+            'warm_profile_uri' => $result['profileUri'] ?? null,
+            'retry_exit_code' => $retryResult['exitCode'] ?? null,
+            'retry_timed_out' => $retryResult['timedOut'] ?? false,
+            'retry_profile_uri' => $retryResult['profileUri'] ?? null,
+            'output' => $detail,
+        ]);
+
+        if ($detail === '' && $timedOut) {
+            $detail = 'Proses konversi melebihi batas waktu (120 detik).';
+        }
+
         throw new \RuntimeException('Konversi PDF melalui LibreOffice gagal'.($detail !== '' ? ': '.$detail : '.'));
+    }
+
+    /**
+     * Build a valid RFC 3986 file:/// URI for LibreOffice -env:UserInstallation so paths containing
+     * spaces or special characters (e.g. C:\Program Files\newSIKAS\...) do not crash LibreOffice bootstrap.
+     */
+    public function buildFileUri(string $path): string
+    {
+        $normalized = str_replace('\\', '/', trim($path));
+        $normalized = preg_replace('#/+#', '/', $normalized) ?? $normalized;
+        $trimmed = trim($normalized, '/');
+
+        if ($trimmed === '') {
+            return 'file:///';
+        }
+
+        $encodedSegments = array_map(
+            static fn (string $segment): string => preg_match('/^[A-Za-z]:$/', $segment) === 1
+                ? $segment
+                : rawurlencode($segment),
+            explode('/', $trimmed)
+        );
+
+        return 'file:///'.implode('/', $encodedSegments);
     }
 
     /**
      * Run LibreOffice headless conversion process with a dedicated user profile directory.
      *
-     * @return array{exitCode: int, output: string}
+     * @return array{exitCode: int, output: string, timedOut: bool, profileUri: string}
      */
     protected function runLibreOfficeConvert(string $sofficePath, string $docxPath, string $outputDir, string $profileDir): array
     {
@@ -528,11 +573,7 @@ class SkSuratService
             File::makeDirectory($profileDir, 0755, true);
         }
 
-        $normalizedProfile = str_replace('\\', '/', $profileDir);
-        if (! str_starts_with($normalizedProfile, '/')) {
-            $normalizedProfile = '/'.$normalizedProfile;
-        }
-        $profileUri = 'file://'.$normalizedProfile;
+        $profileUri = $this->buildFileUri($profileDir);
 
         $process = new Process(
             [
@@ -551,14 +592,23 @@ class SkSuratService
             null,
             $this->buildLibreOfficeProcessEnv($profileDir, $outputDir)
         );
-        $process->setTimeout(60);
-        $process->run();
+        $process->setTimeout(120);
+
+        $timedOut = false;
+        try {
+            $process->run();
+        } catch (ProcessTimedOutException) {
+            $timedOut = true;
+            $process->stop(1);
+        }
 
         $output = trim($process->getErrorOutput()."\n".$process->getOutput());
 
         return [
-            'exitCode' => $process->getExitCode() ?? 1,
+            'exitCode' => $timedOut ? 124 : ($process->getExitCode() ?? 1),
             'output' => $output,
+            'timedOut' => $timedOut,
+            'profileUri' => $profileUri,
         ];
     }
 

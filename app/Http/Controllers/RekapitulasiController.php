@@ -10,12 +10,32 @@ class RekapitulasiController extends Controller
 {
     public function index(Request $request)
     {
+        $var = $this->variant ?? (request()->route() ? (request()->route()->parameter('variant') ?? request()->get('_variant', 'reguler')) : 'reguler');
+        if (app()->bound('variant')) {
+            $var = app('variant');
+        }
+
         $tahun = $request->input('tahun');
+        if (! $tahun) {
+            $penganggaranClass = VariantConfig::getModelClass('penganggaran', $var);
+            $latestTahun = $penganggaranClass::query()
+                ->orderByDesc('tahun_anggaran')
+                ->value('tahun_anggaran');
+            $tahun = (string) ($latestTahun ?: date('Y'));
+        }
+
         $bulan = $request->input('bulan');
+        if (! $bulan) {
+            $bulanList = [
+                'januari', 'februari', 'maret', 'april', 'mei', 'juni',
+                'juli', 'agustus', 'september', 'oktober', 'november', 'desember',
+            ];
+            $bulan = $bulanList[((int) date('n')) - 1] ?? 'januari';
+        }
 
         return $this->renderVariant('Penatausahaan/Rekapitulasi', [
-            'tahun' => $tahun,
-            'bulan' => $bulan,
+            'tahun' => (string) $tahun,
+            'bulan' => strtolower((string) $bulan),
         ]);
     }
 

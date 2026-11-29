@@ -46,6 +46,7 @@ interface CoverControlPanelProps {
     onResetCover: () => void;
     onDownloadCoverPdf: () => void;
     onDownloadCoverPng: () => void;
+    onOpenPreview?: () => void;
 }
 
 const RESMI_COUNT = COVER_LAYOUT_LIST.filter((l) => l.category === 'resmi').length;
@@ -88,10 +89,24 @@ export default function CoverControlPanel({
     onResetCover,
     onDownloadCoverPdf,
     onDownloadCoverPng,
+    onOpenPreview,
 }: CoverControlPanelProps) {
     const photoInputRef = useRef<HTMLInputElement>(null);
     const [layoutFilter, setLayoutFilter] = useState<'all' | SpjCoverLayoutCategory>('all');
     const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+
+    const renderQuickPreviewBtn = () =>
+        onOpenPreview ? (
+            <button
+                type="button"
+                onClick={onOpenPreview}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-slate-900 px-2.5 py-1 text-[11px] font-extrabold text-lime-300 shadow-sm transition hover:bg-slate-800 lg:hidden dark:bg-lime-400 dark:text-slate-950"
+                title="Lihat pratinjau penuh cover"
+            >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Pratinjau</span>
+            </button>
+        ) : null;
 
     const activePalette = resolveCoverPalette(config);
     const showFotoSekolah = config.show_foto_sekolah ?? true;
@@ -121,9 +136,9 @@ export default function CoverControlPanel({
 
     const labelClass = 'mb-1 block text-[11px] font-bold text-slate-600 dark:text-slate-300';
     const inputClass =
-        'w-full rounded-xl border border-slate-200/90 bg-slate-50/90 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
+        'min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
     const checkboxClass =
-        'h-4 w-4 rounded border-slate-300 bg-white text-brand-600 focus:ring-brand-500/40 focus:ring-offset-0 dark:border-white/20 dark:bg-white/[0.06] dark:text-brand-500 dark:focus:ring-brand-400/50';
+        'h-4 w-4 shrink-0 rounded border-slate-300 bg-white text-brand-600 focus:ring-brand-500/40 focus:ring-offset-0 dark:border-white/20 dark:bg-white/[0.06] dark:text-brand-500 dark:focus:ring-brand-400/50';
 
     return (
         <div className="space-y-4">
@@ -137,9 +152,10 @@ export default function CoverControlPanel({
                         <Sparkles />
                     </IconTile>
                 }
+                actions={renderQuickPreviewBtn()}
             >
                 {/* Filter Kategori */}
-                <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                <div className="mb-3 flex max-w-full items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
                     {LAYOUT_CATEGORY_FILTERS.map((tab) => {
                         const active = layoutFilter === tab.key;
                         return (
@@ -147,7 +163,7 @@ export default function CoverControlPanel({
                                 key={tab.key}
                                 type="button"
                                 onClick={() => setLayoutFilter(tab.key)}
-                                className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
+                                className={`min-h-[38px] shrink-0 rounded-lg px-3 py-1.5 text-[11px] font-extrabold transition sm:min-h-0 sm:px-2.5 sm:py-1 ${
                                     active
                                         ? 'bg-slate-900 text-lime-300 dark:bg-lime-400 dark:text-slate-950'
                                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1]'
@@ -210,15 +226,18 @@ export default function CoverControlPanel({
                     </IconTile>
                 }
                 actions={
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/90 px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200">
-                        <input
-                            type="checkbox"
-                            checked={config.ink_saver}
-                            onChange={(e) => onChangeConfig({ ink_saver: e.target.checked })}
-                            className={checkboxClass}
-                        />
-                        <span>Hemat Tinta</span>
-                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50/90 px-3 py-1.5 text-[11px] font-bold text-slate-700 sm:min-h-0 sm:px-2.5 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200">
+                            <input
+                                type="checkbox"
+                                checked={config.ink_saver}
+                                onChange={(e) => onChangeConfig({ ink_saver: e.target.checked })}
+                                className={checkboxClass}
+                            />
+                            <span>Hemat Tinta</span>
+                        </label>
+                        {renderQuickPreviewBtn()}
+                    </div>
                 }
             >
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -229,7 +248,7 @@ export default function CoverControlPanel({
                                 key={pal.key}
                                 type="button"
                                 onClick={() => onChangeConfig({ palette: pal.key })}
-                                className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
+                                className={`flex min-h-[44px] items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition sm:min-h-0 ${
                                     active
                                         ? 'border-brand-500 bg-brand-50/70 ring-2 ring-brand-500/20 dark:border-lime-400/60 dark:bg-lime-400/10 dark:ring-lime-400/20'
                                         : 'border-slate-200/90 bg-slate-50/50 hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.03] dark:hover:border-white/20 dark:hover:bg-white/[0.06]'
@@ -249,7 +268,7 @@ export default function CoverControlPanel({
 
                 {/* Custom Color Picker */}
                 <div className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border border-dashed border-slate-200/90 bg-slate-50/70 px-3 py-2.5 dark:border-white/15 dark:bg-white/[0.03]">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-700 sm:min-h-0 dark:text-slate-200">
                         <input
                             type="radio"
                             name="cover_palette_custom"
@@ -259,7 +278,7 @@ export default function CoverControlPanel({
                         />
                         <span>Warna Kustom:</span>
                     </label>
-                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="inline-flex min-h-[36px] items-center gap-1.5 text-[11px] font-semibold text-slate-600 sm:min-h-0 dark:text-slate-300">
                         <span>Utama</span>
                         <input
                             type="color"
@@ -267,10 +286,10 @@ export default function CoverControlPanel({
                             onChange={(e) =>
                                 onChangeConfig({ palette: 'custom', custom_primary: e.target.value })
                             }
-                            className="h-6 w-8 cursor-pointer rounded border border-slate-300 bg-white p-0.5 dark:border-white/20 dark:bg-[#15131f]"
+                            className="h-8 w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5 sm:h-6 sm:w-8 dark:border-white/20 dark:bg-[#15131f]"
                         />
                     </label>
-                    <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                    <label className="inline-flex min-h-[36px] items-center gap-1.5 text-[11px] font-semibold text-slate-600 sm:min-h-0 dark:text-slate-300">
                         <span>Aksen</span>
                         <input
                             type="color"
@@ -278,7 +297,7 @@ export default function CoverControlPanel({
                             onChange={(e) =>
                                 onChangeConfig({ palette: 'custom', custom_accent: e.target.value })
                             }
-                            className="h-6 w-8 cursor-pointer rounded border border-slate-300 bg-white p-0.5 dark:border-white/20 dark:bg-[#15131f]"
+                            className="h-8 w-10 cursor-pointer rounded border border-slate-300 bg-white p-0.5 sm:h-6 sm:w-8 dark:border-white/20 dark:bg-[#15131f]"
                         />
                     </label>
                 </div>
@@ -295,22 +314,25 @@ export default function CoverControlPanel({
                     </IconTile>
                 }
                 actions={
-                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-brand-200/80 bg-brand-50/60 px-2.5 py-1.5 text-[11px] font-extrabold text-brand-800 dark:border-lime-400/30 dark:bg-lime-400/10 dark:text-lime-300">
-                        <input
-                            type="checkbox"
-                            checked={showFotoSekolah}
-                            onChange={(e) =>
-                                onChangeConfig({ show_foto_sekolah: e.target.checked })
-                            }
-                            className={checkboxClass}
-                        />
-                        {showFotoSekolah ? (
-                            <Eye className="h-3.5 w-3.5" />
-                        ) : (
-                            <EyeOff className="h-3.5 w-3.5 opacity-60" />
-                        )}
-                        <span>Gunakan Gambar Sekolah</span>
-                    </label>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-2 rounded-xl border border-brand-200/80 bg-brand-50/60 px-3 py-1.5 text-[11px] font-extrabold text-brand-800 sm:min-h-0 sm:px-2.5 dark:border-lime-400/30 dark:bg-lime-400/10 dark:text-lime-300">
+                            <input
+                                type="checkbox"
+                                checked={showFotoSekolah}
+                                onChange={(e) =>
+                                    onChangeConfig({ show_foto_sekolah: e.target.checked })
+                                }
+                                className={checkboxClass}
+                            />
+                            {showFotoSekolah ? (
+                                <Eye className="h-3.5 w-3.5" />
+                            ) : (
+                                <EyeOff className="h-3.5 w-3.5 opacity-60" />
+                            )}
+                            <span>Gunakan Gambar Sekolah</span>
+                        </label>
+                        {renderQuickPreviewBtn()}
+                    </div>
                 }
             >
                 <input
@@ -337,7 +359,7 @@ export default function CoverControlPanel({
                 >
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                         {schoolPhotoUri ? (
-                            <div className="relative h-20 w-32 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-white/15">
+                            <div className="relative h-24 w-full shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm sm:h-20 sm:w-32 dark:border-white/15">
                                 <img
                                     src={schoolPhotoUri}
                                     alt="Pratinjau Foto Sekolah"
@@ -352,7 +374,7 @@ export default function CoverControlPanel({
                                 )}
                             </div>
                         ) : (
-                            <div className="flex h-20 w-32 shrink-0 flex-col items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-400 dark:border-white/10 dark:bg-white/[0.04]">
+                            <div className="flex h-20 w-full shrink-0 flex-col items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-400 sm:w-32 dark:border-white/10 dark:bg-white/[0.04]">
                                 <ImageIcon className="h-6 w-6 opacity-60" />
                                 <span className="mt-1 text-[9.5px] font-bold">Ilustrasi Vektor</span>
                             </div>
@@ -369,7 +391,7 @@ export default function CoverControlPanel({
                                     type="button"
                                     disabled={!canWrite || isUploadingPhoto}
                                     onClick={() => photoInputRef.current?.click()}
-                                    className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-lime-300 transition hover:bg-slate-800 disabled:opacity-50 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-lime-300 transition hover:bg-slate-800 disabled:opacity-50 sm:min-h-0 sm:flex-initial dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
                                 >
                                     <Upload className="h-3.5 w-3.5" />
                                     <span>
@@ -384,7 +406,7 @@ export default function CoverControlPanel({
                                     <button
                                         type="button"
                                         onClick={onDeletePhoto}
-                                        className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:min-h-0 sm:px-2.5 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
                                     >
                                         <Trash2 className="h-3.5 w-3.5" />
                                         <span>Hapus</span>
@@ -408,7 +430,7 @@ export default function CoverControlPanel({
                                             key={opt.key}
                                             type="button"
                                             onClick={() => onChangeConfig({ photo_focus: opt.key })}
-                                            className={`rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
+                                            className={`min-h-[40px] rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition sm:min-h-0 ${
                                                 active
                                                     ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-lime-400/60 dark:bg-lime-400/15 dark:text-lime-300'
                                                     : 'border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300'
@@ -431,7 +453,7 @@ export default function CoverControlPanel({
                                             key={opt.key}
                                             type="button"
                                             onClick={() => onChangeConfig({ photo_blend: opt.key })}
-                                            className={`rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition ${
+                                            className={`min-h-[40px] rounded-lg border px-2 py-1.5 text-[10.5px] font-bold transition sm:min-h-0 ${
                                                 active
                                                     ? 'border-brand-500 bg-brand-50 text-brand-700 dark:border-lime-400/60 dark:bg-lime-400/15 dark:text-lime-300'
                                                     : 'border-slate-200/80 bg-white text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300'
@@ -457,6 +479,7 @@ export default function CoverControlPanel({
                         <Type />
                     </IconTile>
                 }
+                actions={renderQuickPreviewBtn()}
             >
                 <div className="space-y-3">
                     <div>
@@ -613,8 +636,9 @@ export default function CoverControlPanel({
                         <Sliders />
                     </IconTile>
                 }
+                actions={renderQuickPreviewBtn()}
             >
-                <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-2">
                     {[
                         { key: 'show_logo_daerah', label: 'Logo Daerah' },
                         { key: 'show_logo_sekolah', label: 'Logo Sekolah' },
@@ -627,7 +651,7 @@ export default function CoverControlPanel({
                     ].map((toggle) => (
                         <label
                             key={toggle.key}
-                            className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2 font-semibold text-slate-700 transition hover:border-slate-300 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-200 dark:hover:border-white/15"
+                            className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2 font-semibold text-slate-700 transition hover:border-slate-300 sm:min-h-0 sm:gap-2 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-200 dark:hover:border-white/15"
                         >
                             <input
                                 type="checkbox"
@@ -644,8 +668,8 @@ export default function CoverControlPanel({
                     ))}
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 text-xs dark:border-white/[0.07]">
-                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-brand-200/60 bg-brand-50/40 px-3 py-2 font-semibold text-slate-800 dark:border-lime-400/20 dark:bg-lime-400/[0.06] dark:text-slate-100">
+                <div className="mt-3 grid grid-cols-1 gap-2 border-t border-slate-100 pt-3 text-xs sm:grid-cols-2 dark:border-white/[0.07]">
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-brand-200/60 bg-brand-50/40 px-3 py-2 font-semibold text-slate-800 sm:min-h-0 sm:gap-2 dark:border-lime-400/20 dark:bg-lime-400/[0.06] dark:text-slate-100">
                         <input
                             type="checkbox"
                             checked={bundleConfig.include_cover}
@@ -656,7 +680,7 @@ export default function CoverControlPanel({
                         />
                         <span className="truncate">Sertakan Cover LPJ</span>
                     </label>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-brand-200/60 bg-brand-50/40 px-3 py-2 font-semibold text-slate-800 dark:border-lime-400/20 dark:bg-lime-400/[0.06] dark:text-slate-100">
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-brand-200/60 bg-brand-50/40 px-3 py-2 font-semibold text-slate-800 sm:min-h-0 sm:gap-2 dark:border-lime-400/20 dark:bg-lime-400/[0.06] dark:text-slate-100">
                         <input
                             type="checkbox"
                             checked={bundleConfig.include_toc}
@@ -667,7 +691,7 @@ export default function CoverControlPanel({
                         />
                         <span className="truncate">Daftar Isi Otomatis</span>
                     </label>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-brand-200/60 bg-brand-50/40 px-3 py-2 font-semibold text-slate-800 dark:border-lime-400/20 dark:bg-lime-400/[0.06] dark:text-slate-100">
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-brand-200/60 bg-brand-50/40 px-3 py-2 font-semibold text-slate-800 sm:min-h-0 sm:gap-2 dark:border-lime-400/20 dark:bg-lime-400/[0.06] dark:text-slate-100">
                         <input
                             type="checkbox"
                             checked={bundleConfig.include_dividers}
@@ -678,7 +702,7 @@ export default function CoverControlPanel({
                         />
                         <span className="truncate">Halaman Pembatas Bab</span>
                     </label>
-                    <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2 font-semibold text-slate-700 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-200">
+                    <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2 font-semibold text-slate-700 sm:min-h-0 sm:gap-2 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-200">
                         <input
                             type="checkbox"
                             checked={bundleConfig.include_page_numbers}
@@ -693,13 +717,23 @@ export default function CoverControlPanel({
             </Surface>
 
             {/* 6. Aksi Cover */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+                {onOpenPreview && (
+                    <button
+                        type="button"
+                        onClick={onOpenPreview}
+                        className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-extrabold text-emerald-800 transition hover:bg-emerald-100 lg:hidden dark:border-lime-400/30 dark:bg-lime-400/15 dark:text-lime-300"
+                    >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Pratinjau Penuh Cover</span>
+                    </button>
+                )}
                 {canWrite && (
                     <button
                         type="button"
                         disabled={isSavingPreset}
                         onClick={onSavePreset}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-extrabold text-lime-300 shadow-sm transition hover:bg-slate-800 disabled:opacity-50 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                        className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-extrabold text-lime-300 shadow-sm transition hover:bg-slate-800 disabled:opacity-50 sm:min-h-0 sm:flex-1 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
                     >
                         <Save className="h-3.5 w-3.5" />
                         <span>{isSavingPreset ? 'Menyimpan...' : 'Simpan Preset Cover'}</span>
@@ -709,7 +743,7 @@ export default function CoverControlPanel({
                     type="button"
                     disabled={isExportingCover}
                     onClick={onDownloadCoverPdf}
-                    className="inline-flex items-center gap-1.5 rounded-2xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-xs font-extrabold text-brand-700 transition hover:bg-brand-100 disabled:opacity-50 dark:border-brand-400/30 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-brand-200 bg-brand-50 px-3.5 py-2.5 text-xs font-extrabold text-brand-700 transition hover:bg-brand-100 disabled:opacity-50 sm:min-h-0 dark:border-brand-400/30 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
                 >
                     <Download className="h-3.5 w-3.5" />
                     <span>Cover PDF</span>
@@ -718,7 +752,7 @@ export default function CoverControlPanel({
                     type="button"
                     disabled={isExportingCover}
                     onClick={onDownloadCoverPng}
-                    className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.1]"
+                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.1]"
                 >
                     <FileImage className="h-3.5 w-3.5" />
                     <span>PNG HD</span>
@@ -726,11 +760,12 @@ export default function CoverControlPanel({
                 <button
                     type="button"
                     onClick={onResetCover}
-                    className="inline-flex items-center justify-center rounded-2xl border border-slate-200/90 bg-white px-3 py-2.5 text-xs font-bold text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
+                    className="col-span-2 inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-3 py-2.5 text-xs font-bold text-slate-500 transition hover:bg-slate-50 hover:text-slate-800 sm:col-span-1 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
                     title="Reset desain cover ke bawaan"
                     aria-label="Reset desain cover ke bawaan"
                 >
                     <RotateCcw className="h-3.5 w-3.5" />
+                    <span className="sm:hidden">Reset Bawaan</span>
                 </button>
             </div>
         </div>

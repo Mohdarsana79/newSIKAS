@@ -17,10 +17,10 @@ import SpjTemplateSelector from '@/Components/SpjCustomTemplate/SpjTemplateSelec
 import SpjTemplateModal from '@/Components/SpjCustomTemplate/SpjTemplateModal';
 import {
     resolveCanManageSpjTemplates,
-    resolveSpjCustomFormVariables,
     useSpjCustomTemplates,
 } from '@/Components/SpjCustomTemplate/types';
 import LaporanCustomVariablesSection from './LaporanCustomVariablesSection';
+import MobileLaporanListView, { MobileLaporanCardItem } from '@/Components/Mobile/MobileLaporanListView';
 import {
     LaporanCalculateButton,
     LaporanDeleteModal,
@@ -73,8 +73,6 @@ export default function SpmthTab() {
     const [previewCustomDownloadUrl, setPreviewCustomDownloadUrl] = useState<string | null>(null);
     const [previewCustomDocxUrl, setPreviewCustomDocxUrl] = useState<string | null>(null);
     const [previewTitle, setPreviewTitle] = useState('Preview SPMTH');
-    const hasCustomFormVars =
-        resolveSpjCustomFormVariables(customTemplates, activeCustomTemplate).length > 0;
     const [data, setData] = useState<SpmthData[]>([]);
     const [search, setSearch] = useState('');
     const [page, setPage] = useState(1);
@@ -295,8 +293,102 @@ export default function SpmthTab() {
         return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val);
     };
 
+    const handlePreviewSpmth = (item: SpmthData) => {
+        if (activeCustomTemplateId !== null) {
+            if (!libreOfficeAvailable) {
+                showToast('Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                return;
+            }
+            setPreviewTitle(`Preview SPMTH (${activeCustomTemplate?.nama ?? 'Template Kustom'})`);
+            setSelectedPdfUrl(vroute('laporan.spmth.custom.preview', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDownloadUrl(vroute('laporan.spmth.custom.pdf', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDocxUrl(vroute('laporan.spmth.custom.docx', { id: item.id, template: activeCustomTemplateId }));
+            setIsPreviewModalOpen(true);
+            return;
+        }
+        setPreviewTitle('Preview SPMTH');
+        setPreviewCustomDownloadUrl(null);
+        setPreviewCustomDocxUrl(null);
+        setSelectedPdfUrl(vroute('laporan.spmth.pdf', item.id));
+        setIsPreviewModalOpen(true);
+    };
+
+    const mobileItems: MobileLaporanCardItem[] = data.map((item) => {
+        const tanggalFormatted = item.tanggal_spmth
+            ? new Date(item.tanggal_spmth).toLocaleDateString('id-ID')
+            : '-';
+        return {
+            id: item.id,
+            title: item.nomor_surat,
+            subtitle: `Tahun Anggaran ${item.penganggaran?.tahun_anggaran ?? '-'} • ${tanggalFormatted}`,
+            badgeLabel: `Tahap ${item.tahap}`,
+            badgeTone: item.tahap === '1' ? 'sky' : 'violet',
+            primaryAmountLabel: 'Realisasi Ini',
+            primaryAmount: formatCurrency(Number(item.realisasi_ini || 0)),
+            metaRight: tanggalFormatted,
+            sheetSubtitle: 'Surat Pernyataan Tanggung Jawab Mutlak (Hibah)',
+            sheetHeroAmount: formatCurrency(Number(item.realisasi_ini || 0)),
+            sheetHeroBadge: `Tahap ${item.tahap}`,
+            details: [
+                { label: 'Tahun Anggaran', value: item.penganggaran?.tahun_anggaran || '-' },
+                { label: 'Tanggal SPMTH', value: tanggalFormatted },
+                { label: 'Realisasi Lalu', value: formatCurrency(Number(item.realisasi_lalu || 0)) },
+                { label: 'Sisa Anggaran', value: formatCurrency(Number(item.sisa || 0)) },
+            ],
+            onPreviewPdf: () => handlePreviewSpmth(item),
+            onDownloadDocx:
+                activeCustomTemplateId !== null
+                    ? () =>
+                          window.open(
+                              vroute('laporan.spmth.custom.docx', { id: item.id, template: activeCustomTemplateId }),
+                              '_blank',
+                              'noopener,noreferrer',
+                          )
+                    : undefined,
+            onEdit: () => openEdit(item),
+            onDelete: () => handleDelete(item.id),
+        };
+    });
+
+    const totalRealisasiIni = data.reduce((sum, item) => sum + Number(item.realisasi_ini || 0), 0);
+    const totalSisaSpmth = data.reduce((sum, item) => sum + Number(item.sisa || 0), 0);
+
     return (
         <div className="space-y-4">
+            <MobileLaporanListView
+                docCode="SPMTH"
+                docTitle="Daftar SPMTH"
+                docSubtitle="Surat Pernyataan Tanggung Jawab Mutlak (Hibah)"
+                tone="sky"
+                heroPrimaryValue={formatCurrency(totalRealisasiIni)}
+                heroPrimaryLabel="Akumulasi Realisasi (Halaman Ini)"
+                heroMetrics={[
+                    { label: 'Jumlah Dokumen', value: `${data.length} SPMTH`, sublabel: `Hal ${page} dari ${lastPage}` },
+                    { label: 'Sisa Anggaran', value: formatCurrency(totalSisaSpmth), sublabel: 'Tercatat di daftar' },
+                ]}
+                search={search}
+                searchPlaceholder="Cari Nomor SPMTH..."
+                onSearchChange={setSearch}
+                loading={loading}
+                items={mobileItems}
+                totalCount={data.length}
+                page={page}
+                lastPage={lastPage}
+                onPageChange={setPage}
+                onOpenCreate={() => {
+                    resetForm();
+                    setIsAddModalOpen(true);
+                }}
+                createButtonLabel="Tambah SPMTH"
+                customTemplates={customTemplates}
+                selectedFormat={selectedFormat}
+                onChangeFormat={setSelectedFormat}
+                onOpenTemplateModal={() => setShowTemplateModal(true)}
+                canManageTemplates={canManageTemplates}
+                libreOfficeAvailable={libreOfficeAvailable}
+            />
+
+            <div className="hidden space-y-4 md:block">
             {/* Toolbar: identitas tab + pencarian + aksi */}
             <div className="animate-rise" style={{ animationDelay: '60ms' }}>
                 <Surface padding="sm">
@@ -485,13 +577,14 @@ export default function SpmthTab() {
                     </table>
                 </DataTable>
             </div>
+            </div>
 
             {/* Add/Edit Modal */}
             <LaporanFormModal
                 show={isAddModalOpen}
                 onClose={() => setIsAddModalOpen(false)}
-                maxWidth="3xl"
-                tall={hasCustomFormVars}
+                maxWidth="6xl"
+                isEditing={Boolean(formData.id)}
                 title={formData.id ? 'Edit SPMTH' : 'Tambah SPMTH'}
                 subtitle="Kelola Surat Pernyataan Tanggung Jawab Mutlak (Hibah)"
                 isSaving={isSaving}
@@ -508,7 +601,7 @@ export default function SpmthTab() {
                         />
                     }
                 >
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
                         <div>
                             <InputLabel htmlFor="nomor_surat" value="Nomor SPMTH" required />
                             <TextInput
@@ -546,7 +639,18 @@ export default function SpmthTab() {
                                     label: year.tahun_anggaran.toString(),
                                 }))}
                                 value={formData.tahun_anggaran}
-                                onChange={(val) => setFormData({ ...formData, tahun_anggaran: val })}
+                                onChange={(selectedYear) => {
+                                    const selectedBudget = availableYears.find(
+                                        (y) => String(y.tahun_anggaran) === selectedYear,
+                                    );
+                                    setFormData({
+                                        ...formData,
+                                        tahun_anggaran: selectedYear,
+                                        penganggaran_id: selectedBudget
+                                            ? selectedBudget.id
+                                            : formData.penganggaran_id,
+                                    });
+                                }}
                                 placeholder="Pilih Tahun Anggaran..."
                                 isSearchable
                             />
@@ -569,7 +673,7 @@ export default function SpmthTab() {
                 </LaporanSectionCard>
 
                 <LaporanSectionCard title="Rincian Anggaran" tone="violet">
-                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                         <LaporanMetricCard
                             label="Pagu Anggaran"
                             value={formatCurrency(formData.pagu)}

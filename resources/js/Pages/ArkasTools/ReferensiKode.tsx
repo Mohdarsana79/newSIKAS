@@ -13,6 +13,7 @@ import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import PillTabs from '@/Components/ui/PillTabs';
+import MobileReferensiKodeView from '@/Components/Mobile/MobileReferensiKodeView';
 
 interface YearStats {
     kegiatan: number;
@@ -284,7 +285,50 @@ export default function ReferensiKode({
         <AuthenticatedLayout>
             <Head title="Referensi Kode ARKAS" />
 
-            <div className="space-y-4">
+            {/* Tampilan Android Neo-Bento (< md) */}
+            <MobileReferensiKodeView
+                activeTab={activeTab}
+                onChangeTab={setActiveTab}
+                selectedYear={selectedYear}
+                resolvedYears={resolvedYears}
+                onYearChange={handleYearChange}
+                statsPerYear={statsPerYear}
+                satuanCount={satuanCount}
+                selectedYearHasTransactions={selectedYearHasTransactions}
+                kegiatanData={kegiatanData}
+                filteredKegiatan={filteredKegiatan}
+                kegiatanLoading={kegiatanLoading}
+                kegiatanSyncing={kegiatanSyncing}
+                kegiatanError={kegiatanError}
+                searchKegiatan={searchKegiatan}
+                setSearchKegiatan={setSearchKegiatan}
+                kegiatanNewCount={kegiatanNewCount}
+                kegiatanUpdateCount={kegiatanUpdateCount}
+                rekeningData={rekeningData}
+                filteredRekening={filteredRekening}
+                rekeningLoading={rekeningLoading}
+                rekeningSyncing={rekeningSyncing}
+                rekeningError={rekeningError}
+                searchRekening={searchRekening}
+                setSearchRekening={setSearchRekening}
+                rekeningNewCount={rekeningNewCount}
+                rekeningUpdateCount={rekeningUpdateCount}
+                satuanData={satuanData}
+                filteredSatuan={filteredSatuan}
+                satuanLoading={satuanLoading}
+                satuanSyncing={satuanSyncing}
+                satuanError={satuanError}
+                searchSatuan={searchSatuan}
+                setSearchSatuan={setSearchSatuan}
+                satuanNewCount={satuanNewCount}
+                satuanUpdateCount={satuanUpdateCount}
+                onFetchData={(tipe) => fetchData(tipe)}
+                onTriggerSync={triggerSync}
+                onExportCsv={exportToCSV}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -694,11 +738,11 @@ export default function ReferensiKode({
 
             {/* Modal Konfirmasi & Progress untuk Sync */}
             <Modal show={showSyncModal} onClose={() => !isSyncingConfirm && setShowSyncModal(false)} maxWidth="md">
-                <div className="relative overflow-hidden bg-white dark:bg-[#15131F]">
+                <div className="relative overflow-hidden rounded-t-[28px] bg-white dark:bg-[#15131F] md:rounded-[26px]">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-mint/10 blur-3xl" />
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 dark:border-white/5 sm:px-6 sm:py-4">
                         <div className="flex items-center gap-3">
-                            <IconTile tone="mint" size="lg">
+                            <IconTile tone="mint" size="lg" className="shrink-0">
                                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                                 </svg>
@@ -707,7 +751,7 @@ export default function ReferensiKode({
                                 <h2 className="text-[14px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                     {syncTipe === 'satuan' ? 'Konfirmasi Sinkronisasi Satuan' : `Konfirmasi Sinkronisasi Tahun ${selectedYear}`}
                                 </h2>
-                                <p className="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                <p className="mt-0.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
                                     {syncTipe === 'satuan'
                                         ? 'Simpan daftar satuan baku ARKAS ke database lokal.'
                                         : `Simpan referensi ARKAS khusus tahun ${selectedYear} ke database lokal.`}
@@ -725,10 +769,10 @@ export default function ReferensiKode({
                             </svg>
                         </button>
                     </div>
-                    <div className="px-6 py-5">
+                    <div className="px-4 py-4 sm:px-6 sm:py-5">
                         {!isSyncingConfirm ? (
                             <>
-                                <p className="text-[11.5px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
+                                <p className="text-[12px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
                                     Anda akan menyimpan data baru dan memperbarui perubahan{' '}
                                     <span className="font-extrabold text-slate-900 dark:text-white">
                                         {syncTipe === 'satuan'
@@ -747,9 +791,17 @@ export default function ReferensiKode({
                                         Perhatian: Tahun {selectedYear} sudah memiliki data RKAS/BKU. Sinkronisasi ini akan menambahkan kode baru serta memperbarui uraian referensi khusus untuk tahun {selectedYear}.
                                     </div>
                                 )}
-                                <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
-                                    <SecondaryButton onClick={() => setShowSyncModal(false)}>Batal</SecondaryButton>
-                                    <PrimaryButton onClick={confirmSync}>
+                                <div className="mt-5 flex items-center gap-2.5 border-t border-slate-100 pt-4 dark:border-white/5 sm:justify-end">
+                                    <SecondaryButton
+                                        onClick={() => setShowSyncModal(false)}
+                                        className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                                    >
+                                        Batal
+                                    </SecondaryButton>
+                                    <PrimaryButton
+                                        onClick={confirmSync}
+                                        className="min-h-[44px] flex-[1.5] justify-center sm:min-h-0 sm:flex-none"
+                                    >
                                         {syncTipe === 'satuan' ? 'Ya, Sinkronkan Satuan' : `Ya, Sinkronkan ${selectedYear}`}
                                     </PrimaryButton>
                                 </div>

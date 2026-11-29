@@ -82,6 +82,7 @@ class SmartNotificationTest extends TestCase
 
         $penganggaran = $this->createKinerjaPenganggaran(2026);
         $rkasItem = $this->createKinerjaRkasItem($penganggaran, 'Pengadaan Modul Pelatihan');
+        $penganggaran->update(['status_persetujuan' => 'menunggu_pengesahan']);
 
         // 1. Kepala Sekolah meminta revisi pada item RKAS Kinerja
         $storeRes = $this->actingAs($kepsek)

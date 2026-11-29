@@ -1,4 +1,4 @@
-import React, { FormEventHandler, useEffect, useMemo, useState } from 'react';
+import React, { FormEventHandler, useEffect, useMemo, useRef, useState } from 'react';
 import Select from 'react-select';
 import {
     AlertTriangle,
@@ -21,6 +21,11 @@ import SecondaryButton from '@/Components/SecondaryButton';
 import DangerButton from '@/Components/DangerButton';
 import IconTile, { IconTileTone } from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import {
+    createModalPortalStyles,
+    MODAL_SELECT_MAX_MENU_HEIGHT,
+    useModalPortalHost,
+} from '@/Components/Rkas/modalSelectPortal';
 import { cn } from '@/lib/utils';
 
 export interface SekolahModalTarget {
@@ -147,6 +152,54 @@ function buildSelectClassNames(hasError: boolean) {
     };
 }
 
+function SekolahSelect({
+    inputId,
+    placeholder,
+    noOptionsMessage,
+    options,
+    value,
+    onChange,
+    hasError,
+}: {
+    inputId: string;
+    placeholder: string;
+    noOptionsMessage: string;
+    options: SelectOption[];
+    value: string;
+    onChange: (nextValue: string) => void;
+    hasError: boolean;
+}) {
+    const wrapperRef = useRef<HTMLDivElement>(null);
+    const portalHost = useModalPortalHost(wrapperRef);
+    const portalStyles = useMemo(
+        () => createModalPortalStyles<SelectOption>(portalHost, wrapperRef, 160),
+        [portalHost],
+    );
+
+    return (
+        <div ref={wrapperRef} className="relative w-full">
+            <Select<SelectOption, false>
+                inputId={inputId}
+                unstyled
+                isSearchable
+                isClearable={false}
+                menuPlacement="auto"
+                menuPosition="fixed"
+                menuPortalTarget={portalHost}
+                menuShouldScrollIntoView={false}
+                maxMenuHeight={MODAL_SELECT_MAX_MENU_HEIGHT}
+                styles={portalStyles}
+                placeholder={placeholder}
+                noOptionsMessage={() => noOptionsMessage}
+                options={options}
+                value={options.find((opt) => opt.value === value) || null}
+                onChange={(opt) => onChange(opt ? opt.value : '')}
+                classNames={buildSelectClassNames(hasError)}
+            />
+        </div>
+    );
+}
+
 interface SekolahModalHeaderProps {
     tone: IconTileTone;
     icon: React.ReactNode;
@@ -167,7 +220,7 @@ function SekolahModalHeader({
     disabledClose = false,
 }: SekolahModalHeaderProps) {
     return (
-        <div className="relative flex flex-none items-start justify-between gap-3 rounded-t-[26px] border-b border-slate-100 px-6 py-4 dark:border-white/10">
+        <div className="relative flex flex-none items-start justify-between gap-3 rounded-t-[26px] border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
             <div className="flex min-w-0 items-center gap-3.5">
                 <IconTile tone={tone} size="md">
                     {icon}
@@ -262,13 +315,13 @@ export default function SekolahModals({
         <>
             {/* 1. MODAL INPUT / UPDATE DATA SEKOLAH */}
             <Modal show={isModalOpen} onClose={() => !processing && onCloseModal()} maxWidth="2xl">
-                <div className="relative overflow-visible rounded-[26px] bg-white dark:bg-[#15131F]">
+                <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className={cn('absolute -right-14 -top-14 h-44 w-44 rounded-full blur-3xl', GLOW_TONES.violet.primary)} />
                         <div className={cn('absolute -bottom-16 -left-14 h-40 w-40 rounded-full blur-3xl', GLOW_TONES.violet.secondary)} />
                     </div>
 
-                    <form onSubmit={onSubmit} className="relative flex flex-col overflow-visible">
+                    <form onSubmit={onSubmit} className="relative flex min-h-0 flex-1 flex-col">
                         <SekolahModalHeader
                             tone="violet"
                             icon={<Building2 className="h-5 w-5" />}
@@ -283,7 +336,7 @@ export default function SekolahModals({
                             disabledClose={processing}
                         />
 
-                        <div className="space-y-3.5 overflow-visible px-6 py-4">
+                        <div className="sikas-scroll min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 py-4 sm:px-6">
                             {/* Bento Grup 1: Identitas Satuan Pendidikan */}
                             <div className="space-y-3.5 overflow-visible rounded-[20px] border border-slate-200/80 bg-slate-50/75 p-4 dark:border-white/10 dark:bg-white/[0.03]">
                                 <div className="flex items-center gap-2 border-b border-slate-200/70 pb-2.5 dark:border-white/10">
@@ -343,23 +396,14 @@ export default function SekolahModals({
                                                 value="Status Sekolah"
                                                 className="mb-1.5 !text-[11px] !font-bold !uppercase !tracking-wider !text-slate-600 dark:!text-slate-300"
                                             />
-                                            <Select<SelectOption, false>
+                                            <SekolahSelect
                                                 inputId="status_sekolah"
-                                                unstyled
-                                                isSearchable
-                                                isClearable={false}
                                                 placeholder="Pilih status..."
-                                                noOptionsMessage={() => 'Status tidak ditemukan'}
+                                                noOptionsMessage="Status tidak ditemukan"
                                                 options={resolvedStatusOptions}
-                                                value={
-                                                    resolvedStatusOptions.find(
-                                                        (opt) => opt.value === data.status_sekolah,
-                                                    ) || null
-                                                }
-                                                onChange={(opt) =>
-                                                    setData('status_sekolah', opt ? opt.value : '')
-                                                }
-                                                classNames={buildSelectClassNames(Boolean(errors.status_sekolah))}
+                                                value={data.status_sekolah}
+                                                onChange={(val) => setData('status_sekolah', val)}
+                                                hasError={Boolean(errors.status_sekolah)}
                                             />
                                             <InputError message={errors.status_sekolah} className="mt-1.5" />
                                         </div>
@@ -370,23 +414,14 @@ export default function SekolahModals({
                                                 value="Jenjang"
                                                 className="mb-1.5 !text-[11px] !font-bold !uppercase !tracking-wider !text-slate-600 dark:!text-slate-300"
                                             />
-                                            <Select<SelectOption, false>
+                                            <SekolahSelect
                                                 inputId="jenjang_sekolah"
-                                                unstyled
-                                                isSearchable
-                                                isClearable={false}
                                                 placeholder="Pilih jenjang..."
-                                                noOptionsMessage={() => 'Jenjang tidak ditemukan'}
+                                                noOptionsMessage="Jenjang tidak ditemukan"
                                                 options={resolvedJenjangOptions}
-                                                value={
-                                                    resolvedJenjangOptions.find(
-                                                        (opt) => opt.value === data.jenjang_sekolah,
-                                                    ) || null
-                                                }
-                                                onChange={(opt) =>
-                                                    setData('jenjang_sekolah', opt ? opt.value : '')
-                                                }
-                                                classNames={buildSelectClassNames(Boolean(errors.jenjang_sekolah))}
+                                                value={data.jenjang_sekolah}
+                                                onChange={(val) => setData('jenjang_sekolah', val)}
+                                                hasError={Boolean(errors.jenjang_sekolah)}
                                             />
                                             <InputError message={errors.jenjang_sekolah} className="mt-1.5" />
                                         </div>
@@ -489,15 +524,16 @@ export default function SekolahModals({
                             </div>
                         </div>
 
-                        <div className="relative flex flex-none items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <div className="relative flex flex-none flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
                             <SecondaryButton
                                 onClick={onCloseModal}
                                 type="button"
                                 disabled={processing}
+                                className="min-h-[44px] flex-1 justify-center sm:flex-none"
                             >
                                 Batal
                             </SecondaryButton>
-                            <PrimaryButton disabled={processing} className="flex items-center gap-2">
+                            <PrimaryButton disabled={processing} className="flex min-h-[44px] flex-1 items-center justify-center gap-2 sm:flex-none">
                                 {processing ? (
                                     <>
                                         <RotateCw className="h-4 w-4 animate-spin" />
@@ -533,7 +569,7 @@ export default function SekolahModals({
                     />
 
                     <form onSubmit={onSubmitKop} className="relative">
-                        <div className="space-y-4 px-6 py-5">
+                        <div className="max-h-[68dvh] space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                             {/* Spesifikasi Ideal */}
                             <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/80 p-4 dark:border-white/10 dark:bg-white/[0.03]">
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -616,17 +652,18 @@ export default function SekolahModals({
                             </div>
                         </div>
 
-                        <div className="flex items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
                             <SecondaryButton
                                 onClick={handleCloseUploadModal}
                                 type="button"
                                 disabled={kopProcessing}
+                                className="min-h-[44px] flex-1 justify-center sm:flex-none"
                             >
                                 Batal
                             </SecondaryButton>
                             <PrimaryButton
                                 disabled={kopProcessing || !kopFile}
-                                className="flex items-center gap-2"
+                                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 sm:flex-none"
                             >
                                 {kopProcessing ? (
                                     <>
@@ -660,7 +697,7 @@ export default function SekolahModals({
                         disabledClose={kopProcessing}
                     />
 
-                    <div className="relative px-6 py-5">
+                    <div className="relative px-4 py-4 sm:px-6 sm:py-5">
                         <div className="rounded-[20px] border border-rose-200/80 bg-pastel-rose/70 p-4 dark:border-rose-400/20 dark:bg-rose-500/10">
                             <div className="flex items-start gap-3">
                                 <IconTile tone="rose" size="sm">
@@ -673,18 +710,19 @@ export default function SekolahModals({
                         </div>
                     </div>
 
-                    <div className="relative flex items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                    <div className="relative flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
                         <SecondaryButton
                             onClick={onCloseDeleteKop}
                             type="button"
                             disabled={kopProcessing}
+                            className="min-h-[44px] flex-1 justify-center sm:flex-none"
                         >
                             Batal
                         </SecondaryButton>
                         <DangerButton
                             onClick={onConfirmDeleteKop}
                             disabled={kopProcessing}
-                            className="flex items-center gap-2"
+                            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 sm:flex-none"
                         >
                             {kopProcessing ? (
                                 <>
@@ -716,8 +754,8 @@ export default function SekolahModals({
                         onClose={onClosePreview}
                     />
 
-                    <div className="relative px-6 py-5">
-                        <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/90 p-4 dark:border-white/10 dark:bg-white/[0.03]">
+                    <div className="relative px-4 py-4 sm:px-6 sm:py-5">
+                        <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/90 p-3 sm:p-4 dark:border-white/10 dark:bg-white/[0.03]">
                             {sekolah?.kop_surat ? (
                                 <img
                                     src={`/storage/${sekolah.kop_surat.replace('public/', '')}`}
@@ -732,8 +770,8 @@ export default function SekolahModals({
                         </div>
                     </div>
 
-                    <div className="relative flex items-center justify-end rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                        <SecondaryButton onClick={onClosePreview} type="button">
+                    <div className="relative flex items-center justify-end rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <SecondaryButton onClick={onClosePreview} type="button" className="min-h-[44px] w-full justify-center sm:w-auto">
                             Tutup
                         </SecondaryButton>
                     </div>

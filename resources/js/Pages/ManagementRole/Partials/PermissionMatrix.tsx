@@ -4,6 +4,7 @@ import type { ModulePermissionLevel, PermissionMatrixData } from '@/types';
 import {
     Ban,
     CheckCircle2,
+    ChevronDown,
     Database,
     Eye,
     FileText,
@@ -13,6 +14,7 @@ import {
     ShieldCheck,
     Sparkles,
 } from 'lucide-react';
+import { useState } from 'react';
 import type { PermissionCatalog, PermissionModuleMeta } from '../types';
 
 interface PermissionMatrixProps {
@@ -60,6 +62,24 @@ export default function PermissionMatrix({
         acc[mod.group].push(mod);
         return acc;
     }, {});
+
+    const groupNames = Object.keys(groupedModules);
+    const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => {
+        const isSmallScreen = typeof window !== 'undefined' && window.innerWidth < 768;
+        if (!isSmallScreen) return {};
+        const initial: Record<string, boolean> = {};
+        groupNames.forEach((name, idx) => {
+            initial[name] = idx > 0;
+        });
+        return initial;
+    });
+
+    const toggleGroupCollapse = (groupName: string) => {
+        setCollapsedGroups((prev) => ({
+            ...prev,
+            [groupName]: !prev[groupName],
+        }));
+    };
 
     const setModuleLevel = (key: string, level: ModulePermissionLevel) => {
         if (disabled) return;
@@ -144,42 +164,42 @@ export default function PermissionMatrix({
                     </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-[10.5px] font-bold text-slate-400 dark:text-slate-500">
+                <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+                    <span className="mr-1 hidden text-[10.5px] font-bold text-slate-400 sm:inline dark:text-slate-500">
                         Setel Cepat:
                     </span>
                     <button
                         type="button"
                         disabled={disabled}
                         onClick={() => applyPreset('write')}
-                        className="inline-flex items-center gap-1 rounded-xl bg-lime-400 px-3 py-1.5 text-[10.5px] font-extrabold text-slate-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-lime-300 disabled:opacity-50"
+                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl bg-lime-400 px-3 py-1.5 text-[10.5px] font-extrabold text-slate-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-lime-300 disabled:opacity-50 sm:min-h-0 sm:flex-none"
                     >
                         <Sparkles className="h-3 w-3" />
-                        Semua Kelola
+                        <span>Semua Kelola</span>
                     </button>
                     <button
                         type="button"
                         disabled={disabled}
                         onClick={() => applyPreset('read')}
-                        className="inline-flex items-center gap-1 rounded-xl border border-sky/30 bg-pastel-sky/80 px-3 py-1.5 text-[10.5px] font-extrabold text-sky-900 transition hover:-translate-y-0.5 hover:bg-pastel-sky disabled:opacity-50 dark:border-sky/30 dark:bg-sky/15 dark:text-sky-200"
+                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-sky/30 bg-pastel-sky/80 px-3 py-1.5 text-[10.5px] font-extrabold text-sky-900 transition hover:-translate-y-0.5 hover:bg-pastel-sky disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-sky/30 dark:bg-sky/15 dark:text-sky-200"
                     >
                         <Eye className="h-3 w-3" />
-                        Semua Lihat
+                        <span>Semua Lihat</span>
                     </button>
                     <button
                         type="button"
                         disabled={disabled}
                         onClick={() => applyPreset('none')}
-                        className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
                     >
                         <Ban className="h-3 w-3" />
-                        Reset
+                        <span>Reset</span>
                     </button>
                 </div>
             </div>
 
             {/* Grid Kartu Bento per Kategori Sidebar */}
-            <div className="space-y-4">
+            <div className="space-y-3.5 md:space-y-4">
                 {Object.entries(groupedModules).map(([groupName, mods]) => {
                     const meta = GROUP_STYLES[groupName] || {
                         tone: 'violet' as IconTileTone,
@@ -188,39 +208,56 @@ export default function PermissionMatrix({
                     };
                     const GroupIcon = meta.icon;
                     const activeInGroup = mods.filter((m) => (value.modules[m.key] || 'none') !== 'none').length;
+                    const isCollapsed = Boolean(collapsedGroups[groupName]);
 
                     return (
                         <div
                             key={groupName}
-                            className="overflow-hidden rounded-[24px] border border-slate-100 bg-slate-50/40 p-4 dark:border-white/10 dark:bg-white/[0.015]"
+                            className="overflow-hidden rounded-[24px] border border-slate-100 bg-slate-50/40 p-3.5 sm:p-4 dark:border-white/10 dark:bg-white/[0.015]"
                         >
                             {/* Header Grup */}
-                            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-3">
-                                    <IconTile tone={meta.tone} size="sm">
-                                        <GroupIcon />
-                                    </IconTile>
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <h4 className="text-[12.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
-                                                {groupName}
-                                            </h4>
-                                            <span className="sikas-num rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-slate-600 shadow-sm ring-1 ring-slate-900/5 dark:bg-white/10 dark:text-slate-300">
-                                                {activeInGroup}/{mods.length} aktif
-                                            </span>
+                            <div className="flex flex-wrap items-center justify-between gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => toggleGroupCollapse(groupName)}
+                                    aria-expanded={!isCollapsed}
+                                    className="flex min-w-0 flex-1 items-center justify-between gap-2.5 text-left md:pointer-events-none md:flex-initial"
+                                >
+                                    <div className="flex min-w-0 items-center gap-3">
+                                        <IconTile tone={meta.tone} size="sm">
+                                            <GroupIcon />
+                                        </IconTile>
+                                        <div className="min-w-0">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <h4 className="text-[12.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                                                    {groupName}
+                                                </h4>
+                                                <span className="sikas-num rounded-full bg-white px-2 py-0.5 text-[10px] font-extrabold text-slate-600 shadow-sm ring-1 ring-slate-900/5 dark:bg-white/10 dark:text-slate-300">
+                                                    {activeInGroup}/{mods.length} aktif
+                                                </span>
+                                            </div>
+                                            <p className="line-clamp-1 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                                {meta.subtitle}
+                                            </p>
                                         </div>
-                                        <p className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
-                                            {meta.subtitle}
-                                        </p>
                                     </div>
-                                </div>
+                                    <ChevronDown
+                                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 md:hidden ${
+                                            !isCollapsed ? 'rotate-180 text-emerald-600 dark:text-lime-300' : ''
+                                        }`}
+                                    />
+                                </button>
 
-                                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-extrabold">
+                                <div
+                                    className={`w-full flex-wrap items-center gap-1.5 text-[10.5px] font-extrabold sm:w-auto ${
+                                        isCollapsed ? 'hidden md:flex' : 'flex'
+                                    }`}
+                                >
                                     <button
                                         type="button"
                                         disabled={disabled}
                                         onClick={() => applyGroupPreset(mods, 'write')}
-                                        className="rounded-xl border border-lime-300 bg-lime-100/80 px-2.5 py-1 text-slate-900 shadow-sm transition hover:bg-lime-200 disabled:opacity-50 dark:border-lime-400/30 dark:bg-lime-400/15 dark:text-lime-200"
+                                        className="min-h-[38px] flex-1 rounded-xl border border-lime-300 bg-lime-100/80 px-2.5 py-1 text-center text-slate-900 shadow-sm transition hover:bg-lime-200 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-lime-400/30 dark:bg-lime-400/15 dark:text-lime-200"
                                     >
                                         Kelola Grup
                                     </button>
@@ -228,7 +265,7 @@ export default function PermissionMatrix({
                                         type="button"
                                         disabled={disabled}
                                         onClick={() => applyGroupPreset(mods, 'read')}
-                                        className="rounded-xl border border-sky-300 bg-sky-100/90 px-2.5 py-1 text-sky-900 shadow-sm transition hover:bg-sky-200/80 disabled:opacity-50 dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-200"
+                                        className="min-h-[38px] flex-1 rounded-xl border border-sky-300 bg-sky-100/90 px-2.5 py-1 text-center text-sky-900 shadow-sm transition hover:bg-sky-200/80 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-200"
                                     >
                                         Lihat Grup
                                     </button>
@@ -236,7 +273,7 @@ export default function PermissionMatrix({
                                         type="button"
                                         disabled={disabled}
                                         onClick={() => applyGroupPreset(mods, 'none')}
-                                        className="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10"
+                                        className="min-h-[38px] flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-center text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10"
                                     >
                                         Matikan
                                     </button>
@@ -244,7 +281,11 @@ export default function PermissionMatrix({
                             </div>
 
                             {/* Grid 2 Kolom Modul */}
-                            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                            <div
+                                className={`mt-3.5 grid-cols-1 gap-3 md:grid md:grid-cols-2 ${
+                                    isCollapsed ? 'hidden' : 'grid'
+                                }`}
+                            >
                                 {mods.map((mod) => {
                                     const current = value.modules[mod.key] || 'none';
                                     const isLocked = lockAdminModule && mod.key === 'user_management';
@@ -322,7 +363,7 @@ export default function PermissionMatrix({
                                                             type="button"
                                                             disabled={disabled || isLocked}
                                                             onClick={() => setModuleLevel(mod.key, opt)}
-                                                            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold transition-all ${spanClass} ${
+                                                            className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-[11px] font-extrabold transition-all sm:min-h-0 sm:px-2.5 sm:py-1.5 ${spanClass} ${
                                                                 active ? activeClass : inactiveClass
                                                             } ${isLocked && !active ? 'opacity-40' : ''}`}
                                                         >

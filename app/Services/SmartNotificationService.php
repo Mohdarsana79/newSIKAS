@@ -6,11 +6,13 @@ use App\Config\PermissionCatalog;
 use App\Config\VariantConfig;
 use App\Models\NotificationDismissal;
 use App\Models\RkasItemReview;
+use App\Models\RkasPergeseran;
 use App\Models\User;
 use App\Models\UserNotification;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -158,7 +160,7 @@ class SmartNotificationService
     }
 
     /**
-     * Kirim notifikasi saat Kepala Sekolah mengesahkan atau membatalkan pengesahan RKAS.
+     * Kirim notifikasi saat Kepala Sekolah mengesahkan atau membatalkan pengesahan RKAS Awal / RKAS Perubahan.
      */
     public function notifyPenganggaranApprovalChanged(
         User $actor,
@@ -166,22 +168,24 @@ class SmartNotificationService
         string $variant,
         bool $approved,
         ?string $catatan = null,
+        string $scope = 'rkas',
     ): void {
         try {
             $tahun = $penganggaran->getAttribute('tahun_anggaran');
             $tahunText = $tahun ? "Tahun Anggaran {$tahun}" : 'penganggaran';
             $variantName = self::variantLabel($variant);
+            $scopeLabel = $scope === 'rkas_perubahan' ? 'RKAS Perubahan' : 'RKAS';
             $cleanCatatan = trim((string) ($catatan ?? ''));
             $catatanSuffix = $cleanCatatan !== '' ? ' Catatan: '.Str::limit($cleanCatatan, 140) : '';
 
             $type = $approved ? 'rkas_approved' : 'rkas_unapproved';
-            $title = $approved ? 'Penganggaran RKAS Disahkan' : 'Pengesahan RKAS Dibatalkan';
+            $title = $approved ? "Penganggaran {$scopeLabel} Disahkan" : "Pengesahan {$scopeLabel} Dibatalkan";
             $message = $approved
-                ? "{$actor->name} telah mengesahkan RKAS {$variantName} {$tahunText}.{$catatanSuffix}"
-                : "{$actor->name} membatalkan status pengesahan RKAS {$variantName} {$tahunText}.";
+                ? "{$actor->name} telah mengesahkan {$scopeLabel} {$variantName} {$tahunText}.{$catatanSuffix}"
+                : "{$actor->name} membatalkan status pengesahan {$scopeLabel} {$variantName} {$tahunText}.";
 
             $actionUrl = route(VariantConfig::routeName($variant, 'penganggaran.index'), [], false);
-            $dedupKey = "penganggaran_approval:{$variant}:{$penganggaran->getKey()}";
+            $dedupKey = "penganggaran_approval:{$variant}:{$penganggaran->getKey()}:{$scope}";
 
             $recipients = $this->resolveRecipients(
                 $actor->id,
@@ -202,6 +206,239 @@ class SmartNotificationService
             Log::warning('SmartNotificationService gagal mengirim notifikasi pengesahan RKAS.', [
                 'penganggaran_id' => $penganggaran->getKey(),
                 'variant' => $variant,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Kirim notifikasi ke Kepala Sekolah saat Bendahara mengajukan RKAS Awal / RKAS Perubahan.
+     */
+    public function notifyPenganggaranSubmitted(
+        User $actor,
+        Model $penganggaran,
+        string $variant,
+        string $scope,
+        ?string $catatan = null,
+    ): void {
+        try {
+            $tahun = $penganggaran->getAttribute('tahun_anggaran');
+            $tahunText = $tahun ? " TA {$tahun}" : '';
+            $variantName = self::variantLabel($variant);
+            $scopeLabel = $scope === 'rkas_perubahan' ? 'RKAS Perubahan' : 'RKAS Awal';
+            $baseRoute = $scope === 'rkas_perubahan' ? 'rkas-perubahan.index' : 'rkas.index';
+            $actionUrl = route(VariantConfig::routeName($variant, $baseRoute), ['id' => $penganggaran->getKey()], false);
+            $cleanCatatan = trim((string) ($catatan ?? ''));
+            $catatanSuffix = $cleanCatatan !== '' ? ' Catatan: '.Str::limit($cleanCatatan, 140) : '';
+
+            $recipients = $this->resolveRecipients(
+                $actor->id,
+                fn (User $candidate) => $this->permissionService->hasAbility($candidate, 'rkas_approve'),
+            );
+
+            $dedupKey = "penganggaran_submission:{$variant}:{$penganggaran->getKey()}:{$scope}";
+
+            foreach ($recipients as $recipient) {
+                $this->upsertWorkflowNotification($recipient, $actor, [
+                    'type' => 'rkas_submitted',
+                    'variant' => $variant,
+                    'title' => "Pengajuan {$scopeLabel}{$tahunText}",
+                    'message' => "{$actor->name} mengajukan {$scopeLabel} {$variantName}{$tahunText} untuk disahkan Kepala Sekolah.{$catatanSuffix}",
+                    'action_url' => $actionUrl,
+                    'dedup_key' => $dedupKey,
+                ]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('SmartNotificationService gagal mengirim notifikasi pengajuan RKAS.', [
+                'penganggaran_id' => $penganggaran->getKey(),
+                'variant' => $variant,
+                'scope' => $scope,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Kirim notifikasi ke Bendahara saat Kepala Sekolah meminta revisi pengajuan RKAS Awal / RKAS Perubahan.
+     */
+    public function notifyPenganggaranSubmissionRevised(
+        User $actor,
+        Model $penganggaran,
+        string $variant,
+        string $scope,
+        string $catatan,
+    ): void {
+        try {
+            $tahun = $penganggaran->getAttribute('tahun_anggaran');
+            $tahunText = $tahun ? " TA {$tahun}" : '';
+            $variantName = self::variantLabel($variant);
+            $scopeLabel = $scope === 'rkas_perubahan' ? 'RKAS Perubahan' : 'RKAS Awal';
+            $baseRoute = $scope === 'rkas_perubahan' ? 'rkas-perubahan.index' : 'rkas.index';
+            $actionUrl = route(VariantConfig::routeName($variant, $baseRoute), ['id' => $penganggaran->getKey()], false);
+            $catatanSuffix = trim($catatan) !== '' ? ' Catatan: '.Str::limit(trim($catatan), 140) : '';
+
+            $recipients = $this->resolveRecipients(
+                $actor->id,
+                fn (User $candidate) => $this->permissionService->canAccessModule($candidate, 'penganggaran', PermissionCatalog::LEVEL_WRITE),
+            );
+
+            $dedupKey = "penganggaran_submission_revise:{$variant}:{$penganggaran->getKey()}:{$scope}";
+
+            foreach ($recipients as $recipient) {
+                $this->upsertWorkflowNotification($recipient, $actor, [
+                    'type' => 'rkas_submission_revision_requested',
+                    'variant' => $variant,
+                    'title' => "Pengajuan {$scopeLabel} Perlu Revisi",
+                    'message' => "{$actor->name} mengembalikan pengajuan {$scopeLabel} {$variantName}{$tahunText} untuk direvisi.{$catatanSuffix}",
+                    'action_url' => $actionUrl,
+                    'dedup_key' => $dedupKey,
+                ]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('SmartNotificationService gagal mengirim notifikasi revisi pengajuan RKAS.', [
+                'penganggaran_id' => $penganggaran->getKey(),
+                'variant' => $variant,
+                'scope' => $scope,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Tandai notifikasi pengajuan / revisi RKAS yang unread sebagai terbaca.
+     */
+    public function clearNotificationsForPenganggaranSubmission(string $variant, int $penganggaranId, string $scope): void
+    {
+        try {
+            UserNotification::query()
+                ->whereIn('dedup_key', [
+                    "penganggaran_submission:{$variant}:{$penganggaranId}:{$scope}",
+                    "penganggaran_submission_revise:{$variant}:{$penganggaranId}:{$scope}",
+                ])
+                ->whereNull('read_at')
+                ->update(['read_at' => now()]);
+        } catch (Throwable $e) {
+            Log::warning('SmartNotificationService gagal membersihkan notifikasi pengajuan RKAS.', [
+                'penganggaran_id' => $penganggaranId,
+                'variant' => $variant,
+                'scope' => $scope,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Kirim notifikasi ke Kepala Sekolah saat Bendahara mengajukan Pergeseran Anggaran.
+     */
+    public function notifyPergeseranSubmitted(User $actor, RkasPergeseran $session): void
+    {
+        try {
+            $variant = VariantConfig::isValid((string) $session->variant)
+                ? (string) $session->variant
+                : VariantConfig::REGULER;
+            $variantName = self::variantLabel($variant);
+            $scopeLabel = $session->scopeLabel();
+            $tahunText = $this->resolvePenganggaranYearText($variant, (int) $session->penganggaran_id);
+            $actionUrl = $this->resolvePergeseranUrl($variant, (string) $session->scope, (int) $session->penganggaran_id);
+            $catatan = trim((string) ($session->catatan ?? ''));
+            $catatanSuffix = $catatan !== '' ? ' Catatan: '.Str::limit($catatan, 140) : '';
+
+            $recipients = $this->resolveRecipients(
+                $actor->id,
+                fn (User $candidate) => $this->permissionService->hasAbility($candidate, 'rkas_approve'),
+            );
+
+            $dedupKey = "pergeseran:{$session->id}:submitted";
+
+            foreach ($recipients as $recipient) {
+                $this->upsertWorkflowNotification($recipient, $actor, [
+                    'type' => 'pergeseran_submitted',
+                    'variant' => $variant,
+                    'title' => "Pengajuan Pergeseran ke-{$session->urutan} ({$scopeLabel})",
+                    'message' => "{$actor->name} mengajukan Pergeseran ke-{$session->urutan} {$scopeLabel} {$variantName}{$tahunText} untuk disahkan Kepala Sekolah.{$catatanSuffix}",
+                    'action_url' => $actionUrl,
+                    'dedup_key' => $dedupKey,
+                ]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('SmartNotificationService gagal mengirim notifikasi pengajuan pergeseran.', [
+                'pergeseran_id' => $session->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Kirim notifikasi ke Bendahara saat Kepala Sekolah mengesahkan atau meminta revisi Pergeseran Anggaran.
+     */
+    public function notifyPergeseranDecision(
+        User $actor,
+        RkasPergeseran $session,
+        bool $approved,
+        ?string $catatan = null,
+    ): void {
+        try {
+            $this->clearNotificationsForPergeseran($session->id);
+
+            $variant = VariantConfig::isValid((string) $session->variant)
+                ? (string) $session->variant
+                : VariantConfig::REGULER;
+            $variantName = self::variantLabel($variant);
+            $scopeLabel = $session->scope === RkasPergeseran::SCOPE_RKAS_PERUBAHAN ? 'RKAS Perubahan' : 'RKAS';
+            $tahunText = $this->resolvePenganggaranYearText($variant, (int) $session->penganggaran_id);
+            $actionUrl = $this->resolvePergeseranUrl($variant, (string) $session->scope, (int) $session->penganggaran_id);
+            $cleanCatatan = trim((string) ($catatan ?? ''));
+            $catatanSuffix = $cleanCatatan !== '' ? ' Catatan: '.Str::limit($cleanCatatan, 140) : '';
+
+            $type = $approved ? 'pergeseran_approved' : 'pergeseran_revision_requested';
+            $title = $approved
+                ? "Pergeseran ke-{$session->urutan} Disahkan Kepsek"
+                : "Pergeseran ke-{$session->urutan} Perlu Revisi";
+            $message = $approved
+                ? "{$actor->name} telah mengesahkan Pergeseran ke-{$session->urutan} {$scopeLabel} {$variantName}{$tahunText}.{$catatanSuffix}"
+                : "{$actor->name} mengembalikan Pergeseran ke-{$session->urutan} {$scopeLabel} {$variantName}{$tahunText} untuk direvisi.{$catatanSuffix}";
+
+            $recipients = $this->resolveRecipients(
+                $actor->id,
+                fn (User $candidate) => $this->permissionService->canAccessModule($candidate, 'penganggaran', PermissionCatalog::LEVEL_WRITE),
+            );
+
+            $dedupKey = "pergeseran:{$session->id}:decision";
+
+            foreach ($recipients as $recipient) {
+                $this->upsertWorkflowNotification($recipient, $actor, [
+                    'type' => $type,
+                    'variant' => $variant,
+                    'title' => $title,
+                    'message' => $message,
+                    'action_url' => $actionUrl,
+                    'dedup_key' => $dedupKey,
+                ]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('SmartNotificationService gagal mengirim notifikasi keputusan pergeseran.', [
+                'pergeseran_id' => $session->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Tandai notifikasi pengajuan maupun revisi pergeseran yang masih unread sebagai terbaca.
+     */
+    public function clearNotificationsForPergeseran(int $pergeseranId): void
+    {
+        try {
+            UserNotification::query()
+                ->whereIn('dedup_key', [
+                    "pergeseran:{$pergeseranId}:submitted",
+                    "pergeseran:{$pergeseranId}:decision",
+                ])
+                ->whereNull('read_at')
+                ->update(['read_at' => now()]);
+        } catch (Throwable $e) {
+            Log::warning('SmartNotificationService gagal membersihkan notifikasi pergeseran.', [
+                'pergeseran_id' => $pergeseranId,
                 'error' => $e->getMessage(),
             ]);
         }
@@ -594,15 +831,15 @@ class SmartNotificationService
         $items = [];
         foreach ($rows as $row) {
             $tone = match ($row->type) {
-                'rkas_revision_requested' => 'warning',
-                'rkas_revision_resubmitted' => 'violet',
-                'rkas_approved', 'rkas_item_approved' => 'success',
+                'rkas_revision_requested', 'pergeseran_revision_requested', 'rkas_submission_revision_requested' => 'warning',
+                'rkas_revision_resubmitted', 'pergeseran_submitted', 'rkas_submitted' => 'violet',
+                'rkas_approved', 'rkas_item_approved', 'pergeseran_approved' => 'success',
                 'rkas_unapproved' => 'danger',
                 default => 'info',
             };
 
             $priority = match ($row->type) {
-                'rkas_revision_requested', 'rkas_revision_resubmitted', 'rkas_unapproved' => 4,
+                'rkas_revision_requested', 'rkas_revision_resubmitted', 'rkas_unapproved', 'pergeseran_submitted', 'pergeseran_revision_requested', 'rkas_submitted', 'rkas_submission_revision_requested' => 4,
                 default => 2,
             };
 
@@ -648,7 +885,7 @@ class SmartNotificationService
         $canReview = $this->permissionService->hasAbility($user, 'rkas_review');
         $canWritePenganggaran = $this->permissionService->canAccessModule($user, 'penganggaran', PermissionCatalog::LEVEL_WRITE);
 
-        // 1. Kepala Sekolah: Penganggaran RKAS berstatus draft (menunggu pengesahan) yang sudah memiliki item RKAS
+        // 1. Kepala Sekolah: Pengajuan RKAS Awal & RKAS Perubahan berstatus menunggu_pengesahan
         if ($canApprove) {
             foreach (VariantConfig::VARIANTS as $variant) {
                 $penganggaranClass = VariantConfig::getModelClass('penganggaran', $variant);
@@ -656,22 +893,23 @@ class SmartNotificationService
                     continue;
                 }
 
-                $drafts = $penganggaranClass::query()
-                    ->where(function ($q) {
-                        $q->whereNull('status_persetujuan')
-                            ->orWhere('status_persetujuan', '!=', 'disetujui');
-                    })
-                    ->whereHas('rkas')
+                $tableName = (new $penganggaranClass)->getTable();
+                $pendingAwal = $penganggaranClass::query()
+                    ->where('status_persetujuan', PenganggaranApprovalService::STATUS_MENUNGGU_PENGESAHAN)
                     ->orderByDesc('tahun_anggaran')
-                    ->limit(3)
+                    ->limit(5)
                     ->toBase()
-                    ->get(['id', 'tahun_anggaran', 'updated_at']);
+                    ->get(['id', 'tahun_anggaran', 'diajukan_oleh', 'tanggal_pengajuan', 'updated_at']);
 
-                foreach ($drafts as $draft) {
-                    $url = route(VariantConfig::routeName($variant, 'rkas.index'), ['id' => $draft->id], false);
-                    $updatedTs = $draft->updated_at ? Carbon::parse((string) $draft->updated_at)->timestamp : time();
+                foreach ($pendingAwal as $row) {
+                    if ($row->diajukan_oleh !== null && (int) $row->diajukan_oleh === (int) $user->id) {
+                        continue;
+                    }
+                    $url = route(VariantConfig::routeName($variant, 'rkas.index'), ['id' => $row->id], false);
+                    $tsSource = $row->tanggal_pengajuan ?? $row->updated_at;
+                    $updatedTs = $tsSource ? Carbon::parse((string) $tsSource)->timestamp : time();
                     $items[] = [
-                        'id' => "live:approval:{$variant}:{$draft->id}",
+                        'id' => "live:approval:{$variant}:rkas:{$row->id}",
                         'source' => 'live',
                         'db_id' => null,
                         'notification_key' => null,
@@ -680,18 +918,108 @@ class SmartNotificationService
                         'tone' => 'violet',
                         'variant' => $variant,
                         'variant_label' => self::variantLabel($variant),
-                        'title' => "RKAS TA {$draft->tahun_anggaran} Menunggu Pengesahan",
-                        'message' => 'Penganggaran '.self::variantLabel($variant)." Tahun {$draft->tahun_anggaran} belum disahkan oleh Kepala Sekolah.",
+                        'title' => "Pengajuan RKAS Awal TA {$row->tahun_anggaran}",
+                        'message' => 'RKAS Awal '.self::variantLabel($variant)." Tahun {$row->tahun_anggaran} telah diajukan Bendahara dan menunggu pengesahan Kepala Sekolah.",
                         'action_url' => $url,
                         'action_label' => 'Tinjau & Sahkan',
                         'is_read' => false,
                         'dismissible' => false,
-                        'priority' => 3,
+                        'priority' => 4,
                         'sort_ts' => $updatedTs,
                         'created_at_human' => 'Menunggu pengesahan',
                         'meta' => null,
                     ];
                 }
+
+                if (
+                    VariantConfig::getModelClass('rkas_perubahan', $variant)
+                    && Schema::hasColumn($tableName, 'status_persetujuan_perubahan')
+                ) {
+                    $pendingPerubahan = $penganggaranClass::query()
+                        ->where('status_persetujuan_perubahan', PenganggaranApprovalService::STATUS_MENUNGGU_PENGESAHAN)
+                        ->orderByDesc('tahun_anggaran')
+                        ->limit(5)
+                        ->toBase()
+                        ->get(['id', 'tahun_anggaran', 'diajukan_perubahan_oleh', 'tanggal_pengajuan_perubahan', 'updated_at']);
+
+                    foreach ($pendingPerubahan as $row) {
+                        if ($row->diajukan_perubahan_oleh !== null && (int) $row->diajukan_perubahan_oleh === (int) $user->id) {
+                            continue;
+                        }
+                        $url = route(VariantConfig::routeName($variant, 'rkas-perubahan.index'), ['id' => $row->id], false);
+                        $tsSource = $row->tanggal_pengajuan_perubahan ?? $row->updated_at;
+                        $updatedTs = $tsSource ? Carbon::parse((string) $tsSource)->timestamp : time();
+                        $items[] = [
+                            'id' => "live:approval:{$variant}:rkas_perubahan:{$row->id}",
+                            'source' => 'live',
+                            'db_id' => null,
+                            'notification_key' => null,
+                            'category' => 'workflow',
+                            'type' => 'live_rkas_perubahan_pending_approval',
+                            'tone' => 'violet',
+                            'variant' => $variant,
+                            'variant_label' => self::variantLabel($variant),
+                            'title' => "Pengajuan RKAS Perubahan TA {$row->tahun_anggaran}",
+                            'message' => 'RKAS Perubahan '.self::variantLabel($variant)." Tahun {$row->tahun_anggaran} telah diajukan Bendahara dan menunggu pengesahan Kepala Sekolah.",
+                            'action_url' => $url,
+                            'action_label' => 'Tinjau & Sahkan',
+                            'is_read' => false,
+                            'dismissible' => false,
+                            'priority' => 4,
+                            'sort_ts' => $updatedTs,
+                            'created_at_human' => 'Menunggu pengesahan',
+                            'meta' => null,
+                        ];
+                    }
+                }
+            }
+        }
+
+        // 1b. Kepala Sekolah: Pengajuan Pergeseran Anggaran berstatus menunggu_pengesahan (lintas 4 varian & 2 scope)
+        if ($canApprove && Schema::hasTable('rkas_pergeserans')) {
+            $pendingShifts = RkasPergeseran::query()
+                ->with('submittedBy:id,name')
+                ->where('status', RkasPergeseran::STATUS_MENUNGGU_PENGESAHAN)
+                ->orderByDesc('submitted_at')
+                ->orderByDesc('id')
+                ->limit(10)
+                ->get();
+
+            foreach ($pendingShifts as $shift) {
+                $variant = VariantConfig::isValid((string) $shift->variant)
+                    ? (string) $shift->variant
+                    : VariantConfig::REGULER;
+                $scopeLabel = $shift->scopeLabel();
+                $tahunText = $this->resolvePenganggaranYearText($variant, (int) $shift->penganggaran_id);
+                $url = $this->resolvePergeseranUrl($variant, (string) $shift->scope, (int) $shift->penganggaran_id);
+                $submittedByName = $shift->submittedBy?->name ?? 'Bendahara';
+                $submittedTs = $shift->submitted_at?->timestamp ?? $shift->updated_at?->timestamp ?? time();
+
+                $items[] = [
+                    'id' => "live:pergeseran:{$shift->id}",
+                    'source' => 'live',
+                    'db_id' => null,
+                    'notification_key' => null,
+                    'category' => 'workflow',
+                    'type' => 'live_pergeseran_pending_approval',
+                    'tone' => 'violet',
+                    'variant' => $variant,
+                    'variant_label' => self::variantLabel($variant),
+                    'title' => "Pergeseran ke-{$shift->urutan} ({$scopeLabel}) Menunggu Pengesahan",
+                    'message' => "{$submittedByName} mengajukan pergeseran anggaran ".self::variantLabel($variant)."{$tahunText}. Tinjau rincian dan sahkan atau minta revisi.",
+                    'action_url' => $url,
+                    'action_label' => 'Tinjau & Sahkan',
+                    'is_read' => false,
+                    'dismissible' => false,
+                    'priority' => 4,
+                    'sort_ts' => $submittedTs,
+                    'created_at_human' => 'Menunggu pengesahan',
+                    'meta' => [
+                        'pergeseran_id' => $shift->id,
+                        'urutan' => $shift->urutan,
+                        'scope' => $shift->scope,
+                    ],
+                ];
             }
         }
 
@@ -882,6 +1210,25 @@ class SmartNotificationService
             'uraian' => $uraian,
             'action_url' => $actionUrl,
         ];
+    }
+
+    protected function resolvePenganggaranYearText(string $variant, int $penganggaranId): string
+    {
+        $penganggaranClass = VariantConfig::getModelClass('penganggaran', $variant);
+        if (! $penganggaranClass) {
+            return '';
+        }
+
+        $tahun = $penganggaranClass::query()->whereKey($penganggaranId)->value('tahun_anggaran');
+
+        return $tahun ? " TA {$tahun}" : '';
+    }
+
+    protected function resolvePergeseranUrl(string $variant, string $scope, int $penganggaranId): string
+    {
+        $baseRoute = $scope === RkasPergeseran::SCOPE_RKAS_PERUBAHAN ? 'rkas-perubahan.index' : 'rkas.index';
+
+        return route(VariantConfig::routeName($variant, $baseRoute), ['id' => $penganggaranId], false);
     }
 
     /**

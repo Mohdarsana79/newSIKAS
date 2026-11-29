@@ -1,6 +1,8 @@
 import DangerButton from '@/Components/DangerButton';
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
+import MobileActionSheet, { MobileSheetAction } from '@/Components/Mobile/MobileActionSheet';
+import { MobileCardList } from '@/Components/Mobile/MobileCardList';
 import Modal from '@/Components/Modal';
 import PrimaryButton from '@/Components/PrimaryButton';
 import SecondaryButton from '@/Components/SecondaryButton';
@@ -9,10 +11,13 @@ import DataTable from '@/Components/ui/DataTable';
 import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import { TAP_CARD } from '@/lib/mobileMotion';
 import type { PermissionMatrixData } from '@/types';
 import { router, useForm, usePage } from '@inertiajs/react';
+import { motion } from 'framer-motion';
 import {
     AlertTriangle,
+    ChevronRight,
     Edit,
     KeyRound,
     RotateCcw,
@@ -46,6 +51,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
     const [showCreateModal, setShowCreateModal] = useState(false);
     const [showEditModal, setShowEditModal] = useState(false);
     const [selectedUser, setSelectedUser] = useState<ManagedUserItem | null>(null);
+    const [mobileSheetUser, setMobileSheetUser] = useState<ManagedUserItem | null>(null);
     const [userToDelete, setUserToDelete] = useState<ManagedUserItem | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
 
@@ -207,25 +213,259 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
         return 'from-sky-400 via-indigo-500 to-brand-500 ring-sky/50';
     };
 
+    const sheetUserIsCurrent = mobileSheetUser ? mobileSheetUser.id === currentUser?.id : false;
+    const sheetActions: MobileSheetAction[] = mobileSheetUser
+        ? [
+              {
+                  id: 'access',
+                  label: 'Atur Hak Akses Khusus',
+                  icon: <SlidersHorizontal className="h-4 w-4" />,
+                  tone: 'primary',
+                  onClick: () => {
+                      const target = mobileSheetUser;
+                      setMobileSheetUser(null);
+                      openUserAccessModal(target);
+                  },
+              },
+              {
+                  id: 'edit',
+                  label: 'Edit Profil / Role / Password',
+                  icon: <Edit className="h-4 w-4" />,
+                  tone: 'sky',
+                  onClick: () => {
+                      const target = mobileSheetUser;
+                      setMobileSheetUser(null);
+                      handleOpenEdit(target);
+                  },
+              },
+              ...(!sheetUserIsCurrent
+                  ? [
+                        {
+                            id: 'delete',
+                            label: 'Hapus Akun Pengguna',
+                            icon: <Trash2 className="h-4 w-4" />,
+                            tone: 'danger' as const,
+                            onClick: () => {
+                                const target = mobileSheetUser;
+                                setMobileSheetUser(null);
+                                setUserToDelete(target);
+                            },
+                        },
+                    ]
+                  : []),
+          ]
+        : [];
+
+    const totalMods = catalog.modules.length || 1;
+
+    const filterAndSearchBar = (
+        <div className="flex flex-col gap-2.5 border-b border-slate-100 px-4 pb-3.5 pt-1 sm:flex-row sm:items-center sm:justify-between sm:px-5 dark:border-white/5">
+            <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+                <button
+                    type="button"
+                    onClick={() => setRoleFilter('all')}
+                    className={`min-h-[38px] shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition sm:min-h-0 ${
+                        roleFilter === 'all'
+                            ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                            : 'bg-slate-100/80 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:bg-white/5 dark:text-slate-400 dark:hover:bg-white/10'
+                    }`}
+                >
+                    Semua ({users.length})
+                </button>
+                {roles.map((r) => {
+                    const count = users.filter((u) => u.role === r.slug).length;
+                    const active = roleFilter === r.slug;
+                    return (
+                        <button
+                            key={r.slug}
+                            type="button"
+                            onClick={() => setRoleFilter(r.slug)}
+                            className={`min-h-[38px] shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition sm:min-h-0 ${
+                                active
+                                    ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                    : 'bg-slate-100/80 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:bg-white/5 dark:text-slate-400 dark:hover:bg-white/10'
+                            }`}
+                        >
+                            {r.name} ({count})
+                        </button>
+                    );
+                })}
+            </div>
+
+            <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 sm:h-3.5 sm:w-3.5" />
+                <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Cari nama, NIP, atau username…"
+                    className="min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-slate-50/70 py-2 pl-9 pr-8 text-[12px] font-semibold text-slate-800 transition focus:border-lime-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-lime-200/50 sm:min-h-0 sm:py-1.5 sm:pl-8 sm:pr-7 sm:text-[11.5px] dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/60"
+                />
+                {searchQuery && (
+                    <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Hapus pencarian"
+                        className="absolute right-2.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white"
+                    >
+                        <X className="h-3.5 w-3.5" />
+                    </button>
+                )}
+            </div>
+        </div>
+    );
+
+    const mobileUserCards = (
+        <div>
+            {filterAndSearchBar}
+            {filteredUsers.length === 0 ? (
+                <div className="p-5">
+                    <EmptyState
+                        icon={<Users className="h-6 w-6" />}
+                        title="Tidak ada pengguna yang cocok"
+                        description="Coba ubah kata kunci pencarian atau pilih filter role lainnya."
+                    />
+                </div>
+            ) : (
+                <div className="space-y-2.5 p-3.5">
+                    <p className="px-1 text-[10.5px] font-semibold text-slate-400 dark:text-slate-500">
+                        Ketuk kartu pengguna untuk mengatur hak akses, mengedit profil, atau reset password.
+                    </p>
+                    <MobileCardList>
+                        {filteredUsers.map((u) => {
+                            const isCurrent = u.id === currentUser?.id;
+                            const isBendahara = u.role === 'bendahara';
+                            const isKepsek = u.role === 'kepala_sekolah';
+
+                            const writeMods = Object.values(u.effective_permissions.modules).filter(
+                                (lvl) => lvl === 'write',
+                            ).length;
+                            const readMods = Object.values(u.effective_permissions.modules).filter(
+                                (lvl) => lvl === 'read',
+                            ).length;
+                            const allowedCount = writeMods + readMods;
+                            const writePct = Math.round((writeMods / totalMods) * 100);
+                            const readPct = Math.round((readMods / totalMods) * 100);
+                            const hasReviewAbility =
+                                u.effective_permissions.abilities?.rkas_review ||
+                                u.effective_permissions.abilities?.rkas_approve;
+
+                            return (
+                                <motion.button
+                                    key={u.id}
+                                    type="button"
+                                    whileTap={TAP_CARD}
+                                    onClick={() => setMobileSheetUser(u)}
+                                    className="flex w-full items-start gap-3 rounded-[22px] border border-slate-200/80 bg-white p-3.5 text-left shadow-[0_6px_18px_-10px_rgba(15,23,42,0.12)] transition-colors active:bg-slate-50 dark:border-white/10 dark:bg-[#1b182a]"
+                                >
+                                    <span
+                                        className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br text-[12px] font-extrabold text-white shadow-sm ring-2 ring-offset-2 ring-offset-white dark:ring-offset-[#1b182a] ${getAvatarGradient(u.role)}`}
+                                    >
+                                        {getInitials(u.name)}
+                                    </span>
+
+                                    <div className="min-w-0 flex-1 space-y-2">
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="truncate text-[13px] font-extrabold text-slate-900 dark:text-white">
+                                                        {u.name}
+                                                    </span>
+                                                    {isCurrent && (
+                                                        <span className="rounded-full bg-lime-200/90 px-2 py-0.5 text-[9px] font-extrabold text-slate-900 dark:bg-lime-400/20 dark:text-lime-300">
+                                                            Akun Anda
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="mt-0.5 truncate font-mono text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                                                    @{u.username}
+                                                </p>
+                                            </div>
+                                            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
+                                        </div>
+
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <StatusBadge
+                                                tone={isBendahara ? 'violet' : isKepsek ? 'success' : 'info'}
+                                                dot
+                                            >
+                                                {u.role_name}
+                                            </StatusBadge>
+                                            <StatusBadge
+                                                tone={u.has_custom_override ? 'warning' : 'neutral'}
+                                                dot={false}
+                                            >
+                                                {u.has_custom_override ? 'Override Khusus' : 'Sesuai Role'}
+                                            </StatusBadge>
+                                            {hasReviewAbility && (
+                                                <span className="inline-flex items-center gap-1 text-[9.5px] font-bold text-brand-600 dark:text-brand-300">
+                                                    <ShieldCheck className="h-3 w-3" />
+                                                    Telaah RKAS
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="space-y-1 pt-0.5">
+                                            <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
+                                                {writePct > 0 && (
+                                                    <div
+                                                        className="h-full bg-gradient-to-r from-lime-400 to-lime-500"
+                                                        style={{ width: `${writePct}%` }}
+                                                    />
+                                                )}
+                                                {readPct > 0 && (
+                                                    <div
+                                                        className="h-full bg-gradient-to-r from-sky-400 to-sky-500"
+                                                        style={{ width: `${readPct}%` }}
+                                                    />
+                                                )}
+                                            </div>
+                                            <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                                                <span className="sikas-num">
+                                                    {writeMods} kelola · {readMods} lihat
+                                                </span>
+                                                <span className="sikas-num font-bold text-slate-600 dark:text-slate-300">
+                                                    {allowedCount}/{catalog.modules.length} modul
+                                                </span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </motion.button>
+                            );
+                        })}
+                    </MobileCardList>
+                </div>
+            )}
+        </div>
+    );
+
     return (
         <div className="space-y-4">
             <DataTable
-                title="Daftar Pengguna & Hak Akses Individu"
-                subtitle="Kelola akun pengguna, tetapkan role, atau sesuaikan hak akses fitur per individu."
+                title="Daftar Pengguna & Hak Akses"
+                subtitle="Kelola akun pengguna, tetapkan role, atau sesuaikan izin fitur."
                 icon={
                     <IconTile tone="violet" size="md">
                         <Users />
                     </IconTile>
                 }
+                mobileCards={mobileUserCards}
                 actions={
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                         {onSwitchToRolesTab && (
-                            <SecondaryButton type="button" onClick={onSwitchToRolesTab}>
+                            <SecondaryButton
+                                type="button"
+                                onClick={onSwitchToRolesTab}
+                                className="hidden min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none md:inline-flex"
+                            >
                                 <Shield className="mr-1.5 h-3.5 w-3.5" />
                                 Kelola Role
                             </SecondaryButton>
                         )}
-                        <PrimaryButton onClick={() => setShowCreateModal(true)}>
+                        <PrimaryButton
+                            onClick={() => setShowCreateModal(true)}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
                             <UserPlus className="mr-1.5 h-4 w-4" />
                             Tambah Pengguna
                         </PrimaryButton>
@@ -251,59 +491,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                 }
             >
                 {/* Filter & Pencarian Bar */}
-                <div className="flex flex-col gap-3 border-b border-slate-100 px-5 pb-3.5 pt-1 sm:flex-row sm:items-center sm:justify-between dark:border-white/5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                            type="button"
-                            onClick={() => setRoleFilter('all')}
-                            className={`rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
-                                roleFilter === 'all'
-                                    ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
-                                    : 'bg-slate-100/80 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:bg-white/5 dark:text-slate-400 dark:hover:bg-white/10'
-                            }`}
-                        >
-                            Semua ({users.length})
-                        </button>
-                        {roles.map((r) => {
-                            const count = users.filter((u) => u.role === r.slug).length;
-                            const active = roleFilter === r.slug;
-                            return (
-                                <button
-                                    key={r.slug}
-                                    type="button"
-                                    onClick={() => setRoleFilter(r.slug)}
-                                    className={`rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
-                                        active
-                                            ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
-                                            : 'bg-slate-100/80 text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 dark:bg-white/5 dark:text-slate-400 dark:hover:bg-white/10'
-                                    }`}
-                                >
-                                    {r.name} ({count})
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    <div className="relative w-full sm:w-64">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                        <input
-                            type="text"
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Cari nama, NIP, atau username…"
-                            className="w-full rounded-xl border border-slate-200/90 bg-slate-50/70 py-1.5 pl-8 pr-7 text-[11.5px] font-semibold text-slate-800 transition focus:border-lime-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-lime-200/50 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/60"
-                        />
-                        {searchQuery && (
-                            <button
-                                type="button"
-                                onClick={() => setSearchQuery('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white"
-                            >
-                                <X className="h-3.5 w-3.5" />
-                            </button>
-                        )}
-                    </div>
-                </div>
+                {filterAndSearchBar}
 
                 {filteredUsers.length === 0 ? (
                     <div className="p-6">
@@ -472,14 +660,14 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
             <Modal show={showCreateModal} onClose={closeCreateModal} maxWidth="md">
                 <form
                     onSubmit={handleCreateSubmit}
-                    className="relative flex max-h-[90vh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
+                    className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
                 >
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-12 -top-16 h-40 w-40 rounded-full bg-lime-400/20 blur-3xl" />
                         <div className="absolute -bottom-16 -left-12 h-40 w-40 rounded-full bg-brand-500/15 blur-3xl" />
                     </div>
 
-                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-5 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-6 sm:py-5 dark:border-white/5">
                         <div className="flex min-w-0 items-start gap-3">
                             <IconTile tone="lime" size="lg">
                                 <UserPlus />
@@ -496,21 +684,21 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                         <button
                             type="button"
                             onClick={closeCreateModal}
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 sm:h-7 sm:w-7 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
                             aria-label="Tutup"
                         >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </button>
                     </div>
 
-                    <div className="sikas-scroll relative flex-1 space-y-4 overflow-y-auto px-6 py-5">
+                    <div className="sikas-scroll relative min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <div>
                             <InputLabel htmlFor="create_role" value="Role Pengguna" />
                             <select
                                 id="create_role"
                                 value={createForm.data.role}
                                 onChange={(e) => createForm.setData('role', e.target.value)}
-                                className="mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white"
+                                className="mt-1 block min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white"
                             >
                                 {roles.map((r) => (
                                     <option key={r.slug} value={r.slug}>
@@ -527,7 +715,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 id="create_name"
                                 value={createForm.data.name}
                                 onChange={(e) => createForm.setData('name', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="Contoh: Drs. H. Ahmad Sudrajat, M.Pd"
                                 required
                             />
@@ -540,7 +728,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 id="create_username"
                                 value={createForm.data.username}
                                 onChange={(e) => createForm.setData('username', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="Contoh: operator_tu atau 198001012005011001"
                                 required
                             />
@@ -557,7 +745,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 type="email"
                                 value={createForm.data.email}
                                 onChange={(e) => createForm.setData('email', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="nama@sekolah.sch.id"
                             />
                             <InputError message={createForm.errors.email} className="mt-1" />
@@ -570,7 +758,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 type="password"
                                 value={createForm.data.password}
                                 onChange={(e) => createForm.setData('password', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="Minimal 6 karakter"
                                 required
                             />
@@ -578,11 +766,18 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                         </div>
                     </div>
 
-                    <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
-                        <SecondaryButton onClick={closeCreateModal} disabled={createForm.processing}>
+                    <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                        <SecondaryButton
+                            onClick={closeCreateModal}
+                            disabled={createForm.processing}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton disabled={createForm.processing}>
+                        <PrimaryButton
+                            disabled={createForm.processing}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
                             {createForm.processing ? 'Menyimpan...' : 'Simpan Pengguna'}
                         </PrimaryButton>
                     </div>
@@ -593,14 +788,14 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
             <Modal show={showEditModal} onClose={closeEditModal} maxWidth="md">
                 <form
                     onSubmit={handleEditSubmit}
-                    className="relative flex max-h-[90vh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
+                    className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
                 >
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-12 -top-16 h-40 w-40 rounded-full bg-amber-400/15 blur-3xl" />
                         <div className="absolute -bottom-16 -left-12 h-40 w-40 rounded-full bg-brand-500/15 blur-3xl" />
                     </div>
 
-                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-5 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-6 sm:py-5 dark:border-white/5">
                         <div className="flex min-w-0 items-start gap-3">
                             <IconTile tone="amber" size="lg">
                                 <Edit />
@@ -617,14 +812,14 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                         <button
                             type="button"
                             onClick={closeEditModal}
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 sm:h-7 sm:w-7 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
                             aria-label="Tutup"
                         >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </button>
                     </div>
 
-                    <div className="sikas-scroll relative flex-1 space-y-4 overflow-y-auto px-6 py-5">
+                    <div className="sikas-scroll relative min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <div>
                             <InputLabel htmlFor="edit_role" value="Role Pengguna" />
                             <select
@@ -632,7 +827,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 value={editForm.data.role}
                                 disabled={selectedUser?.id === currentUser?.id}
                                 onChange={(e) => editForm.setData('role', e.target.value)}
-                                className="mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 disabled:opacity-60 dark:border-white/10 dark:bg-slate-900 dark:text-white"
+                                className="mt-1 block min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 disabled:opacity-60 dark:border-white/10 dark:bg-slate-900 dark:text-white"
                             >
                                 {roles.map((r) => (
                                     <option key={r.slug} value={r.slug}>
@@ -654,7 +849,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 id="edit_name"
                                 value={editForm.data.name}
                                 onChange={(e) => editForm.setData('name', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 required
                             />
                             <InputError message={editForm.errors.name} className="mt-1" />
@@ -666,7 +861,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 id="edit_username"
                                 value={editForm.data.username}
                                 onChange={(e) => editForm.setData('username', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 required
                             />
                             <InputError message={editForm.errors.username} className="mt-1" />
@@ -679,7 +874,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 type="email"
                                 value={editForm.data.email}
                                 onChange={(e) => editForm.setData('email', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                             />
                             <InputError message={editForm.errors.email} className="mt-1" />
                         </div>
@@ -691,18 +886,25 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 type="password"
                                 value={editForm.data.password}
                                 onChange={(e) => editForm.setData('password', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="Isi untuk mereset password pengguna ini"
                             />
                             <InputError message={editForm.errors.password} className="mt-1" />
                         </div>
                     </div>
 
-                    <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
-                        <SecondaryButton onClick={closeEditModal} disabled={editForm.processing}>
+                    <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                        <SecondaryButton
+                            onClick={closeEditModal}
+                            disabled={editForm.processing}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton disabled={editForm.processing}>
+                        <PrimaryButton
+                            disabled={editForm.processing}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
                             {editForm.processing ? 'Menyimpan...' : 'Perbarui Data'}
                         </PrimaryButton>
                     </div>
@@ -712,21 +914,21 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
             {/* Modal Akses Khusus Per Pengguna */}
             <Modal show={Boolean(accessUser)} onClose={() => !savingAccess && setAccessUser(null)} maxWidth="4xl">
                 {accessUser && (
-                    <div className="relative flex max-h-[90vh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+                    <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                         <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                             <div className="absolute -right-12 -top-16 h-44 w-44 rounded-full bg-sky/15 blur-3xl" />
                             <div className="absolute -bottom-16 -left-12 h-44 w-44 rounded-full bg-lime-400/15 blur-3xl" />
                         </div>
 
-                        <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                        <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                             <div className="flex min-w-0 items-start gap-3">
                                 <IconTile tone="sky" size="lg">
                                     <KeyRound />
                                 </IconTile>
                                 <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <h2 className="text-[15px] font-extrabold text-slate-900 dark:text-white">
-                                            Hak Akses Fitur: {accessUser.name}
+                                        <h2 className="text-[14px] font-extrabold text-slate-900 sm:text-[15px] dark:text-white">
+                                            Hak Akses: {accessUser.name}
                                         </h2>
                                         <StatusBadge tone="info" dot={false}>
                                             Role: {accessUser.role_name}
@@ -745,14 +947,14 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                             <button
                                 type="button"
                                 onClick={() => !savingAccess && setAccessUser(null)}
-                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 sm:h-7 sm:w-7 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
                                 aria-label="Tutup"
                             >
-                                <X className="h-3.5 w-3.5" />
+                                <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                             </button>
                         </div>
 
-                        <div className="sikas-scroll relative flex-1 overflow-y-auto px-6 py-4">
+                        <div className="sikas-scroll relative min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
                             <PermissionMatrix
                                 catalog={catalog}
                                 value={accessMatrix}
@@ -762,23 +964,35 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                             />
                         </div>
 
-                        <div className="relative flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
+                        <div className="relative flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6 sm:py-4 dark:border-white/5">
                             {accessUser.has_custom_override ? (
-                                <SecondaryButton onClick={resetUserAccessToRole} disabled={savingAccess}>
+                                <SecondaryButton
+                                    onClick={resetUserAccessToRole}
+                                    disabled={savingAccess}
+                                    className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                >
                                     <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
                                     Kembalikan ke Default Role
                                 </SecondaryButton>
                             ) : (
-                                <span className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                <span className="text-center text-[10.5px] font-medium text-slate-400 sm:text-left dark:text-slate-500">
                                     Saat ini mengikuti pengaturan role ({accessUser.role_name}).
                                 </span>
                             )}
-                            <div className="flex items-center gap-2">
-                                <SecondaryButton onClick={() => setAccessUser(null)} disabled={savingAccess}>
+                            <div className="flex w-full items-center gap-2 sm:w-auto">
+                                <SecondaryButton
+                                    onClick={() => setAccessUser(null)}
+                                    disabled={savingAccess}
+                                    className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                                >
                                     Batal
                                 </SecondaryButton>
-                                <PrimaryButton onClick={saveUserAccess} disabled={savingAccess}>
-                                    {savingAccess ? 'Menyimpan...' : 'Simpan Akses Pengguna'}
+                                <PrimaryButton
+                                    onClick={saveUserAccess}
+                                    disabled={savingAccess}
+                                    className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                                >
+                                    {savingAccess ? 'Menyimpan...' : 'Simpan Akses'}
                                 </PrimaryButton>
                             </div>
                         </div>
@@ -788,12 +1002,12 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
 
             {/* Modal Konfirmasi Hapus Pengguna */}
             <Modal show={Boolean(userToDelete)} onClose={() => !isDeleting && setUserToDelete(null)} maxWidth="sm">
-                <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+                <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-12 -top-16 h-36 w-36 rounded-full bg-rose-500/20 blur-3xl" />
                     </div>
 
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                         <div className="flex items-center gap-3">
                             <IconTile tone="rose" size="md">
                                 <AlertTriangle />
@@ -810,14 +1024,14 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                         <button
                             type="button"
                             onClick={() => !isDeleting && setUserToDelete(null)}
-                            className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 sm:h-7 sm:w-7 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
                             aria-label="Tutup"
                         >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </button>
                     </div>
 
-                    <div className="relative space-y-4 px-6 py-5">
+                    <div className="sikas-scroll relative min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <p className="text-[12px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
                             Apakah Anda yakin ingin menghapus akun{' '}
                             <strong className="font-extrabold text-slate-900 dark:text-white">
@@ -825,18 +1039,67 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                             </strong>{' '}
                             (<code className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">{userToDelete?.username}</code>)?
                         </p>
+                    </div>
 
-                        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
-                            <SecondaryButton onClick={() => setUserToDelete(null)} disabled={isDeleting}>
-                                Batal
-                            </SecondaryButton>
-                            <DangerButton onClick={confirmDeleteUser} disabled={isDeleting}>
-                                {isDeleting ? 'Menghapus...' : 'Ya, Hapus Akun'}
-                            </DangerButton>
-                        </div>
+                    <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                        <SecondaryButton
+                            onClick={() => setUserToDelete(null)}
+                            disabled={isDeleting}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
+                            Batal
+                        </SecondaryButton>
+                        <DangerButton
+                            onClick={confirmDeleteUser}
+                            disabled={isDeleting}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
+                            {isDeleting ? 'Menghapus...' : 'Ya, Hapus Akun'}
+                        </DangerButton>
                     </div>
                 </div>
             </Modal>
+
+            {/* Mobile Action Sheet saat kartu pengguna diketuk */}
+            <MobileActionSheet
+                open={Boolean(mobileSheetUser)}
+                onClose={() => setMobileSheetUser(null)}
+                title={mobileSheetUser?.name ?? ''}
+                subtitle={mobileSheetUser ? `@${mobileSheetUser.username} · ${mobileSheetUser.role_name}` : ''}
+                icon={
+                    mobileSheetUser ? (
+                        <span
+                            className={`flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br text-[11px] font-extrabold text-white shadow-sm ${getAvatarGradient(mobileSheetUser.role)}`}
+                        >
+                            {getInitials(mobileSheetUser.name)}
+                        </span>
+                    ) : undefined
+                }
+                heroBadge={
+                    mobileSheetUser && (
+                        <StatusBadge tone={mobileSheetUser.has_custom_override ? 'warning' : 'neutral'} dot={false}>
+                            {mobileSheetUser.has_custom_override ? 'Override Khusus' : 'Sesuai Role'}
+                        </StatusBadge>
+                    )
+                }
+                details={
+                    mobileSheetUser
+                        ? [
+                              {
+                                  label: 'Username / NIP',
+                                  value: <span className="font-mono">{mobileSheetUser.username}</span>,
+                              },
+                              { label: 'Role Aktif', value: mobileSheetUser.role_name },
+                              {
+                                  label: 'Email',
+                                  value: mobileSheetUser.email || '-',
+                                  fullWidth: true,
+                              },
+                          ]
+                        : undefined
+                }
+                actions={sheetActions}
+            />
         </div>
     );
 }

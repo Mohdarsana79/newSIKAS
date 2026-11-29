@@ -95,6 +95,7 @@ class PenganggaranController extends Controller
                 'pagu' => 'Rp '.number_format($anggaran->pagu_anggaran, 0, ',', '.'),
                 'status' => 'regular',
                 'status_persetujuan' => $anggaran->status_persetujuan ?? 'draft',
+                'disahkan_otomatis' => (bool) ($anggaran->disahkan_otomatis ?? false),
                 'has_perubahan' => $hasPerubahan, // Flag to disable button / hide edit
                 'has_bku' => $hasBkuReguler,
                 'reports' => $reports,
@@ -108,7 +109,8 @@ class PenganggaranController extends Controller
                     'title' => "RKAS Perubahan {$variantTitle} ".$anggaran->tahun_anggaran,
                     'pagu' => 'Rp '.number_format($anggaran->pagu_anggaran, 0, ',', '.'),
                     'status' => 'perubahan',
-                    'status_persetujuan' => $anggaran->status_persetujuan ?? 'draft',
+                    'status_persetujuan' => $anggaran->status_persetujuan_perubahan ?? 'draft',
+                    'disahkan_otomatis' => (bool) ($anggaran->disahkan_otomatis_perubahan ?? false),
                     'has_perubahan' => true,
                     'has_bku' => $hasBkuPerubahan,
                     'tahun' => $anggaran->tahun_anggaran,

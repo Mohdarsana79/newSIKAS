@@ -96,7 +96,7 @@ export default function FolderPickerModal({
             if (controller.signal.aborted || reqId !== requestIdRef.current) return;
 
             const errPayload = extractAxiosErrorData<Partial<BrowseResponse>>(err);
-            if (Array.isArray(errPayload?.shortcuts) && errPayload.shortcuts.length > 0) {
+            if (errPayload && Array.isArray(errPayload.shortcuts) && errPayload.shortcuts.length > 0) {
                 setShortcuts(errPayload.shortcuts);
             }
             setCurrentPath(null);
@@ -171,9 +171,9 @@ export default function FolderPickerModal({
             maxWidth="2xl"
             ariaLabelledBy="folder-picker-modal-title"
         >
-            <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+            <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                 {/* Header */}
-                <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                     <div className="flex items-center gap-3">
                         <IconTile tone="sky" size="md">
                             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
@@ -206,13 +206,13 @@ export default function FolderPickerModal({
                 </div>
 
                 {/* Body */}
-                <div className="grid grid-cols-1 divide-y divide-slate-100 sm:grid-cols-12 sm:divide-x sm:divide-y-0 dark:divide-white/5">
+                <div className="sikas-scroll grid min-h-0 flex-1 grid-cols-1 divide-y divide-slate-100 overflow-y-auto sm:grid-cols-12 sm:divide-x sm:divide-y-0 dark:divide-white/5">
                     {/* Left: Quick Shortcuts */}
-                    <div className="bg-slate-50/60 p-4 sm:col-span-4 dark:bg-white/[0.02]">
+                    <div className="bg-slate-50/60 p-3.5 sm:col-span-4 sm:p-4 dark:bg-white/[0.02]">
                         <p className="mb-2 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
                             Pintasan Cepat
                         </p>
-                        <div className="space-y-1">
+                        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 sm:block sm:space-y-1 sm:overflow-visible sm:pb-0">
                             {shortcuts.length > 0 ? (
                                 shortcuts.map((item) => {
                                     const isCurrent =
@@ -223,10 +223,10 @@ export default function FolderPickerModal({
                                             key={item.path}
                                             type="button"
                                             onClick={() => loadDirectory(item.path)}
-                                            className={`flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-[11px] font-bold transition ${
+                                            className={`flex min-h-[38px] shrink-0 items-center gap-2 rounded-xl px-3 py-2 text-left text-[11px] font-bold transition sm:w-full sm:min-h-0 sm:px-2.5 ${
                                                 isCurrent
                                                     ? 'bg-brand-600 text-white shadow-sm'
-                                                    : 'text-slate-700 hover:bg-white dark:text-slate-200 dark:hover:bg-white/10'
+                                                    : 'border border-slate-200/80 bg-white text-slate-700 hover:bg-white sm:border-transparent sm:bg-transparent dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 sm:dark:border-transparent sm:dark:bg-transparent'
                                             }`}
                                         >
                                             <span className="shrink-0 text-[12px]" aria-hidden="true">
@@ -317,7 +317,7 @@ export default function FolderPickerModal({
                         )}
 
                         {/* Subfolder List */}
-                        <div className="mt-3 h-64 overflow-y-auto rounded-2xl border border-slate-100 bg-slate-50/40 p-2 dark:border-white/5 dark:bg-white/[0.02]">
+                        <div className="mt-3 h-56 overflow-y-auto rounded-2xl border border-slate-100 bg-slate-50/40 p-2 sm:h-64 dark:border-white/5 dark:bg-white/[0.02]">
                             {loading ? (
                                 <div className="flex h-full items-center justify-center text-[11.5px] font-semibold text-slate-400">
                                     Memuat isi folder...
@@ -380,14 +380,15 @@ export default function FolderPickerModal({
                 </div>
 
                 {/* Footer */}
-                <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-3.5 dark:border-white/5">
-                    <SecondaryButton type="button" onClick={onClose} disabled={creatingFolder}>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 dark:border-white/5">
+                    <SecondaryButton type="button" onClick={onClose} disabled={creatingFolder} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                         Batal
                     </SecondaryButton>
                     <PrimaryButton
                         type="button"
                         onClick={handleConfirmSelect}
                         disabled={!currentPath || !selectable || loading}
+                        className="min-h-[44px] flex-1 justify-center sm:flex-none"
                     >
                         Pilih Folder Ini
                     </PrimaryButton>

@@ -1,6 +1,7 @@
 import React, { Fragment } from 'react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
+import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 
 
 interface TabRkaBulananProps {
@@ -35,21 +36,14 @@ export default function TabRkaBulanan({ anggaran, rkaBulananData, months, select
     return (
                             <div className="space-y-4">
                                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                                    <div className="flex items-center gap-2">
-                                        <label htmlFor="monthSelect" className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Pilih Bulan:</label>
-                                        <select
-                                            id="monthSelect"
-                                            value={selectedMonth}
-                                            onChange={(e) => handleMonthChange(e.target.value)}
-                                            className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                            disabled={isLoading}
-                                        >
-                                            {months.map(m => (
-                                                <option key={m} value={m}>{m}</option>
-                                            ))}
-                                        </select>
-                                        {isLoading && <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 dark:text-slate-500"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-lime-400" />Memuat data...</span>}
-                                    </div>
+                                    <ModernMonthSelector
+                                        label="Pilih Bulan"
+                                        value={selectedMonth}
+                                        months={months}
+                                        onChange={handleMonthChange}
+                                        loading={isLoading}
+                                        disabled={isLoading}
+                                    />
 
                                     <button
                                         onClick={() => onPrint('bulanan')}

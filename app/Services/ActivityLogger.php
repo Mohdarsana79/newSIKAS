@@ -222,58 +222,119 @@ class ActivityLogger
 
     /**
      * Catat mutasi HTTP atau percobaan akses 403 secara otomatis dari middleware global.
+     *
+     * @param  array<string, mixed>  $preCapturedFiles
      */
     public function logHttpMutation(
         Request $request,
         ?Response $response = null,
         ?User $actor = null,
         ?int $overrideStatusCode = null,
+        array $preCapturedFiles = [],
     ): ?ActivityLog {
-        $user = $actor ?? $request->user();
-        if (! $user) {
+        try {
+            $user = $actor ?? $request->user();
+            if (! $user) {
+                return null;
+            }
+
+            $routeName = $request->route()?->getName();
+            $method = strtoupper($request->method());
+            $statusCode = $overrideStatusCode ?? $response?->getStatusCode() ?? 200;
+
+            $normalizedRoute = is_string($routeName) ? PermissionCatalog::stripVariantPrefix($routeName) : '';
+            $module = $this->resolveModule($routeName, $normalizedRoute, $method);
+            $variant = $this->resolveVariant($request, $routeName, $module);
+            $action = $this->resolveAction($normalizedRoute, $method, $statusCode);
+            $severity = $this->resolveSeverity($normalizedRoute, $action, $statusCode);
+            $description = $this->buildDescription($normalizedRoute, $action, $module, $variant, $statusCode);
+
+            $routeParams = $this->extractSafeRouteParameters($request);
+            $payload = $this->sanitizePayload(
+                $request->except(['_method', '_variant']),
+                $request->allFiles(),
+                0,
+                $preCapturedFiles,
+            );
+
+            $metadata = [];
+            if ($routeParams !== []) {
+                $metadata['route_params'] = $routeParams;
+            }
+            if ($payload !== []) {
+                $metadata['payload'] = $payload;
+            }
+
+            return $this->log([
+                'user_id' => $user->id,
+                'actor_name' => $user->name,
+                'actor_username' => $user->username ?: $user->email,
+                'actor_role' => $user->role ?: 'bendahara',
+                'module' => $module,
+                'variant' => $variant,
+                'action' => $action,
+                'severity' => $severity,
+                'description' => $description,
+                'route_name' => $routeName,
+                'http_method' => $method,
+                'url_path' => '/'.ltrim($request->path(), '/'),
+                'status_code' => $statusCode,
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+                'metadata' => $metadata !== [] ? $metadata : null,
+            ]);
+        } catch (Throwable $e) {
+            Log::warning('ActivityLogger gagal menyusun log mutasi HTTP.', [
+                'route' => $request->route()?->getName(),
+                'method' => $request->method(),
+                'error' => $e->getMessage(),
+            ]);
+
             return null;
         }
+    }
 
-        $routeName = $request->route()?->getName();
-        $method = strtoupper($request->method());
-        $statusCode = $overrideStatusCode ?? $response?->getStatusCode() ?? 200;
-
-        $normalizedRoute = is_string($routeName) ? PermissionCatalog::stripVariantPrefix($routeName) : '';
-        $module = $this->resolveModule($routeName, $normalizedRoute, $method);
-        $variant = $this->resolveVariant($request, $routeName, $module);
-        $action = $this->resolveAction($normalizedRoute, $method, $statusCode);
-        $severity = $this->resolveSeverity($normalizedRoute, $action, $statusCode);
-        $description = $this->buildDescription($normalizedRoute, $action, $module, $variant, $statusCode);
-
-        $routeParams = $this->extractSafeRouteParameters($request);
-        $payload = $this->sanitizePayload($request->except(['_method', '_variant']), $request->allFiles());
-
-        $metadata = [];
-        if ($routeParams !== []) {
-            $metadata['route_params'] = $routeParams;
-        }
-        if ($payload !== []) {
-            $metadata['payload'] = $payload;
+    /**
+     * Ambil snapshot metadata berkas unggahan SEBELUM controller memindahkan/menghapus berkas temp.
+     *
+     * @param  array<string, mixed>  $files
+     * @return array<string, mixed>
+     */
+    public function snapshotUploadedFiles(array $files, int $depth = 0): array
+    {
+        if ($depth >= 4 || $files === []) {
+            return [];
         }
 
-        return $this->log([
-            'user_id' => $user->id,
-            'actor_name' => $user->name,
-            'actor_username' => $user->username ?: $user->email,
-            'actor_role' => $user->role ?: 'bendahara',
-            'module' => $module,
-            'variant' => $variant,
-            'action' => $action,
-            'severity' => $severity,
-            'description' => $description,
-            'route_name' => $routeName,
-            'http_method' => $method,
-            'url_path' => '/'.ltrim($request->path(), '/'),
-            'status_code' => $statusCode,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'metadata' => $metadata !== [] ? $metadata : null,
-        ]);
+        $snapshot = [];
+        $count = 0;
+
+        foreach ($files as $fileKey => $fileValue) {
+            if ($count >= 40) {
+                break;
+            }
+            $count++;
+
+            $keyStr = (string) $fileKey;
+            if ($this->isSensitiveKey($keyStr)) {
+                $snapshot[$keyStr] = '[DISENSOR]';
+
+                continue;
+            }
+
+            if ($fileValue instanceof UploadedFile) {
+                $snapshot[$keyStr] = $this->describeUploadedFile($fileValue);
+            } elseif (is_array($fileValue)) {
+                $snapshot[$keyStr] = array_map(
+                    fn ($item) => $item instanceof UploadedFile
+                        ? $this->describeUploadedFile($item)
+                        : (is_array($item) ? $this->snapshotUploadedFiles($item, $depth + 1) : '[FILE]'),
+                    array_slice($fileValue, 0, 10)
+                );
+            }
+        }
+
+        return $snapshot;
     }
 
     /**
@@ -281,9 +342,10 @@ class ActivityLogger
      *
      * @param  array<string, mixed>  $input
      * @param  array<string, mixed>  $files
+     * @param  array<string, mixed>  $preCapturedFiles
      * @return array<string, mixed>
      */
-    public function sanitizePayload(array $input, array $files = [], int $depth = 0): array
+    public function sanitizePayload(array $input, array $files = [], int $depth = 0, array $preCapturedFiles = []): array
     {
         if ($depth >= 4) {
             return ['_truncated' => true];
@@ -311,13 +373,18 @@ class ActivityLogger
             }
 
             if ($value instanceof UploadedFile) {
-                $sanitized[$keyStr] = $this->describeUploadedFile($value);
+                $sanitized[$keyStr] = array_key_exists($keyStr, $preCapturedFiles)
+                    ? $preCapturedFiles[$keyStr]
+                    : $this->describeUploadedFile($value);
 
                 continue;
             }
 
             if (is_array($value)) {
-                $sanitized[$keyStr] = $this->sanitizePayload($value, [], $depth + 1);
+                $nestedPreCaptured = isset($preCapturedFiles[$keyStr]) && is_array($preCapturedFiles[$keyStr])
+                    ? $preCapturedFiles[$keyStr]
+                    : [];
+                $sanitized[$keyStr] = $this->sanitizePayload($value, [], $depth + 1, $nestedPreCaptured);
 
                 continue;
             }
@@ -340,6 +407,11 @@ class ActivityLogger
 
                 continue;
             }
+            if (array_key_exists($keyStr, $preCapturedFiles)) {
+                $sanitized[$keyStr] = $preCapturedFiles[$keyStr];
+
+                continue;
+            }
             if ($fileValue instanceof UploadedFile) {
                 $sanitized[$keyStr] = $this->describeUploadedFile($fileValue);
             } elseif (is_array($fileValue)) {
@@ -347,6 +419,13 @@ class ActivityLogger
                     fn ($item) => $item instanceof UploadedFile ? $this->describeUploadedFile($item) : '[FILE]',
                     array_slice($fileValue, 0, 10)
                 );
+            }
+        }
+
+        foreach ($preCapturedFiles as $fileKey => $capturedValue) {
+            $keyStr = (string) $fileKey;
+            if (! array_key_exists($keyStr, $sanitized)) {
+                $sanitized[$keyStr] = $this->isSensitiveKey($keyStr) ? '[DISENSOR]' : $capturedValue;
             }
         }
 
@@ -367,13 +446,27 @@ class ActivityLogger
     }
 
     /**
-     * @return array{file: string, size_kb: float, mime: string|null}
+     * @return array{file: string, size_kb: float|null, mime: string|null}
      */
     protected function describeUploadedFile(UploadedFile $file): array
     {
+        $sizeKb = null;
+
+        try {
+            $path = $file->getPathname();
+            if ($path !== '' && is_file($path)) {
+                $rawSize = $file->getSize();
+                if (is_int($rawSize) && $rawSize >= 0) {
+                    $sizeKb = round($rawSize / 1024, 2);
+                }
+            }
+        } catch (Throwable) {
+            $sizeKb = null;
+        }
+
         return [
             'file' => Str::limit($file->getClientOriginalName(), 180, ''),
-            'size_kb' => round(($file->getSize() ?: 0) / 1024, 2),
+            'size_kb' => $sizeKb,
             'mime' => $file->getClientMimeType(),
         ];
     }

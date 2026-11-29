@@ -12,9 +12,11 @@ import { Eye, FileText, Edit, Trash2, List, CalendarDays, Files } from 'lucide-r
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileCardSkeleton, MobileListItem } from '@/Components/Mobile/MobileCardList';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import IconTile from '@/Components/ui/IconTile';
 import EmptyState from '@/Components/ui/EmptyState';
+import MobileBastSpView from '@/Components/Mobile/MobileBastSpView';
 import TextInput from '@/Components/TextInput';
 import InputLabel from '@/Components/InputLabel';
 import PrimaryButton from '@/Components/PrimaryButton';
@@ -125,7 +127,90 @@ export default function BastIndex({ auth }: { auth: any }) {
         <AuthenticatedLayout>
             <Head title="BAST" />
 
-            <div className="space-y-4">
+            {/* Tampilan Android Neo-Bento (< md) */}
+            <MobileBastSpView
+                docType="bast"
+                items={basts}
+                loading={loading}
+                totalCount={stats.total}
+                years={years}
+                selectedYear={selectedYear}
+                onYearChange={setSelectedYear}
+                search={search}
+                onSearchChange={setSearch}
+                customTemplatesCount={customTemplates.length}
+                activeTemplateName={activeCustomTemplate?.nama ?? null}
+                templateSelectorSlot={
+                    customTemplates.length > 0 || canManageTemplates ? (
+                        <SpjTemplateSelector
+                            docType="bast"
+                            templates={customTemplates}
+                            selectedFormat={selectedFormat}
+                            onChangeFormat={setSelectedFormat}
+                            onOpenModal={() => setShowTemplateModal(true)}
+                            canManage={canManageTemplates}
+                            libreOfficeAvailable={libreOfficeAvailable}
+                        />
+                    ) : undefined
+                }
+                onOpenCreate={() => {
+                    setEditData(null);
+                    setShowModal(true);
+                }}
+                onOpenTemplates={() => setShowTemplateModal(true)}
+                onPreview={(bast) => {
+                    if (activeCustomTemplateId !== null) {
+                        if (!libreOfficeAvailable) {
+                            showToast('Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                            return;
+                        }
+                        setPreviewData({
+                            title: `${bast.uraian} (${activeCustomTemplate?.nama ?? 'Template Kustom'})`,
+                            url: vroute('bast.custom.preview', { id: bast.id, template: activeCustomTemplateId }),
+                        });
+                        setShowPreviewModal(true);
+                        return;
+                    }
+                    setPreviewData({ title: bast.uraian, url: bast.preview_url });
+                    setShowPreviewModal(true);
+                }}
+                onPrint={(bast) => {
+                    if (activeCustomTemplateId !== null) {
+                        if (!libreOfficeAvailable) {
+                            showToast('Unduh PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                            return;
+                        }
+                        window.open(
+                            vroute('bast.custom.pdf', { id: bast.id, template: activeCustomTemplateId }),
+                            '_blank',
+                            'noopener,noreferrer',
+                        );
+                        return;
+                    }
+                    setEditData(bast);
+                    setShowPrintModal(true);
+                }}
+                onDownloadDocx={(bast) => {
+                    if (activeCustomTemplateId === null) return;
+                    window.open(
+                        vroute('bast.custom.docx', { id: bast.id, template: activeCustomTemplateId }),
+                        '_blank',
+                        'noopener,noreferrer',
+                    );
+                }}
+                onDetail={(bast) => {
+                    setEditData(bast);
+                    setShowDetailModal(true);
+                }}
+                onEdit={(bast) => {
+                    setEditData(bast);
+                    setShowModal(true);
+                }}
+                onDelete={confirmDelete}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -306,6 +391,81 @@ export default function BastIndex({ auth }: { auth: any }) {
                         <StatusBadge tone="neutral" dot={false}>
                             {activeTab}
                         </StatusBadge>
+                    }
+                    mobileCards={
+                        loading ? (
+                            <MobileCardSkeleton count={4} />
+                        ) : basts.length > 0 ? (
+                            <MobileCardList>
+                                {basts.map((bast, idx) => (
+                                    <MobileListItem
+                                        key={bast.id}
+                                        index={idx}
+                                        tone="violet"
+                                        icon={<FileText className="h-5 w-5" />}
+                                        title={bast.uraian}
+                                        subtitle={`No. BAST: ${bast.nomor_bast}`}
+                                        meta={bast.tanggal}
+                                        footer={
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (activeCustomTemplateId !== null) {
+                                                            if (!libreOfficeAvailable) {
+                                                                showToast('Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                                                                return;
+                                                            }
+                                                            setPreviewData({
+                                                                title: `${bast.uraian} (${activeCustomTemplate?.nama ?? 'Template Kustom'})`,
+                                                                url: vroute('bast.custom.preview', { id: bast.id, template: activeCustomTemplateId }),
+                                                            });
+                                                            setShowPreviewModal(true);
+                                                            return;
+                                                        }
+                                                        setPreviewData({ title: bast.uraian, url: bast.preview_url });
+                                                        setShowPreviewModal(true);
+                                                    }}
+                                                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-50 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                                >
+                                                    <Eye size={14} /> Preview
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEditData(bast);
+                                                        setShowDetailModal(true);
+                                                    }}
+                                                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl bg-sky-50 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"
+                                                >
+                                                    <List size={14} /> Detail
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEditData(bast);
+                                                        setShowModal(true);
+                                                    }}
+                                                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl bg-amber-50 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                                                >
+                                                    <Edit size={14} /> Edit
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => confirmDelete(bast.id)}
+                                                    className="inline-flex min-h-[36px] items-center justify-center rounded-xl bg-rose-50 px-2.5 py-1.5 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                    aria-label="Hapus BAST"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            </div>
+                                        }
+                                    />
+                                ))}
+                            </MobileCardList>
+                        ) : (
+                            <EmptyState title="Tidak ada data BAST" />
+                        )
                     }
                 >
                     <table className="min-w-full">

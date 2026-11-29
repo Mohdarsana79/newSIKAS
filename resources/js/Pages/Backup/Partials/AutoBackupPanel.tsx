@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileListItem } from '@/Components/Mobile/MobileCardList';
 import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
@@ -449,9 +450,9 @@ export default function AutoBackupPanel({
     return (
         <div className="space-y-4">
             {/* Hero Status Strip */}
-            <div className="relative overflow-hidden rounded-[26px] bg-[#15131F] p-5 text-white shadow-sm">
-                <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-brand-500/20 blur-3xl" />
-                <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-mint/15 blur-3xl" />
+            <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#064e3b] via-[#047857] to-[#0f766e] p-4 text-white shadow-[0_18px_40px_-14px_rgba(6,78,59,0.48)] sm:p-5">
+                <div className="pointer-events-none absolute -right-12 -top-16 h-48 w-48 rounded-full bg-lime-300/20 blur-3xl" />
+                <div className="pointer-events-none absolute -bottom-16 left-1/3 h-40 w-40 rounded-full bg-emerald-300/15 blur-3xl" />
 
                 <div className="relative flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div className="min-w-0 space-y-2">
@@ -462,7 +463,7 @@ export default function AutoBackupPanel({
                             <StatusBadge tone={isOnline ? 'info' : 'warning'}>
                                 {isOnline ? 'Online' : 'Mode Offline (Backup Lokal Tetap Jalan)'}
                             </StatusBadge>
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-200">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-emerald-50">
                                 {formatScheduleSummary(
                                     setting.frequency,
                                     setting.scheduled_time,
@@ -471,13 +472,13 @@ export default function AutoBackupPanel({
                                 )}{' '}
                                 ({appTimezone})
                             </span>
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-200">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-emerald-50">
                                 {syncModeLabel(setting.sync_mode, Boolean(setting.local_sync_path))}
                             </span>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
-                            <span className="font-semibold text-slate-400">Eksekusi Terakhir:</span>
+                            <span className="font-semibold text-emerald-100/80">Eksekusi Terakhir:</span>
                             <StatusBadge tone={lastStatusTone} dot={false}>
                                 {lastStatusLabel}
                             </StatusBadge>
@@ -490,20 +491,20 @@ export default function AutoBackupPanel({
                         </div>
 
                         {setting.last_run_message && (
-                            <p className="max-w-3xl text-[11px] leading-relaxed text-slate-300">
+                            <p className="max-w-3xl text-[11px] leading-relaxed text-emerald-50/90">
                                 {setting.last_run_message}
                             </p>
                         )}
                     </div>
 
                     {canWriteBackup && (
-                        <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <div className="flex w-full shrink-0 flex-wrap items-center gap-2 lg:w-auto">
                             <button
                                 type="button"
                                 onClick={handleRunNow}
                                 disabled={runningNow}
                                 aria-busy={runningNow}
-                                className="inline-flex items-center gap-2 rounded-2xl bg-lime-300 px-4 py-2.5 text-[11.5px] font-extrabold text-slate-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-60"
+                                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-lime-300 px-4 py-2.5 text-[12px] font-extrabold text-slate-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-lime-200 disabled:cursor-not-allowed disabled:opacity-60 lg:w-auto"
                             >
                                 {runningNow ? (
                                     <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
@@ -1068,11 +1069,12 @@ export default function AutoBackupPanel({
                                         setTestResult(null);
                                     }}
                                     disabled={processing}
+                                    className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
                                 >
                                     Batal
                                 </SecondaryButton>
                             )}
-                            <PrimaryButton disabled={processing}>
+                            <PrimaryButton disabled={processing} className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none">
                                 {processing ? 'Menyimpan...' : 'Simpan Pengaturan Auto-Backup'}
                             </PrimaryButton>
                         </div>
@@ -1257,6 +1259,67 @@ export default function AutoBackupPanel({
                     </StatusBadge>
                 }
                 contentClassName="bento-table-wrapper mx-4 mb-4"
+                mobileCards={
+                    runs.length > 0 ? (
+                        <MobileCardList>
+                            {runs.map((run, idx) => {
+                                const statusTone =
+                                    run.status === 'success'
+                                        ? 'success'
+                                        : run.status === 'partial'
+                                          ? 'warning'
+                                          : 'danger';
+                                const statusText =
+                                    run.status === 'success'
+                                        ? 'Berhasil'
+                                        : run.status === 'partial'
+                                          ? 'Sebagian'
+                                          : 'Gagal';
+                                const syncText =
+                                    run.sync_status === 'success'
+                                        ? 'Tersinkron'
+                                        : run.sync_status === 'failed'
+                                          ? 'Menunggu/Gagal'
+                                          : 'Lokal Saja';
+
+                                return (
+                                    <MobileListItem
+                                        key={run.id}
+                                        index={idx}
+                                        tone={run.status === 'success' ? 'mint' : run.status === 'partial' ? 'amber' : 'rose'}
+                                        title={run.file_name || 'Cadangan Terjadwal'}
+                                        subtitle={`${run.created_at_formatted} • ${run.file_size_formatted}`}
+                                        badge={
+                                            <>
+                                                <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
+                                                <StatusBadge tone={run.trigger === 'scheduled' ? 'violet' : 'info'} dot={false}>
+                                                    {run.trigger === 'scheduled' ? 'Terjadwal' : 'Manual'}
+                                                </StatusBadge>
+                                                <StatusBadge tone="neutral" dot={false}>
+                                                    {syncText}
+                                                </StatusBadge>
+                                            </>
+                                        }
+                                        footer={
+                                            <div className="space-y-1 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                                <p className="line-clamp-2 leading-snug text-slate-700 dark:text-slate-200">
+                                                    {run.message}
+                                                </p>
+                                                {run.pruned_count > 0 && (
+                                                    <span className="inline-block font-mono text-[10px] font-bold text-amber-600 dark:text-amber-300">
+                                                        Retensi: {run.pruned_count} file lama dihapus
+                                                    </span>
+                                                )}
+                                            </div>
+                                        }
+                                    />
+                                );
+                            })}
+                        </MobileCardList>
+                    ) : (
+                        <EmptyState title="Belum ada riwayat eksekusi auto-backup." />
+                    )
+                }
             >
                 <table className="min-w-full">
                     <thead>

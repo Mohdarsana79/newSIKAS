@@ -1,16 +1,26 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { MobileCardList, MobileListItem } from '@/Components/Mobile/MobileCardList';
+import DatePicker, { parseYmdDate } from '@/Components/DatePicker';
+import {
+    createModalPortalStyles,
+    MODAL_SELECT_MAX_MENU_HEIGHT,
+    useModalPortalHost,
+} from '@/Components/Rkas/modalSelectPortal';
 import StatCard from '@/Components/StatCard';
 import IconTile from '@/Components/ui/IconTile';
 import PageHeader from '@/Components/ui/PageHeader';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
+import { cn } from '@/lib/utils';
 import type { PageProps } from '@/types';
 import { Head, router, usePage } from '@inertiajs/react';
+import { format } from 'date-fns';
 import {
     Activity,
     AlertTriangle,
     Calendar,
     CheckCircle2,
+    ChevronDown,
     ChevronLeft,
     ChevronRight,
     Download,
@@ -20,11 +30,13 @@ import {
     RotateCcw,
     Search,
     ShieldAlert,
+    SlidersHorizontal,
     Sparkles,
     Trash2,
     Users,
 } from 'lucide-react';
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import Select, { ClassNamesConfig } from 'react-select';
 import ActivityLogDetailModal from './Partials/ActivityLogDetailModal';
 import ActivityLogPruneModal from './Partials/ActivityLogPruneModal';
 import type {
@@ -33,6 +45,7 @@ import type {
     ActivityLogItem,
     ActivityLogStats,
     PaginatedActivityLogs,
+    SelectOption,
 } from './types';
 import { formatRoleLabel, getInitials, getStatusTone, SEVERITY_TONE, VARIANT_TONE } from './utils';
 
@@ -43,6 +56,12 @@ interface ActivityLogsPageProps {
     filterOptions: ActivityLogFilterOptions;
     canPrune: boolean;
 }
+
+const PER_PAGE_OPTIONS: SelectOption[] = [
+    { value: '15', label: '15' },
+    { value: '25', label: '25' },
+    { value: '50', label: '50' },
+];
 
 function buildQueryParams(filters: ActivityLogFilters): Record<string, string | number> {
     const params: Record<string, string | number> = {};
@@ -71,6 +90,7 @@ export default function ActivityLogsIndex({
     const [draftFilters, setDraftFilters] = useState<ActivityLogFilters>(filters);
     const [selectedLog, setSelectedLog] = useState<ActivityLogItem | null>(null);
     const [showPruneModal, setShowPruneModal] = useState(false);
+    const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
     useEffect(() => {
         setDraftFilters(filters);
@@ -79,6 +99,18 @@ export default function ActivityLogsIndex({
     const activeFilterCount = useMemo(() => {
         let count = 0;
         if (filters.search) count++;
+        if (filters.user_id) count++;
+        if (filters.module) count++;
+        if (filters.variant) count++;
+        if (filters.action) count++;
+        if (filters.severity) count++;
+        if (filters.date_from) count++;
+        if (filters.date_to) count++;
+        return count;
+    }, [filters]);
+
+    const advancedFilterCount = useMemo(() => {
+        let count = 0;
         if (filters.user_id) count++;
         if (filters.module) count++;
         if (filters.variant) count++;
@@ -127,6 +159,20 @@ export default function ActivityLogsIndex({
         applyFilters(cleared);
     };
 
+    const parsedDateFrom = useMemo(() => parseYmdDate(draftFilters.date_from), [draftFilters.date_from]);
+    const parsedDateTo = useMemo(() => parseYmdDate(draftFilters.date_to), [draftFilters.date_to]);
+    const hasValidDateRange = !parsedDateFrom || !parsedDateTo || parsedDateFrom <= parsedDateTo;
+
+    const userOptions = useMemo<SelectOption[]>(
+        () =>
+            filterOptions.users.map((u) => ({
+                value: String(u.id),
+                label: u.name,
+                subLabel: u.username ? `@${u.username}` : undefined,
+            })),
+        [filterOptions.users],
+    );
+
     const exportHref = useMemo(() => {
         const params = buildQueryParams(filters);
         delete params.per_page;
@@ -143,46 +189,186 @@ export default function ActivityLogsIndex({
         <AuthenticatedLayout>
             <Head title="Log Aktivitas (Audit Trail)" />
 
-            <div className="space-y-5">
-                <PageHeader
-                    className="animate-rise"
-                    breadcrumb={[{ label: 'Sistem' }, { label: 'Log Aktivitas' }]}
-                    icon={
-                        <IconTile tone="violet" size="lg">
-                            <History />
-                        </IconTile>
-                    }
-                    title="Log Aktivitas Pengguna"
-                    subtitle="Rekam jejak audit aktivitas pengguna lintas modul dan 4 varian BOSP secara kronologis & immutable."
-                    badge={
-                        <StatusBadge tone="lime" dot={false}>
-                            <Sparkles className="h-3 w-3" />
-                            Audit Trail
-                        </StatusBadge>
-                    }
-                    actions={
-                        <>
-                            <a
-                                href={exportHref}
-                                className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2 text-[12px] font-extrabold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:text-brand-700 dark:border-white/10 dark:bg-[#15131F] dark:text-slate-200 dark:hover:border-brand-500/40 dark:hover:text-white"
-                            >
-                                <Download className="h-3.5 w-3.5 text-emerald-500" />
-                                Ekspor CSV
-                            </a>
+            <div className="space-y-4 pb-2 md:space-y-5 md:pb-0">
+                {/* Mobile Neo-Bento Dark Emerald Hero & Quick Actions (< md) */}
+                <div className="space-y-3 md:hidden">
+                    <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#064e3b] via-[#047857] to-[#0f766e] p-4 text-white shadow-[0_18px_40px_-14px_rgba(6,78,59,0.48)]">
+                        <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-lime-300/15 blur-2xl" />
+                        <div className="pointer-events-none absolute -bottom-14 left-6 h-32 w-32 rounded-full bg-emerald-300/15 blur-2xl" />
 
-                            {canPrune && (
-                                <button
-                                    type="button"
-                                    onClick={() => setShowPruneModal(true)}
-                                    className="inline-flex items-center gap-2 rounded-2xl border border-rose-200/90 bg-rose-50/90 px-3.5 py-2 text-[12px] font-extrabold text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                        <div className="relative flex items-start justify-between gap-2">
+                            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-lime-200 backdrop-blur-sm">
+                                <Sparkles className="h-3 w-3" />
+                                <span>Audit Trail</span>
+                            </div>
+
+                            <span className="sikas-num inline-flex shrink-0 items-center gap-1 rounded-full border border-white/20 bg-black/20 px-2.5 py-1 font-mono text-[10.5px] font-extrabold text-lime-200">
+                                {stats.active_users_7d.toLocaleString('id-ID')} Akun Aktif (7 Hr)
+                            </span>
+                        </div>
+
+                        <div className="relative mt-3 flex items-baseline gap-2">
+                            <span className="sikas-num font-mono text-2xl font-extrabold tracking-tight">
+                                {stats.total.toLocaleString('id-ID')}
+                            </span>
+                            <span className="text-[11.5px] font-bold text-emerald-100/85">
+                                Total Log Tercatat
+                            </span>
+                        </div>
+
+                        <div className="relative mt-3.5 grid grid-cols-2 gap-2.5">
+                            <div className="rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-sm">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emerald-100/80">
+                                    Hari Ini
+                                </p>
+                                <p className="sikas-num mt-1 font-mono text-[15px] font-extrabold text-white">
+                                    {stats.today.toLocaleString('id-ID')}
+                                </p>
+                                <p className="mt-0.5 truncate text-[10px] font-medium text-emerald-100/70">
+                                    {stats.today > 0 ? 'Aktivitas terekam' : 'Belum ada mutasi'}
+                                </p>
+                            </div>
+                            <div className="rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-sm">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emerald-100/80">
+                                    Kritis (30 Hr)
+                                </p>
+                                <p
+                                    className={`sikas-num mt-1 font-mono text-[15px] font-extrabold ${
+                                        stats.critical_or_security > 0 ? 'text-amber-200' : 'text-white'
+                                    }`}
                                 >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                    Bersihkan Log Lama
-                                </button>
-                            )}
-                        </>
-                    }
-                />
+                                    {stats.critical_or_security.toLocaleString('id-ID')}
+                                </p>
+                                <p className="mt-0.5 truncate text-[10px] font-medium text-emerald-100/70">
+                                    {stats.critical_or_security > 0 ? 'Perlu dipantau' : 'Status aman'}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Quick Actions Row */}
+                    <div className={`grid gap-2.5 ${canPrune ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                        <a
+                            href={exportHref}
+                            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-extrabold text-slate-700 shadow-sm active:scale-95 dark:border-white/10 dark:bg-[#191627] dark:text-slate-200"
+                        >
+                            <Download className="h-4 w-4 text-emerald-500" />
+                            <span>Ekspor CSV</span>
+                        </a>
+
+                        {canPrune && (
+                            <button
+                                type="button"
+                                onClick={() => setShowPruneModal(true)}
+                                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl border border-rose-200/90 bg-rose-50/90 px-3.5 py-2.5 text-[12px] font-extrabold text-rose-600 shadow-sm active:scale-95 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300"
+                            >
+                                <Trash2 className="h-4 w-4" />
+                                <span>Bersihkan Log</span>
+                            </button>
+                        )}
+                    </div>
+                </div>
+
+                {/* Desktop Header & 4 StatCards (>= md) */}
+                <div className="hidden space-y-5 md:block">
+                    <PageHeader
+                        className="animate-rise"
+                        breadcrumb={[{ label: 'Sistem' }, { label: 'Log Aktivitas' }]}
+                        icon={
+                            <IconTile tone="violet" size="lg">
+                                <History />
+                            </IconTile>
+                        }
+                        title="Log Aktivitas Pengguna"
+                        subtitle="Rekam jejak audit aktivitas pengguna lintas modul dan 4 varian BOSP secara kronologis & immutable."
+                        badge={
+                            <StatusBadge tone="lime" dot={false}>
+                                <Sparkles className="h-3 w-3" />
+                                Audit Trail
+                            </StatusBadge>
+                        }
+                        actions={
+                            <>
+                                <a
+                                    href={exportHref}
+                                    className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2 text-[12px] font-extrabold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:text-brand-700 dark:border-white/10 dark:bg-[#15131F] dark:text-slate-200 dark:hover:border-brand-500/40 dark:hover:text-white"
+                                >
+                                    <Download className="h-3.5 w-3.5 text-emerald-500" />
+                                    Ekspor CSV
+                                </a>
+
+                                {canPrune && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowPruneModal(true)}
+                                        className="inline-flex items-center gap-2 rounded-2xl border border-rose-200/90 bg-rose-50/90 px-3.5 py-2 text-[12px] font-extrabold text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-rose-100 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                        Bersihkan Log Lama
+                                    </button>
+                                )}
+                            </>
+                        }
+                    />
+
+                    {/* 4 Kartu KPI Neo-Bento */}
+                    <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+                        <div className="animate-rise" style={{ animationDelay: '0ms' }}>
+                            <StatCard
+                                tone="violet"
+                                title="TOTAL LOG TERCATAT"
+                                value={stats.total.toLocaleString('id-ID')}
+                                description="Seluruh jejak aktivitas tersimpan"
+                                trend={{ value: 'Immutable', isPositive: true }}
+                                progress={stats.total > 0 ? 100 : 0}
+                                progressLabel="Aktif"
+                                icon={<History />}
+                            />
+                        </div>
+                        <div className="animate-rise" style={{ animationDelay: '60ms' }}>
+                            <StatCard
+                                tone="mint"
+                                title="AKTIVITAS HARI INI"
+                                value={stats.today.toLocaleString('id-ID')}
+                                description="Mutasi & autentikasi tercatat hari ini"
+                                trend={{
+                                    value: stats.today > 0 ? 'Live' : 'Tenang',
+                                    isPositive: true,
+                                }}
+                                progress={todayRatio}
+                                progressLabel={`${stats.today} entri`}
+                                icon={<Activity />}
+                            />
+                        </div>
+                        <div className="animate-rise" style={{ animationDelay: '120ms' }}>
+                            <StatCard
+                                tone="rose"
+                                title="KRITIS & KEAMANAN (30 HR)"
+                                value={stats.critical_or_security.toLocaleString('id-ID')}
+                                description="Gagal login, 403, restore, reset & prune"
+                                trend={{
+                                    value: stats.critical_or_security > 0 ? 'Perlu Pantau' : 'Aman',
+                                    isPositive: stats.critical_or_security === 0,
+                                }}
+                                progress={criticalRatio}
+                                progressLabel="30 hari"
+                                icon={<ShieldAlert />}
+                            />
+                        </div>
+                        <div className="animate-rise" style={{ animationDelay: '180ms' }}>
+                            <StatCard
+                                tone="sky"
+                                title="PENGGUNA AKTIF (7 HR)"
+                                value={stats.active_users_7d.toLocaleString('id-ID')}
+                                description="Akun unik yang beraktivitas 7 hari terakhir"
+                                trend={{ value: 'Kolaborasi', isPositive: true }}
+                                progress={Math.min(100, Math.max(stats.active_users_7d > 0 ? 25 : 0, stats.active_users_7d * 25))}
+                                progressLabel={`${stats.active_users_7d} akun`}
+                                icon={<Users />}
+                            />
+                        </div>
+                    </div>
+                </div>
 
                 {/* Flash Feedback */}
                 {flash?.success && (
@@ -199,64 +385,6 @@ export default function ActivityLogsIndex({
                     </div>
                 )}
 
-                {/* 4 Kartu KPI Neo-Bento */}
-                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="animate-rise" style={{ animationDelay: '0ms' }}>
-                        <StatCard
-                            tone="violet"
-                            title="TOTAL LOG TERCATAT"
-                            value={stats.total.toLocaleString('id-ID')}
-                            description="Seluruh jejak aktivitas tersimpan"
-                            trend={{ value: 'Immutable', isPositive: true }}
-                            progress={stats.total > 0 ? 100 : 0}
-                            progressLabel="Aktif"
-                            icon={<History />}
-                        />
-                    </div>
-                    <div className="animate-rise" style={{ animationDelay: '60ms' }}>
-                        <StatCard
-                            tone="mint"
-                            title="AKTIVITAS HARI INI"
-                            value={stats.today.toLocaleString('id-ID')}
-                            description="Mutasi & autentikasi tercatat hari ini"
-                            trend={{
-                                value: stats.today > 0 ? 'Live' : 'Tenang',
-                                isPositive: true,
-                            }}
-                            progress={todayRatio}
-                            progressLabel={`${stats.today} entri`}
-                            icon={<Activity />}
-                        />
-                    </div>
-                    <div className="animate-rise" style={{ animationDelay: '120ms' }}>
-                        <StatCard
-                            tone="rose"
-                            title="KRITIS & KEAMANAN (30 HR)"
-                            value={stats.critical_or_security.toLocaleString('id-ID')}
-                            description="Gagal login, 403, restore, reset & prune"
-                            trend={{
-                                value: stats.critical_or_security > 0 ? 'Perlu Pantau' : 'Aman',
-                                isPositive: stats.critical_or_security === 0,
-                            }}
-                            progress={criticalRatio}
-                            progressLabel="30 hari"
-                            icon={<ShieldAlert />}
-                        />
-                    </div>
-                    <div className="animate-rise" style={{ animationDelay: '180ms' }}>
-                        <StatCard
-                            tone="sky"
-                            title="PENGGUNA AKTIF (7 HR)"
-                            value={stats.active_users_7d.toLocaleString('id-ID')}
-                            description="Akun unik yang beraktivitas 7 hari terakhir"
-                            trend={{ value: 'Kolaborasi', isPositive: true }}
-                            progress={Math.min(100, Math.max(stats.active_users_7d > 0 ? 25 : 0, stats.active_users_7d * 25))}
-                            progressLabel={`${stats.active_users_7d} akun`}
-                            icon={<Users />}
-                        />
-                    </div>
-                </div>
-
                 {/* Floating Glass Filter Dock */}
                 <form
                     onSubmit={handleSearchSubmit}
@@ -271,15 +399,15 @@ export default function ActivityLogsIndex({
                                 aria-label="Cari log aktivitas"
                                 value={draftFilters.search}
                                 onChange={(e) => setDraftFilters((prev) => ({ ...prev, search: e.target.value }))}
-                                placeholder="Cari deskripsi aktivitas, nama pengguna, username, route, atau alamat IP..."
-                                className="w-full rounded-2xl border border-slate-200/80 bg-slate-50/70 py-2.5 pl-10 pr-4 text-[12px] font-semibold text-slate-800 placeholder:text-slate-400 focus:border-brand-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-400/20 dark:border-white/10 dark:bg-white/[0.04] dark:text-white dark:placeholder:text-slate-500 dark:focus:bg-white/[0.06]"
+                                placeholder="Cari aktivitas, nama, username, route, atau IP..."
+                                className="min-h-[44px] w-full rounded-2xl border border-slate-200/80 bg-slate-50/70 py-2.5 pl-10 pr-4 text-[12px] font-semibold text-slate-800 placeholder:text-slate-400 focus:border-brand-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-400/20 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.04] dark:text-white dark:placeholder:text-slate-500 dark:focus:bg-white/[0.06]"
                             />
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
                             <button
                                 type="submit"
-                                className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-900 px-4 py-2.5 text-[12px] font-extrabold text-lime-300 shadow-sm transition hover:bg-slate-800 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-2xl bg-slate-900 px-4 py-2.5 text-[12px] font-extrabold text-lime-300 shadow-sm transition hover:bg-slate-800 sm:min-h-0 sm:flex-none dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
                             >
                                 <Filter className="h-3.5 w-3.5" />
                                 Terapkan
@@ -290,11 +418,35 @@ export default function ActivityLogsIndex({
                                 )}
                             </button>
 
+                            <button
+                                type="button"
+                                onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                                aria-expanded={mobileFiltersOpen}
+                                className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border px-3.5 py-2.5 text-[12px] font-extrabold transition md:hidden ${
+                                    mobileFiltersOpen || advancedFilterCount > 0
+                                        ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-lime-300'
+                                        : 'border-slate-200/90 bg-white text-slate-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200'
+                                }`}
+                            >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                <span>Filter</span>
+                                {advancedFilterCount > 0 && (
+                                    <span className="sikas-num rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9.5px] font-extrabold text-white dark:bg-lime-400 dark:text-slate-950">
+                                        {advancedFilterCount}
+                                    </span>
+                                )}
+                                <ChevronDown
+                                    className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                                        mobileFiltersOpen ? 'rotate-180' : ''
+                                    }`}
+                                />
+                            </button>
+
                             {activeFilterCount > 0 && (
                                 <button
                                     type="button"
                                     onClick={handleResetFilters}
-                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
+                                    className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-bold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 sm:min-h-0 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
                                 >
                                     <RotateCcw className="h-3.5 w-3.5" />
                                     Reset
@@ -303,17 +455,52 @@ export default function ActivityLogsIndex({
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+                    {/* Quick Severity Chips (Mobile < md) */}
+                    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 md:hidden">
+                        <button
+                            type="button"
+                            onClick={() => handleSelectChange('severity', '')}
+                            className={`min-h-[36px] shrink-0 rounded-xl px-3 py-1 text-[11px] font-extrabold transition ${
+                                draftFilters.severity === ''
+                                    ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                    : 'bg-slate-100/80 text-slate-600 dark:bg-white/5 dark:text-slate-300'
+                            }`}
+                        >
+                            Semua Tingkat
+                        </button>
+                        {filterOptions.severities.map((sev) => {
+                            const active = draftFilters.severity === sev.value;
+                            return (
+                                <button
+                                    key={sev.value}
+                                    type="button"
+                                    onClick={() => handleSelectChange('severity', active ? '' : sev.value)}
+                                    className={`min-h-[36px] shrink-0 rounded-xl px-3 py-1 text-[11px] font-extrabold transition ${
+                                        active
+                                            ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                            : 'bg-slate-100/80 text-slate-600 dark:bg-white/5 dark:text-slate-300'
+                                    }`}
+                                >
+                                    {sev.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <div
+                        className={`${
+                            mobileFiltersOpen ? 'grid' : 'hidden md:grid'
+                        } grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-[repeat(5,minmax(0,1fr))_minmax(0,1.2fr)_minmax(0,1.2fr)]`}
+                    >
                         <FilterSelect
                             id="activity-filter-user"
                             label="Pengguna"
                             value={draftFilters.user_id}
                             onChange={(val) => handleSelectChange('user_id', val)}
                             placeholder="Semua Pengguna"
-                            options={filterOptions.users.map((u) => ({
-                                value: String(u.id),
-                                label: u.username ? `${u.name} (@${u.username})` : u.name,
-                            }))}
+                            isSearchable
+                            menuMinWidth={260}
+                            options={userOptions}
                         />
                         <FilterSelect
                             id="activity-filter-module"
@@ -321,6 +508,7 @@ export default function ActivityLogsIndex({
                             value={draftFilters.module}
                             onChange={(val) => handleSelectChange('module', val)}
                             placeholder="Semua Modul"
+                            isSearchable
                             options={filterOptions.modules}
                         />
                         <FilterSelect
@@ -329,6 +517,7 @@ export default function ActivityLogsIndex({
                             value={draftFilters.variant}
                             onChange={(val) => handleSelectChange('variant', val)}
                             placeholder="Semua Varian"
+                            isSearchable
                             options={filterOptions.variants}
                         />
                         <FilterSelect
@@ -337,6 +526,7 @@ export default function ActivityLogsIndex({
                             value={draftFilters.action}
                             onChange={(val) => handleSelectChange('action', val)}
                             placeholder="Semua Aksi"
+                            isSearchable
                             options={filterOptions.actions}
                         />
                         <FilterSelect
@@ -345,6 +535,7 @@ export default function ActivityLogsIndex({
                             value={draftFilters.severity}
                             onChange={(val) => handleSelectChange('severity', val)}
                             placeholder="Semua Tingkat"
+                            isSearchable
                             options={filterOptions.severities}
                         />
                         <div>
@@ -355,12 +546,16 @@ export default function ActivityLogsIndex({
                                 <Calendar className="h-3 w-3" />
                                 Dari Tanggal
                             </label>
-                            <input
+                            <DatePicker
                                 id="activity-filter-date-from"
-                                type="date"
                                 value={draftFilters.date_from}
-                                onChange={(e) => handleSelectChange('date_from', e.target.value)}
-                                className="w-full rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 text-[11.5px] font-semibold text-slate-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-400/20 dark:border-white/10 dark:bg-[#1E1D2E] dark:text-slate-200"
+                                onChange={(date) =>
+                                    handleSelectChange('date_from', date ? format(date, 'yyyy-MM-dd') : '')
+                                }
+                                placeholder="Pilih tanggal..."
+                                displayFormat="dd MMM yyyy"
+                                maxDate={hasValidDateRange ? parsedDateTo : undefined}
+                                clearable
                             />
                         </div>
                         <div>
@@ -371,12 +566,16 @@ export default function ActivityLogsIndex({
                                 <Calendar className="h-3 w-3" />
                                 Sampai Tanggal
                             </label>
-                            <input
+                            <DatePicker
                                 id="activity-filter-date-to"
-                                type="date"
                                 value={draftFilters.date_to}
-                                onChange={(e) => handleSelectChange('date_to', e.target.value)}
-                                className="w-full rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 text-[11.5px] font-semibold text-slate-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-400/20 dark:border-white/10 dark:bg-[#1E1D2E] dark:text-slate-200"
+                                onChange={(date) =>
+                                    handleSelectChange('date_to', date ? format(date, 'yyyy-MM-dd') : '')
+                                }
+                                placeholder="Pilih tanggal..."
+                                displayFormat="dd MMM yyyy"
+                                minDate={hasValidDateRange ? parsedDateFrom : undefined}
+                                clearable
                             />
                         </div>
                     </div>
@@ -398,19 +597,22 @@ export default function ActivityLogsIndex({
                     }
                     actions={
                         <div className="flex items-center gap-2">
-                            <span className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500">
-                                Baris/Hal:
-                            </span>
-                            <select
-                                aria-label="Jumlah baris per halaman"
-                                value={draftFilters.per_page}
-                                onChange={(e) => handleSelectChange('per_page', Number(e.target.value))}
-                                className="rounded-xl border border-slate-200/80 bg-white px-2.5 py-1.5 text-[11.5px] font-bold text-slate-700 focus:border-brand-400 focus:outline-none dark:border-white/10 dark:bg-[#1E1D2E] dark:text-slate-200"
+                            <label
+                                htmlFor="activity-filter-per-page"
+                                className="text-[10.5px] font-bold text-slate-400 dark:text-slate-500"
                             >
-                                <option value={15}>15</option>
-                                <option value={25}>25</option>
-                                <option value={50}>50</option>
-                            </select>
+                                Baris/Hal:
+                            </label>
+                            <div className="w-20">
+                                <FilterSelect
+                                    id="activity-filter-per-page"
+                                    ariaLabel="Jumlah baris per halaman"
+                                    value={String(draftFilters.per_page)}
+                                    onChange={(val) => handleSelectChange('per_page', Number(val || 25))}
+                                    options={PER_PAGE_OPTIONS}
+                                    compact
+                                />
+                            </div>
                         </div>
                     }
                     padding="md"
@@ -441,7 +643,65 @@ export default function ActivityLogsIndex({
                         </div>
                     ) : (
                         <>
-                            <div className="sikas-scroll overflow-x-auto">
+                            {/* Tampilan Android Timeline Card List (< md) */}
+                            <div className="md:hidden">
+                                <MobileCardList>
+                                    {logs.data.map((item, idx) => {
+                                        const tone =
+                                            item.severity === 'critical'
+                                                ? 'rose'
+                                                : item.severity === 'warning'
+                                                  ? 'amber'
+                                                  : 'mint';
+                                        const IconComponent =
+                                            item.severity === 'critical' || item.severity === 'warning'
+                                                ? ShieldAlert
+                                                : Activity;
+
+                                        return (
+                                            <MobileListItem
+                                                key={item.id}
+                                                index={idx}
+                                                tone={tone}
+                                                icon={<IconComponent className="h-5 w-5" />}
+                                                title={item.description || item.action_label || item.action}
+                                                subtitle={`${item.actor_name || 'Sistem'} · ${item.module_label || item.module || 'Umum'}`}
+                                                meta={item.created_at_human || item.created_at_formatted || '-'}
+                                                badge={
+                                                    <>
+                                                        <StatusBadge tone={SEVERITY_TONE[item.severity]} dot={false}>
+                                                            {item.severity_label}
+                                                        </StatusBadge>
+                                                        {item.action_label && (
+                                                            <StatusBadge tone="neutral" dot={false}>
+                                                                {item.action_label}
+                                                            </StatusBadge>
+                                                        )}
+                                                        {item.variant_label && (
+                                                            <StatusBadge
+                                                                tone={(item.variant && VARIANT_TONE[item.variant]) || 'info'}
+                                                                dot={false}
+                                                            >
+                                                                {item.variant_label}
+                                                            </StatusBadge>
+                                                        )}
+                                                        {item.status_code !== null && (
+                                                            <StatusBadge tone={getStatusTone(item.status_code)} dot={false}>
+                                                                HTTP {item.status_code}
+                                                            </StatusBadge>
+                                                        )}
+                                                    </>
+                                                }
+                                                onClick={() => setSelectedLog(item)}
+                                                showChevron
+                                            />
+                                        );
+                                    })}
+                                </MobileCardList>
+                            </div>
+
+                            {/* Tabel Desktop (>= md) */}
+                            <div className="sikas-scroll hidden overflow-x-auto md:block">
                                 <table className="w-full min-w-[860px] border-separate border-spacing-y-1.5 text-left">
                                     <thead>
                                         <tr className="text-[9.5px] font-extrabold uppercase tracking-[0.16em] text-slate-400 dark:text-slate-500">
@@ -566,13 +826,13 @@ export default function ActivityLogsIndex({
 
                             {/* Pagination Dock */}
                             {logs.last_page > 1 && (
-                                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-white/10">
-                                    <p className="text-[11.5px] font-semibold text-slate-500 dark:text-slate-400">
+                                <div className="mt-4 flex flex-col gap-3 border-t border-slate-100 pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between dark:border-white/10">
+                                    <p className="text-center text-[11.5px] font-semibold text-slate-500 sm:text-left dark:text-slate-400">
                                         Halaman <strong className="text-slate-800 dark:text-white">{logs.current_page}</strong> dari{' '}
                                         <strong className="text-slate-800 dark:text-white">{logs.last_page}</strong>
                                     </p>
 
-                                    <div className="flex flex-wrap items-center gap-1.5">
+                                    <div className="flex w-full items-center gap-2 sm:w-auto sm:flex-wrap sm:gap-1.5">
                                         <button
                                             type="button"
                                             disabled={!logs.prev_page_url}
@@ -580,7 +840,7 @@ export default function ActivityLogsIndex({
                                                 logs.prev_page_url &&
                                                 router.get(logs.prev_page_url, {}, { preserveState: true, preserveScroll: true })
                                             }
-                                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                                            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0 sm:flex-none sm:py-1.5 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                                         >
                                             <ChevronLeft className="h-3.5 w-3.5" />
                                             Sebelumnya
@@ -597,7 +857,7 @@ export default function ActivityLogsIndex({
                                                         link.url &&
                                                         router.get(link.url, {}, { preserveState: true, preserveScroll: true })
                                                     }
-                                                    className={`min-w-[32px] rounded-xl px-2.5 py-1.5 text-[11.5px] font-extrabold transition ${
+                                                    className={`hidden min-w-[32px] rounded-xl px-2.5 py-1.5 text-[11.5px] font-extrabold transition sm:inline-flex sm:items-center sm:justify-center ${
                                                         link.active
                                                             ? 'bg-slate-900 text-lime-300 shadow-sm dark:bg-lime-400 dark:text-slate-950'
                                                             : link.url
@@ -616,7 +876,7 @@ export default function ActivityLogsIndex({
                                                 logs.next_page_url &&
                                                 router.get(logs.next_page_url, {}, { preserveState: true, preserveScroll: true })
                                             }
-                                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                                            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-bold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-0 sm:flex-none sm:py-1.5 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                                         >
                                             Berikutnya
                                             <ChevronRight className="h-3.5 w-3.5" />
@@ -638,39 +898,151 @@ export default function ActivityLogsIndex({
 function FilterSelect({
     id,
     label,
+    ariaLabel,
     value,
     onChange,
     placeholder,
     options,
+    isSearchable = false,
+    compact = false,
+    menuMinWidth,
 }: {
     id: string;
-    label: string;
+    label?: string;
+    ariaLabel?: string;
     value: string;
     onChange: (value: string) => void;
-    placeholder: string;
-    options: Array<{ value: string; label: string }>;
+    placeholder?: string;
+    options: SelectOption[];
+    isSearchable?: boolean;
+    compact?: boolean;
+    menuMinWidth?: number;
 }) {
+    const wrapperRef = useRef<HTMLDivElement>(null);
+    const portalHost = useModalPortalHost(wrapperRef);
+    const portalStyles = useMemo(
+        () =>
+            createModalPortalStyles<SelectOption>(
+                portalHost,
+                wrapperRef,
+                compact ? 84 : menuMinWidth ?? 190,
+                compact ? undefined : { autoWidth: true, maxWidth: 340 },
+            ),
+        [portalHost, compact, menuMinWidth],
+    );
+
+    const allOptions = useMemo<SelectOption[]>(
+        () => (placeholder ? [{ value: '', label: placeholder }, ...options] : options),
+        [placeholder, options],
+    );
+
+    const selectedOption = useMemo(
+        () =>
+            allOptions.find((opt) => opt.value === value) ??
+            (value ? { value, label: value } : allOptions[0] ?? null),
+        [allOptions, value],
+    );
+
+    const classNames = useMemo<ClassNamesConfig<SelectOption, false>>(
+        () => ({
+            container: () => 'relative w-full',
+            control: ({ isFocused }) =>
+                cn(
+                    'flex cursor-pointer items-center rounded-xl border bg-white font-semibold shadow-sm transition dark:bg-white/5',
+                    compact ? 'min-h-[34px] px-2.5 py-0.5 text-[11.5px]' : 'min-h-[41px] px-3 py-1.5 text-[12px]',
+                    isFocused
+                        ? 'border-lime-400 ring-4 ring-lime-200/60 dark:border-lime-400/70 dark:ring-lime-400/10'
+                        : 'border-slate-200/90 hover:border-slate-300 dark:border-white/10 dark:hover:border-white/20',
+                ),
+            valueContainer: () => 'min-w-0 flex-1 overflow-hidden py-0.5 pr-1',
+            placeholder: () => 'truncate text-[12px] font-medium text-slate-400 dark:text-slate-500',
+            singleValue: ({ data }) =>
+                cn(
+                    'min-w-0 max-w-full truncate font-semibold',
+                    compact ? 'text-[11.5px] font-bold' : 'text-[12px]',
+                    data.value === ''
+                        ? 'text-slate-500 dark:text-slate-400'
+                        : 'text-slate-800 dark:text-white',
+                ),
+            input: () =>
+                'text-[12px] font-semibold text-slate-800 dark:text-white [&_input]:!m-0 [&_input]:!border-0 [&_input]:!p-0 [&_input]:!outline-none [&_input]:!ring-0 [&_input]:!shadow-none',
+            indicatorsContainer: () => cn('shrink-0 pl-1', compact ? 'gap-0.5' : 'gap-1'),
+            indicatorSeparator: () => (compact ? 'hidden' : 'my-1.5 w-px bg-slate-200 dark:bg-white/10'),
+            dropdownIndicator: ({ isFocused }) =>
+                cn(
+                    'rounded-lg p-0.5 transition',
+                    isFocused
+                        ? 'text-brand-600 dark:text-lime-300'
+                        : 'text-slate-400 hover:text-slate-700 dark:text-slate-500 dark:hover:text-white',
+                ),
+            menu: () =>
+                'my-1.5 overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-float dark:border-white/10 dark:bg-[#1A1728]',
+            menuList: () => 'sikas-scroll space-y-0.5 overflow-y-auto',
+            option: ({ isSelected, isFocused }) =>
+                cn(
+                    'cursor-pointer rounded-xl px-3 py-2 text-left text-[12px] font-semibold transition',
+                    isSelected
+                        ? 'bg-pastel-lavender/90 text-brand-800 dark:bg-brand-500/25 dark:text-brand-200'
+                        : isFocused
+                          ? 'bg-slate-100 text-slate-900 dark:bg-white/10 dark:text-white'
+                          : 'text-slate-700 dark:text-slate-200',
+                ),
+            noOptionsMessage: () => 'px-3 py-3 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500',
+        }),
+        [compact],
+    );
+
     return (
         <div>
-            <label
-                htmlFor={id}
-                className="mb-1 block text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500"
-            >
-                {label}
-            </label>
-            <select
-                id={id}
-                value={value}
-                onChange={(e) => onChange(e.target.value)}
-                className="w-full rounded-xl border border-slate-200/80 bg-white px-2.5 py-2 text-[11.5px] font-semibold text-slate-700 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-400/20 dark:border-white/10 dark:bg-[#1E1D2E] dark:text-slate-200"
-            >
-                <option value="">{placeholder}</option>
-                {options.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                    </option>
-                ))}
-            </select>
+            {label && (
+                <label
+                    htmlFor={id}
+                    className="mb-1 block text-[9.5px] font-bold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500"
+                >
+                    {label}
+                </label>
+            )}
+            <div ref={wrapperRef} className="relative w-full">
+                <Select<SelectOption, false>
+                    inputId={id}
+                    unstyled
+                    isClearable={false}
+                    isSearchable={isSearchable}
+                    aria-label={ariaLabel ?? label}
+                    menuPlacement={compact ? 'auto' : 'bottom'}
+                    menuPosition="fixed"
+                    menuPortalTarget={portalHost}
+                    menuShouldScrollIntoView={false}
+                    maxMenuHeight={compact ? MODAL_SELECT_MAX_MENU_HEIGHT : 260}
+                    styles={portalStyles}
+                    classNames={classNames}
+                    options={allOptions}
+                    value={selectedOption}
+                    placeholder={placeholder}
+                    noOptionsMessage={() => 'Opsi tidak ditemukan'}
+                    filterOption={(candidate, rawInput) => {
+                        const query = rawInput.trim().toLowerCase();
+                        if (!query) return true;
+                        return (
+                            candidate.label.toLowerCase().includes(query) ||
+                            Boolean(candidate.data.subLabel?.toLowerCase().includes(query))
+                        );
+                    }}
+                    formatOptionLabel={(opt, { context }) =>
+                        opt.subLabel && context === 'menu' ? (
+                            <div className="flex flex-col gap-0.5">
+                                <span className="truncate text-[12px] font-semibold leading-snug">{opt.label}</span>
+                                <span className="truncate font-mono text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                    {opt.subLabel}
+                                </span>
+                            </div>
+                        ) : (
+                            <span className="block truncate">{opt.label}</span>
+                        )
+                    }
+                    onChange={(opt) => onChange(opt ? opt.value : '')}
+                />
+            </div>
         </div>
     );
 }

@@ -12,6 +12,7 @@ import StatusBadge from '@/Components/ui/StatusBadge';
 import EmptyState from '@/Components/ui/EmptyState';
 import { SkeletonRows } from '@/Components/ui/Skeleton';
 import DocKopSuratHeader from '@/Components/DocKopSuratHeader';
+import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 import { getDisplayUraian } from '@/Utils/rkasUraian';
 interface TabRincianPencairanProps {
     anggaran: any;
@@ -899,36 +900,22 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                             </option>
                         </select>
                         
-                        <label className="ml-2 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Bulan:</label>
-                        <select
+                        <ModernMonthSelector
+                            label="Bulan"
                             value={selectedBulan}
-                            onChange={(e) => {
-                                setSelectedBulan(e.target.value);
+                            allowAll
+                            allLabel="Semua Bulan"
+                            showStepButtons={false}
+                            months={
+                                selectedTahap === 1
+                                    ? ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni']
+                                    : ['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+                            }
+                            onChange={(val) => {
+                                setSelectedBulan(val);
                                 setSelectedItems([]);
                             }}
-                            className="rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                        >
-                            <option value="Semua">Semua</option>
-                            {selectedTahap === 1 ? (
-                                <>
-                                    <option value="Januari">Januari</option>
-                                    <option value="Februari">Februari</option>
-                                    <option value="Maret">Maret</option>
-                                    <option value="April">April</option>
-                                    <option value="Mei">Mei</option>
-                                    <option value="Juni">Juni</option>
-                                </>
-                            ) : (
-                                <>
-                                    <option value="Juli">Juli</option>
-                                    <option value="Agustus">Agustus</option>
-                                    <option value="September">September</option>
-                                    <option value="Oktober">Oktober</option>
-                                    <option value="November">November</option>
-                                    <option value="Desember">Desember</option>
-                                </>
-                            )}
-                        </select>
+                        />
                     </div>
                     <div className="flex gap-2 items-center flex-wrap">
                         <div className="relative">

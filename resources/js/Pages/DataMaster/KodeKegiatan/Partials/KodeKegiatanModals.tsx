@@ -112,12 +112,12 @@ function NeoModalShell({ tone, children }: NeoModalShellProps) {
     const glow = GLOW_TONES[tone];
 
     return (
-        <div className="relative rounded-[26px] bg-white shadow-card-light dark:bg-[#15131F] dark:shadow-card-dark">
+        <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white shadow-card-light dark:bg-[#15131F] dark:shadow-card-dark">
             <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                 <div className={cn('absolute -right-12 -top-16 h-44 w-44 rounded-full blur-3xl', glow.primary)} />
                 <div className={cn('absolute -bottom-16 -left-10 h-36 w-36 rounded-full blur-3xl', glow.secondary)} />
             </div>
-            <div className="relative">{children}</div>
+            <div className="relative flex min-h-0 flex-1 flex-col">{children}</div>
         </div>
     );
 }
@@ -142,7 +142,7 @@ function KodeKegiatanModalHeader({
     disabledClose = false,
 }: KodeKegiatanModalHeaderProps) {
     return (
-        <div className="flex items-start justify-between gap-3 rounded-t-[26px] border-b border-slate-100 px-6 py-4 dark:border-white/10">
+        <div className="flex shrink-0 items-start justify-between gap-3 rounded-t-[26px] border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
             <div className="flex min-w-0 items-center gap-3.5">
                 <IconTile tone={tone} size="md">
                     {icon}
@@ -248,8 +248,8 @@ function KodeKegiatanFormModal({
                     disabledClose={processing}
                 />
 
-                <form onSubmit={onSubmit}>
-                    <div className="space-y-4 px-6 py-5">
+                <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+                    <div className="sikas-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         {/* Bento Card 1: Identitas Kode & Klasifikasi Program */}
                         <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/75 p-4 dark:border-white/10 dark:bg-white/[0.03]">
                             <div className="mb-3.5 flex items-center gap-2 text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
@@ -351,11 +351,11 @@ function KodeKegiatanFormModal({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                        <SecondaryButton type="button" onClick={onClose} disabled={processing}>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <SecondaryButton type="button" onClick={onClose} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton type="submit" disabled={processing}>
+                        <PrimaryButton type="submit" disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             {processing ? meta.submittingLabel : meta.submitLabel}
                         </PrimaryButton>
                     </div>
@@ -430,8 +430,8 @@ function KodeKegiatanImportModal({
                     disabledClose={importProcessing}
                 />
 
-                <form onSubmit={onSubmit}>
-                    <div className="space-y-4 px-6 py-5">
+                <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+                    <div className="sikas-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         {/* Kartu Panduan Bento */}
                         <div className="rounded-[20px] border border-sky/20 bg-pastel-sky/75 p-4 dark:border-sky/25 dark:bg-sky/10">
                             <div className="flex items-start gap-3">
@@ -592,14 +592,14 @@ function KodeKegiatanImportModal({
                         )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                        <SecondaryButton type="button" onClick={onClose} disabled={importProcessing}>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <SecondaryButton type="button" onClick={onClose} disabled={importProcessing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
                         <PrimaryButton
                             type="submit"
                             disabled={importProcessing || !importFile}
-                            className="flex items-center gap-2"
+                            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 sm:flex-none"
                         >
                             {importProcessing ? (
                                 <>
@@ -649,7 +649,7 @@ function KodeKegiatanDeleteModal({
                     disabledClose={processing}
                 />
 
-                <div className="px-6 py-5">
+                <div className="sikas-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                     <div className="rounded-[20px] border border-rose-200/80 bg-pastel-rose/70 p-4 dark:border-rose-500/20 dark:bg-rose-500/10">
                         <p className="text-[11.5px] font-semibold leading-relaxed text-slate-700 dark:text-slate-200">
                             Anda yakin ingin menghapus data kode kegiatan berikut?
@@ -668,11 +668,11 @@ function KodeKegiatanDeleteModal({
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                    <SecondaryButton type="button" onClick={onClose} disabled={processing}>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                    <SecondaryButton type="button" onClick={onClose} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                         Batal
                     </SecondaryButton>
-                    <DangerButton type="button" onClick={onConfirm} disabled={processing}>
+                    <DangerButton type="button" onClick={onConfirm} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                         {processing ? 'Menghapus...' : 'Ya, Hapus'}
                     </DangerButton>
                 </div>

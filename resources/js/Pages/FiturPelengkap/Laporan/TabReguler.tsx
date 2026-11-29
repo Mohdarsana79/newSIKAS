@@ -39,9 +39,21 @@ export default function Index({ auth }: LaporanProps) {
     };
 
     return (
-        <div className="space-y-4">
-            {/* Pemilih jenis laporan */}
-            <div className="animate-rise" style={{ animationDelay: '60ms' }}>
+        <div className="space-y-3 md:space-y-4">
+            {/* Pemilih jenis laporan (Segmented ringkas untuk Android) */}
+            <div className="md:hidden">
+                <PillTabs
+                    ariaLabel="Jenis laporan"
+                    variant="segmented"
+                    fullWidth
+                    value={activeTab}
+                    items={tabs.map((tab) => ({ key: tab.id, label: tab.label }))}
+                    onChange={setActiveTab}
+                />
+            </div>
+
+            {/* Pemilih jenis laporan Desktop */}
+            <div className="animate-rise hidden md:block" style={{ animationDelay: '60ms' }}>
                 <Surface padding="sm">
                     <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                         <PillTabs

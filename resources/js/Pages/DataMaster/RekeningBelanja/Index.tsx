@@ -8,12 +8,14 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileListItem } from '@/Components/Mobile/MobileCardList';
 import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import ArkasYearSelect from '@/Components/Arkas/ArkasYearSelect';
 import CopyYearModal from '@/Components/DataMaster/CopyYearModal';
 import RekeningBelanjaModals, { RekeningBelanjaItem } from './Partials/RekeningBelanjaModals';
+import MobileDataMasterView, { MobileDataMasterCardItem } from '@/Components/Mobile/MobileDataMasterView';
 
 interface YearStats {
     kegiatan: number;
@@ -235,11 +237,94 @@ export default function Index({
         <span className="inline-flex rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[9.5px] font-extrabold text-slate-400 shadow-sm dark:border-white/10 dark:bg-white/5 dark:text-slate-500">FALSE</span>
     );
 
+    const uniqueKategoriCount = useMemo(
+        () => new Set(rekening_belanja.map((item) => item.kategori)).size,
+        [rekening_belanja],
+    );
+    const taxableCount = useMemo(
+        () =>
+            rekening_belanja.filter(
+                (item) => item.is_ppn || item.is_pph21 || item.is_pph22 || item.is_pph23 || item.is_pph4,
+            ).length,
+        [rekening_belanja],
+    );
+
+    const mobileItems: MobileDataMasterCardItem[] = currentData.map((item) => {
+        const taxes: MobileDataMasterCardItem['extraBadges'] = [
+            ...(item.is_ppn ? [{ label: 'PPN', tone: 'sky' as const }] : []),
+            ...(item.is_pph21 ? [{ label: 'PPh 21', tone: 'violet' as const }] : []),
+            ...(item.is_pph22 ? [{ label: 'PPh 22', tone: 'amber' as const }] : []),
+            ...(item.is_pph23 ? [{ label: 'PPh 23', tone: 'mint' as const }] : []),
+            ...(item.is_pph4 ? [{ label: 'PPh 4(2)', tone: 'rose' as const }] : []),
+        ];
+
+        return {
+            id: item.id,
+            code: item.kode_rekening,
+            title: item.rincian_objek,
+            subtitle: item.kategori || 'Umum',
+            badgeLabel: item.kategori || 'Umum',
+            badgeTone: 'sky',
+            extraBadges:
+                taxes.length > 0 ? taxes : [{ label: 'Bebas Pajak', tone: 'neutral' }],
+            sheetSubtitle: `Tahun Anggaran ${selectedYear} • ${item.kategori || 'Umum'}`,
+            details: [
+                { label: 'Kode Rekening', value: item.kode_rekening },
+                { label: 'Kategori', value: item.kategori || 'Umum' },
+                { label: 'Rincian Objek', value: item.rincian_objek, fullWidth: true },
+                {
+                    label: 'Pajak Aktif',
+                    value:
+                        taxes.length > 0
+                            ? taxes.map((t) => t.label).join(', ')
+                            : 'Tidak ada / Bebas Pajak',
+                    fullWidth: true,
+                },
+            ],
+            onEdit: () => handleEdit(item),
+            onDelete: () => handleDelete(item),
+        };
+    });
+
     return (
         <AuthenticatedLayout>
             <Head title="Rekening Belanja" />
 
-            <div className="space-y-4">
+            <MobileDataMasterView
+                moduleLabel="Rekening Belanja"
+                heroSubtitle={`Referensi kode rekening & pajak Tahun ${selectedYear}`}
+                tone="sky"
+                selectedYear={selectedYear}
+                resolvedYears={resolvedYears}
+                countPerYear={countPerYear}
+                onYearChange={handleYearChange}
+                totalCount={rekening_belanja.length}
+                totalLabel="Rekening Belanja"
+                heroMetrics={[
+                    { label: 'Kategori Unik', value: uniqueKategoriCount, sublabel: 'Kelompok rekening' },
+                    { label: 'Terkena Pajak', value: taxableCount, sublabel: 'Rekening berpajak' },
+                ]}
+                search={search}
+                searchPlaceholder="Cari Kode, Rincian, atau Kategori..."
+                onSearchChange={setSearch}
+                items={mobileItems}
+                filteredCount={filteredData.length}
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                onOpenCopyYear={() => {
+                    setCopyData('target_year', String(selectedYear));
+                    setIsCopyYearModalOpen(true);
+                }}
+                onOpenImport={() => setIsImportModalOpen(true)}
+                onOpenAdd={() => {
+                    resetForm();
+                    setIsAddModalOpen(true);
+                }}
+                emptyTitle="Tidak ada rekening belanja ditemukan"
+            />
+
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -389,6 +474,50 @@ export default function Index({
                         }
                         actions={<StatusBadge tone="info" dot={false} className="text-sikas-num">{filteredData.length}</StatusBadge>}
                         contentClassName="bento-table-wrapper mx-4 mb-4"
+                        mobileCards={
+                            currentData.length > 0 ? (
+                                <MobileCardList>
+                                    {currentData.map((item, idx) => (
+                                        <MobileListItem
+                                            key={item.id}
+                                            index={idx}
+                                            tone="sky"
+                                            title={item.rincian_objek}
+                                            subtitle={`${item.kode_rekening} • ${item.kategori || 'Umum'}`}
+                                            badge={
+                                                <>
+                                                    {item.is_ppn && <StatusBadge tone="info" dot={false}>PPN</StatusBadge>}
+                                                    {item.is_pph21 && <StatusBadge tone="violet" dot={false}>PPh 21</StatusBadge>}
+                                                    {item.is_pph22 && <StatusBadge tone="warning" dot={false}>PPh 22</StatusBadge>}
+                                                    {item.is_pph23 && <StatusBadge tone="success" dot={false}>PPh 23</StatusBadge>}
+                                                    {item.is_pph4 && <StatusBadge tone="danger" dot={false}>PPh 4(2)</StatusBadge>}
+                                                </>
+                                            }
+                                            footer={
+                                                <div className="flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleEdit(item)}
+                                                        className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-brand-50 px-3 py-1.5 text-[11.5px] font-extrabold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDelete(item)}
+                                                        className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                    >
+                                                        Hapus
+                                                    </button>
+                                                </div>
+                                            }
+                                        />
+                                    ))}
+                                </MobileCardList>
+                            ) : (
+                                <EmptyState title="Tidak ada rekening belanja ditemukan" />
+                            )
+                        }
                         footer={
                             <>
                                 <div className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">

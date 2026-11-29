@@ -8,12 +8,14 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileListItem } from '@/Components/Mobile/MobileCardList';
 import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import ArkasYearSelect from '@/Components/Arkas/ArkasYearSelect';
 import CopyYearModal from '@/Components/DataMaster/CopyYearModal';
 import KodeKegiatanModals, { KodeKegiatanItem } from './Partials/KodeKegiatanModals';
+import MobileDataMasterView, { MobileDataMasterCardItem } from '@/Components/Mobile/MobileDataMasterView';
 
 interface YearStats {
     kegiatan: number;
@@ -245,11 +247,93 @@ export default function Index({
         }
     };
 
+    const uniqueProgramsCount = useMemo(
+        () => new Set(kode_kegiatan.map((item) => item.program)).size,
+        [kode_kegiatan],
+    );
+    const uniqueSubProgramsCount = useMemo(
+        () => new Set(kode_kegiatan.map((item) => item.sub_program)).size,
+        [kode_kegiatan],
+    );
+
+    const mobileItems: MobileDataMasterCardItem[] = currentData.map((item) => {
+        const sumberLabel =
+            item.sumber_dana === 'kinerja'
+                ? 'Kinerja'
+                : item.sumber_dana === 'semua'
+                  ? 'Semua'
+                  : 'Reguler';
+        const sumberTone =
+            item.sumber_dana === 'kinerja'
+                ? 'violet'
+                : item.sumber_dana === 'semua'
+                  ? 'mint'
+                  : 'sky';
+
+        return {
+            id: item.id,
+            code: item.kode,
+            title: item.uraian || item.sub_program,
+            subtitle: `${item.program} • ${item.sub_program}`,
+            badgeLabel: sumberLabel,
+            badgeTone: sumberTone,
+            sheetSubtitle: `Tahun Anggaran ${selectedYear} • Sumber ${sumberLabel}`,
+            details: [
+                { label: 'Program', value: item.program, fullWidth: true },
+                { label: 'Sub Program', value: item.sub_program, fullWidth: true },
+                { label: 'Uraian Kegiatan', value: item.uraian || '-', fullWidth: true },
+            ],
+            onEdit: () => handleEdit(item),
+            onDelete: () => handleDelete(item),
+        };
+    });
+
     return (
         <AuthenticatedLayout>
             <Head title="Kode Kegiatan" />
 
-            <div className="space-y-4">
+            <MobileDataMasterView
+                moduleLabel="Kode Kegiatan"
+                heroSubtitle={`Referensi kode kegiatan BOSP Tahun ${selectedYear}`}
+                tone="violet"
+                selectedYear={selectedYear}
+                resolvedYears={resolvedYears}
+                countPerYear={countPerYear}
+                onYearChange={handleYearChange}
+                totalCount={kode_kegiatan.length}
+                totalLabel="Kode Kegiatan"
+                heroMetrics={[
+                    { label: 'Program Unik', value: uniqueProgramsCount, sublabel: 'Kategori program' },
+                    { label: 'Sub Program', value: uniqueSubProgramsCount, sublabel: 'Sub program unik' },
+                ]}
+                search={search}
+                searchPlaceholder="Cari Kode, Program, atau Uraian..."
+                onSearchChange={setSearch}
+                filterTabs={[
+                    { key: 'all', label: `Semua (${kode_kegiatan.length})` },
+                    { key: 'reguler', label: `Reguler (${regulerCount})` },
+                    { key: 'kinerja', label: `Kinerja (${kinerjaCount})` },
+                ]}
+                activeFilterTab={sumberFilter}
+                onFilterTabChange={(key) => setSumberFilter(key as 'all' | 'reguler' | 'kinerja')}
+                items={mobileItems}
+                filteredCount={filteredData.length}
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                onOpenCopyYear={() => {
+                    setCopyData('target_year', String(selectedYear));
+                    setIsCopyYearModalOpen(true);
+                }}
+                onOpenImport={() => setIsImportModalOpen(true)}
+                onOpenAdd={() => {
+                    resetForm();
+                    setIsAddModalOpen(true);
+                }}
+                emptyTitle="Tidak ada kode kegiatan ditemukan"
+            />
+
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -419,6 +503,49 @@ export default function Index({
                         }
                         actions={<StatusBadge tone="info" dot={false} className="text-sikas-num">{filteredData.length}</StatusBadge>}
                         contentClassName="bento-table-wrapper mx-4 mb-4"
+                        mobileCards={
+                            currentData.length > 0 ? (
+                                <MobileCardList>
+                                    {currentData.map((item, idx) => (
+                                        <MobileListItem
+                                            key={item.id}
+                                            index={idx}
+                                            tone={item.sumber_dana === 'kinerja' ? 'violet' : item.sumber_dana === 'semua' ? 'mint' : 'sky'}
+                                            title={item.uraian || item.sub_program}
+                                            subtitle={`${item.kode} • ${item.program}`}
+                                            badge={
+                                                <StatusBadge
+                                                    tone={item.sumber_dana === 'kinerja' ? 'violet' : item.sumber_dana === 'semua' ? 'success' : 'info'}
+                                                    dot={false}
+                                                >
+                                                    {item.sumber_dana === 'kinerja' ? 'Kinerja' : item.sumber_dana === 'semua' ? 'Semua' : 'Reguler'}
+                                                </StatusBadge>
+                                            }
+                                            footer={
+                                                <div className="flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleEdit(item)}
+                                                        className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-brand-50 px-3 py-1.5 text-[11.5px] font-extrabold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDelete(item)}
+                                                        className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                    >
+                                                        Hapus
+                                                    </button>
+                                                </div>
+                                            }
+                                        />
+                                    ))}
+                                </MobileCardList>
+                            ) : (
+                                <EmptyState title="Tidak ada kode kegiatan ditemukan" />
+                            )
+                        }
                         footer={
                             <>
                                 <div className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">

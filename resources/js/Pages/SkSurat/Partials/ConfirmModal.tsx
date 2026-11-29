@@ -43,7 +43,7 @@ export default function ConfirmModal({
                 />
 
                 {/* Header */}
-                <div className="relative flex items-center gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                <div className="relative flex items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                     <IconTile tone={isDanger ? 'rose' : isWarning ? 'amber' : 'violet'} size="lg">
                         {isDanger ? (
                             <Trash2 className="w-4 h-4" />
@@ -64,19 +64,19 @@ export default function ConfirmModal({
                 </div>
 
                 {/* Body */}
-                <div className="px-6 py-5">
-                    <p className="text-[11.5px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
+                <div className="px-4 py-4 sm:px-6 sm:py-5">
+                    <p className="text-[12px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
                         {message}
                     </p>
                 </div>
 
                 {/* Footer */}
-                <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
+                <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
                     <button
                         type="button"
                         onClick={onClose}
                         disabled={loading}
-                        className="inline-flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11.5px] font-bold text-slate-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                        className="inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[12px] font-bold text-slate-700 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                     >
                         {cancelText}
                     </button>
@@ -84,7 +84,7 @@ export default function ConfirmModal({
                         type="button"
                         onClick={onConfirm}
                         disabled={loading}
-                        className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-[11.5px] font-extrabold text-white shadow-lg transition-all duration-200 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50 ${
+                        className={`inline-flex min-h-[44px] flex-1 sm:flex-none items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-[12px] font-extrabold text-white shadow-lg transition-all duration-200 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50 ${
                             isDanger
                                 ? 'bg-rose-500 shadow-rose-500/25 hover:bg-rose-600'
                                 : isWarning

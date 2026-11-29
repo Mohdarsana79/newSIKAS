@@ -223,6 +223,7 @@ export default function GenerateDokumenModal({
 
     // Panel "Gunakan Referensi Tag" & live mapping state
     const [showRefPanel, setShowRefPanel] = useState(false);
+    const [mobilePane, setMobilePane] = useState<'form' | 'ref'>('form');
     const [sumberData, setSumberData] = useState<SkSumberDataState>(EMPTY_SUMBER_DATA);
     const [tagTextMap, setTagTextMap] = useState<Record<string, string>>({});
     const [enabledTags, setEnabledTags] = useState<string[]>([]);
@@ -1141,39 +1142,46 @@ export default function GenerateDokumenModal({
 
     return (
         <Modal show={show} onClose={onClose} maxWidth="full">
-            <form onSubmit={handleSubmit} className="relative flex h-screen flex-col overflow-hidden bg-slate-50/40 dark:bg-[#15131F]">
+            <form onSubmit={handleSubmit} className="relative flex h-[100dvh] flex-col overflow-hidden bg-slate-50/40 dark:bg-[#15131F]">
                 {/* Header Bar */}
-                <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white px-6 py-3.5 dark:border-white/10 dark:bg-[#15131F]">
-                    <div className="flex min-w-0 items-center gap-3">
+                <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white px-4 py-3 sm:gap-3 sm:px-6 sm:py-3.5 dark:border-white/10 dark:bg-[#15131F]">
+                    <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
                         <IconTile tone="lime" size="lg">
                             <Sparkles className="h-4 w-4" />
                         </IconTile>
                         <div className="min-w-0">
-                            <h3 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            <h3 className="truncate text-[14px] sm:text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                 {isEdit ? 'Edit Dokumen Surat Dinamis' : 'Buat Dokumen Surat dari Word'}
                             </h3>
-                            <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                            <p className="hidden sm:block text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
                                 Klik <span className="font-bold text-brand-600 dark:text-brand-300">Gunakan Referensi Tag</span> untuk menghubungkan tag surat ke data newSIKAS — form kiri akan langsung menyesuaikan secara live.
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                         {allowWrite && selectedTemplate && (
                             <button
                                 type="button"
-                                onClick={() => setShowRefPanel((v) => !v)}
-                                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-[11.5px] font-extrabold shadow-sm transition ${
+                                onClick={() =>
+                                    setShowRefPanel((v) => {
+                                        const next = !v;
+                                        setMobilePane(next ? 'ref' : 'form');
+                                        return next;
+                                    })
+                                }
+                                className={`inline-flex min-h-[38px] sm:min-h-0 items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-[11.5px] font-extrabold shadow-sm transition ${
                                     showRefPanel
                                         ? 'bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-500'
                                         : 'bg-lime-400 text-slate-950 hover:bg-lime-300'
                                 }`}
                             >
-                                <Database className="h-4 w-4" />
-                                {showRefPanel ? 'Tutup Panel Referensi Tag' : 'Gunakan Referensi Tag'}
+                                <Database className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+                                <span className="hidden sm:inline">{showRefPanel ? 'Tutup Panel Referensi Tag' : 'Gunakan Referensi Tag'}</span>
+                                <span className="sm:hidden">{showRefPanel ? 'Tutup Tag' : 'Referensi Tag'}</span>
                                 {selectedSyncCount > 0 && (
                                     <span className="ml-0.5 rounded-full bg-black/15 px-1.5 py-0.5 text-[10px]">
-                                        {selectedSyncCount} Aktif
+                                        {selectedSyncCount}
                                     </span>
                                 )}
                             </button>
@@ -1183,10 +1191,10 @@ export default function GenerateDokumenModal({
                             <button
                                 type="button"
                                 onClick={onOpenTagReference}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-[11px] font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                                className="inline-flex min-h-[38px] sm:min-h-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                             >
                                 <BookOpen className="h-3.5 w-3.5 text-brand-500" />
-                                Katalog Tag
+                                <span className="hidden sm:inline">Katalog Tag</span>
                             </button>
                         )}
 
@@ -1202,7 +1210,7 @@ export default function GenerateDokumenModal({
                 </div>
 
                 {/* Template Selector Strip */}
-                <div className="relative z-20 shrink-0 border-b border-slate-200/70 bg-slate-50/90 px-6 py-3 dark:border-white/10 dark:bg-white/[0.02]">
+                <div className="relative z-20 shrink-0 border-b border-slate-200/70 bg-slate-50/90 px-4 py-2.5 sm:px-6 sm:py-3 dark:border-white/10 dark:bg-white/[0.02]">
                     <div className="mx-auto flex max-w-[1600px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                         {!isEdit ? (
                             <div className="flex flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
@@ -1257,6 +1265,34 @@ export default function GenerateDokumenModal({
                     </div>
                 </div>
 
+                {/* Mobile Split Switcher (< lg saat panel Referensi Tag aktif) */}
+                {showRefPanel && (
+                    <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-200/80 bg-white px-4 py-2 lg:hidden dark:border-white/10 dark:bg-[#191625]">
+                        <button
+                            type="button"
+                            onClick={() => setMobilePane('form')}
+                            className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-[11.5px] font-extrabold transition ${
+                                mobilePane === 'form'
+                                    ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                    : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'
+                            }`}
+                        >
+                            Form &amp; Isian Surat
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setMobilePane('ref')}
+                            className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-[11.5px] font-extrabold transition ${
+                                mobilePane === 'ref'
+                                    ? 'bg-brand-600 text-white shadow-sm dark:bg-brand-500'
+                                    : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'
+                            }`}
+                        >
+                            Pemetaan Tag ({selectedSyncCount})
+                        </button>
+                    </div>
+                )}
+
                 {/* Main Fullscreen Split Workspace */}
                 <div className="relative flex-1 overflow-hidden">
                     <div
@@ -1266,9 +1302,9 @@ export default function GenerateDokumenModal({
                     >
                         {/* LEFT PANE: Adaptive Form */}
                         <div
-                            className={`sikas-scroll h-full overflow-y-auto px-6 py-5 ${
+                            className={`sikas-scroll h-full overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 ${
                                 showRefPanel
-                                    ? 'lg:col-span-7 lg:border-r lg:border-slate-200/80 dark:lg:border-white/10'
+                                    ? `${mobilePane === 'ref' ? 'hidden lg:block' : 'block'} lg:col-span-7 lg:border-r lg:border-slate-200/80 dark:lg:border-white/10`
                                     : ''
                             }`}
                         >
@@ -1653,8 +1689,11 @@ export default function GenerateDokumenModal({
                                         </div>
                                         <button
                                             type="button"
-                                            onClick={() => setShowRefPanel(true)}
-                                            className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-brand-700"
+                                            onClick={() => {
+                                                setShowRefPanel(true);
+                                                setMobilePane('ref');
+                                            }}
+                                            className="inline-flex min-h-[40px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-brand-700"
                                         >
                                             <Link2 className="h-3.5 w-3.5" />
                                             Gunakan Referensi Tag
@@ -1953,8 +1992,12 @@ export default function GenerateDokumenModal({
 
                         {/* RIGHT PANE: Focused Tag Mapper Panel */}
                         {showRefPanel && (
-                            <div className="flex h-full flex-col overflow-hidden bg-white dark:bg-[#191625] lg:col-span-5">
-                                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-brand-50/60 px-5 py-3 dark:border-white/10 dark:bg-brand-500/10">
+                            <div
+                                className={`${
+                                    mobilePane === 'ref' ? 'flex' : 'hidden lg:flex'
+                                } h-full flex-col overflow-hidden bg-white dark:bg-[#191625] lg:col-span-5`}
+                            >
+                                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-brand-50/60 px-4 py-3 sm:px-5 dark:border-white/10 dark:bg-brand-500/10">
                                     <div className="flex items-center gap-2">
                                         <Database className="h-4 w-4 text-brand-600 dark:text-brand-300" />
                                         <div>
@@ -1982,7 +2025,7 @@ export default function GenerateDokumenModal({
                                     </button>
                                 </div>
 
-                                <div className="sikas-scroll flex-1 space-y-4 overflow-y-auto px-5 py-4">
+                                <div className="sikas-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
                                     {syncNotice && (
                                         <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-200">
                                             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
@@ -2165,7 +2208,7 @@ export default function GenerateDokumenModal({
                                 </div>
 
                                 {/* Sticky Footer Right Pane: Save Template Mapping */}
-                                <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-5 py-3 dark:border-white/10 dark:bg-white/[0.03]">
+                                <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 py-3 sm:px-5 dark:border-white/10 dark:bg-white/[0.03]">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                         <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                                             <input
@@ -2180,7 +2223,7 @@ export default function GenerateDokumenModal({
                                             type="button"
                                             onClick={handleSaveMappingToTemplate}
                                             disabled={savingMapping || !selectedTemplate}
-                                            className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                                            className="inline-flex min-h-[38px] w-full sm:w-auto sm:min-h-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
                                         >
                                             <BookmarkCheck className="h-3.5 w-3.5 text-brand-500" />
                                             {savingMapping ? 'Menyimpan...' : 'Simpan Pemetaan Sekarang'}
@@ -2193,17 +2236,17 @@ export default function GenerateDokumenModal({
                 </div>
 
                 {/* Bottom Sticky Footer */}
-                <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-white px-6 py-3.5 dark:border-white/10 dark:bg-[#15131F]">
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-white px-4 py-3 pb-safe sm:px-6 sm:py-3.5 dark:border-white/10 dark:bg-[#15131F]">
+                    <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                         <Info className="h-4 w-4 text-brand-500" />
                         <span>Hasil dokumen tersimpan dapat diunduh kapan saja dalam format Word (.docx) atau PDF.</span>
                     </div>
-                    <div className="flex items-center gap-2.5">
-                        <SecondaryButton type="button" onClick={onClose} disabled={loading}>
+                    <div className="flex w-full sm:w-auto items-center gap-2.5">
+                        <SecondaryButton type="button" onClick={onClose} disabled={loading} className="min-h-[44px] flex-1 sm:flex-none justify-center">
                             Batal
                         </SecondaryButton>
                         {allowWrite && (
-                            <PrimaryButton type="submit" disabled={loading}>
+                            <PrimaryButton type="submit" disabled={loading} className="min-h-[44px] flex-1 sm:flex-none justify-center">
                                 {loading
                                     ? 'Menyimpan...'
                                     : isEdit

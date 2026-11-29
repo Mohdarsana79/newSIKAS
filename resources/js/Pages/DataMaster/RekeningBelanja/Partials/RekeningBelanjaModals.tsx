@@ -24,6 +24,11 @@ import SecondaryButton from '@/Components/SecondaryButton';
 import DangerButton from '@/Components/DangerButton';
 import IconTile, { IconTileTone } from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import {
+    createModalPortalStyles,
+    MODAL_SELECT_MAX_MENU_HEIGHT,
+    useModalPortalHost,
+} from '@/Components/Rkas/modalSelectPortal';
 import { cn } from '@/lib/utils';
 
 export interface RekeningBelanjaItem {
@@ -178,12 +183,12 @@ function NeoModalShell({ tone, children }: NeoModalShellProps) {
     const glow = GLOW_TONES[tone];
 
     return (
-        <div className="relative rounded-[26px] bg-white shadow-card-light dark:bg-[#15131F] dark:shadow-card-dark">
+        <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white shadow-card-light dark:bg-[#15131F] dark:shadow-card-dark">
             <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                 <div className={cn('absolute -right-12 -top-16 h-44 w-44 rounded-full blur-3xl', glow.primary)} />
                 <div className={cn('absolute -bottom-16 -left-10 h-36 w-36 rounded-full blur-3xl', glow.secondary)} />
             </div>
-            <div className="relative">{children}</div>
+            <div className="relative flex min-h-0 flex-1 flex-col">{children}</div>
         </div>
     );
 }
@@ -208,7 +213,7 @@ function RekeningBelanjaModalHeader({
     disabledClose = false,
 }: RekeningBelanjaModalHeaderProps) {
     return (
-        <div className="flex items-start justify-between gap-3 rounded-t-[26px] border-b border-slate-100 px-6 py-4 dark:border-white/10">
+        <div className="flex shrink-0 items-start justify-between gap-3 rounded-t-[26px] border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
             <div className="flex min-w-0 items-center gap-3.5">
                 <IconTile tone={tone} size="md">
                     {icon}
@@ -314,6 +319,12 @@ function RekeningBelanjaFormModal({
     };
 
     const activeTaxCount = TAX_FIELDS.filter((tax) => data[tax.key]).length;
+    const kategoriSelectRef = useRef<HTMLDivElement>(null);
+    const portalHost = useModalPortalHost(kategoriSelectRef);
+    const portalStyles = useMemo(
+        () => createModalPortalStyles<SelectOption>(portalHost, kategoriSelectRef, 160),
+        [portalHost],
+    );
 
     return (
         <Modal show={show} onClose={onClose} maxWidth="lg">
@@ -337,8 +348,8 @@ function RekeningBelanjaFormModal({
                     disabledClose={processing}
                 />
 
-                <form onSubmit={handleFormSubmit}>
-                    <div className="space-y-4 px-6 py-5">
+                <form onSubmit={handleFormSubmit} className="flex min-h-0 flex-1 flex-col">
+                    <div className="sikas-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         {/* Bento Card 1: Identitas Rekening Belanja */}
                         <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/75 p-4 dark:border-white/10 dark:bg-white/[0.03]">
                             <div className="mb-3.5 flex items-center gap-2 text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
@@ -377,22 +388,29 @@ function RekeningBelanjaFormModal({
 
                                 <div>
                                     <InputLabel htmlFor={`${mode}-kategori`} value="Kategori" className="mb-1.5" />
-                                    <Select<SelectOption, false>
-                                        inputId={`${mode}-kategori`}
-                                        unstyled
-                                        isSearchable
-                                        isClearable={false}
-                                        menuPlacement="auto"
-                                        placeholder="Pilih kategori rekening..."
-                                        noOptionsMessage={() => 'Kategori tidak ditemukan'}
-                                        options={resolvedKategoriOptions}
-                                        value={selectedKategoriOption}
-                                        onChange={(opt) => {
-                                            setData('kategori', opt ? opt.value : '');
-                                            if (opt) setKategoriClientError(undefined);
-                                        }}
-                                        classNames={buildKategoriSelectClassNames(Boolean(kategoriErrorMessage))}
-                                    />
+                                    <div ref={kategoriSelectRef} className="relative w-full">
+                                        <Select<SelectOption, false>
+                                            inputId={`${mode}-kategori`}
+                                            unstyled
+                                            isSearchable
+                                            isClearable={false}
+                                            menuPlacement="auto"
+                                            menuPosition="fixed"
+                                            menuPortalTarget={portalHost}
+                                            menuShouldScrollIntoView={false}
+                                            maxMenuHeight={MODAL_SELECT_MAX_MENU_HEIGHT}
+                                            styles={portalStyles}
+                                            placeholder="Pilih kategori rekening..."
+                                            noOptionsMessage={() => 'Kategori tidak ditemukan'}
+                                            options={resolvedKategoriOptions}
+                                            value={selectedKategoriOption}
+                                            onChange={(opt) => {
+                                                setData('kategori', opt ? opt.value : '');
+                                                if (opt) setKategoriClientError(undefined);
+                                            }}
+                                            classNames={buildKategoriSelectClassNames(Boolean(kategoriErrorMessage))}
+                                        />
+                                    </div>
                                     <InputError message={kategoriErrorMessage} className="mt-1.5" />
                                 </div>
                             </div>
@@ -454,11 +472,11 @@ function RekeningBelanjaFormModal({
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                        <SecondaryButton type="button" onClick={onClose} disabled={processing}>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <SecondaryButton type="button" onClick={onClose} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton type="submit" disabled={processing}>
+                        <PrimaryButton type="submit" disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             {processing ? meta.submittingLabel : meta.submitLabel}
                         </PrimaryButton>
                     </div>
@@ -533,8 +551,8 @@ function RekeningBelanjaImportModal({
                     disabledClose={importProcessing}
                 />
 
-                <form onSubmit={onSubmit}>
-                    <div className="space-y-4 px-6 py-5">
+                <form onSubmit={onSubmit} className="flex min-h-0 flex-1 flex-col">
+                    <div className="sikas-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         {/* Kartu Petunjuk Bento */}
                         <div className="rounded-[20px] border border-sky/20 bg-pastel-sky/75 p-4 dark:border-sky/25 dark:bg-sky/10">
                             <div className="flex items-start gap-3">
@@ -692,14 +710,14 @@ function RekeningBelanjaImportModal({
                         )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                        <SecondaryButton type="button" onClick={onClose} disabled={importProcessing}>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <SecondaryButton type="button" onClick={onClose} disabled={importProcessing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
                         <PrimaryButton
                             type="submit"
                             disabled={importProcessing || !importFile}
-                            className="flex items-center gap-2"
+                            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 sm:flex-none"
                         >
                             {importProcessing ? (
                                 <>
@@ -749,7 +767,7 @@ function RekeningBelanjaDeleteModal({
                     disabledClose={processing}
                 />
 
-                <div className="px-6 py-5">
+                <div className="sikas-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                     <div className="rounded-[20px] border border-rose-200/80 bg-pastel-rose/70 p-4 dark:border-rose-500/20 dark:bg-rose-500/10">
                         <p className="text-[11.5px] font-semibold leading-relaxed text-slate-700 dark:text-slate-200">
                             Apakah Anda yakin ingin menghapus data rekening belanja berikut?
@@ -773,11 +791,11 @@ function RekeningBelanjaDeleteModal({
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                    <SecondaryButton type="button" onClick={onClose} disabled={processing}>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                    <SecondaryButton type="button" onClick={onClose} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                         Batal
                     </SecondaryButton>
-                    <DangerButton type="button" onClick={onConfirm} disabled={processing}>
+                    <DangerButton type="button" onClick={onConfirm} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                         {processing ? 'Menghapus...' : 'Ya, Hapus'}
                     </DangerButton>
                 </div>

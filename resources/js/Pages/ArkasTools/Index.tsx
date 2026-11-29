@@ -16,6 +16,7 @@ import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import PillTabs from '@/Components/ui/PillTabs';
+import MobileArkasToolsView from '@/Components/Mobile/MobileArkasToolsView';
 
 interface PaginatedData {
     data: any[];
@@ -258,7 +259,38 @@ export default function Index({ auth, initialData, defaultYear = '2026', activeY
         <AuthenticatedLayout>
             <Head title="Arkas Tools" />
 
-            <div className="space-y-4">
+            {/* Tampilan Android Neo-Bento (< md) */}
+            <MobileArkasToolsView
+                activeMainTab={activeMainTab}
+                onChangeMainTab={setActiveMainTab}
+                keyword={keyword}
+                setKeyword={setKeyword}
+                year={year}
+                activeYears={resolvedActiveYears}
+                localStats={localStats}
+                onYearChange={handleYearChange}
+                onSearchSubmit={handleSearch}
+                loading={loading}
+                error={error}
+                results={results}
+                totalItems={totalItems}
+                fromItem={fromItem}
+                toItem={toItem}
+                currentPage={currentPage}
+                lastPage={lastPage}
+                perPage={perPage}
+                onPageChange={(page) => loadPage(page)}
+                onPerPageChange={handlePerPageChange}
+                isEmptyDb={isEmptyDb}
+                lastSyncResult={lastSyncResult}
+                onOpenSyncModal={() => setShowSyncModal(true)}
+                onExportCsv={exportToCSV}
+                isExporting={isExporting}
+                onOpenAiModal={() => setIsAiModalOpen(true)}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[

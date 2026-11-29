@@ -1,5 +1,8 @@
 import Sidebar from '@/Components/Sidebar';
 import Navbar from '@/Components/Navbar';
+import MobileAppLauncherSheet from '@/Components/Mobile/MobileAppLauncherSheet';
+import MobileBottomNav from '@/Components/Mobile/MobileBottomNav';
+import MobileTopBar from '@/Components/Mobile/MobileTopBar';
 import { PropsWithChildren, ReactNode, useEffect, useRef, useState } from 'react';
 import { usePage } from '@inertiajs/react';
 import { PageProps } from '@/types';
@@ -23,9 +26,13 @@ const HEARTBEAT_INTERVAL_MS = 5 * 60_000;
  */
 export default function Authenticated({
     header,
+    hideMobileHeader = false,
     children,
-}: PropsWithChildren<{ header?: ReactNode }>) {
-    const [sidebarOpen, setSidebarOpen] = useState(true);
+}: PropsWithChildren<{ header?: ReactNode; hideMobileHeader?: boolean }>) {
+    const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
+        typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+    );
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [copilotState, setCopilotState] = useState<CopilotWindowState>('closed');
     const { auth } = usePage<PageProps>().props;
     const vRoute = useVariantRoute();
@@ -85,7 +92,7 @@ export default function Authenticated({
     }, [canWriteBackup]);
 
     return (
-        <div className="sikas-canvas min-h-screen font-sans text-slate-900 antialiased selection:bg-lime-200 selection:text-slate-950 dark:text-slate-100 dark:selection:bg-lime-400/30 dark:selection:text-white">
+        <div className="sikas-canvas min-h-[100dvh] lg:min-h-screen font-sans text-slate-900 antialiased selection:bg-lime-200 selection:text-slate-950 dark:text-slate-100 dark:selection:bg-lime-400/30 dark:selection:text-white">
             <Toast />
             <UpdateAvailableToast sidebarOpen={sidebarOpen} />
             <ChangelogModal />
@@ -95,15 +102,30 @@ export default function Authenticated({
                 sidebarOpen={sidebarOpen}
             />
 
-            {/* Sidebar mengambang */}
+            {/* Sidebar mengambang (desktop; di mobile tetap terpasang untuk event modal Path ARKAS) */}
             <Sidebar isOpen={sidebarOpen} setIsOpen={setSidebarOpen} />
+
+            {/* App Launcher Android (< lg) */}
+            <MobileAppLauncherSheet
+                open={mobileMenuOpen}
+                onClose={() => setMobileMenuOpen(false)}
+                onOpenCopilot={() => setCopilotState('normal')}
+            />
 
             {/* Kolom konten */}
             <div
-                className={`flex min-h-screen flex-col transition-[padding] duration-300 ease-out ${
+                className={`flex min-h-[100dvh] lg:min-h-screen flex-col transition-[padding] duration-300 ease-out ${
                     sidebarOpen ? 'lg:pl-[276px]' : 'lg:pl-[98px]'
                 }`}
             >
+                {/* Top AppBar Android (< lg) */}
+                <MobileTopBar
+                    copilotState={copilotState}
+                    setCopilotState={setCopilotState}
+                    onOpenMenu={() => setMobileMenuOpen(true)}
+                />
+
+                {/* Navbar Desktop (>= lg, direct child agar sticky top tetap aktif penuh saat scroll) */}
                 <Navbar
                     header={header}
                     sidebarOpen={sidebarOpen}
@@ -112,10 +134,25 @@ export default function Authenticated({
                     setCopilotState={setCopilotState}
                 />
 
+                {/* Slot header tambahan pada mobile bila halaman mengirim prop header */}
+                {header && !hideMobileHeader && (
+                    <div className="px-3 pt-2 lg:hidden">
+                        <div className="sikas-mobile-card px-3.5 py-2.5 [&>*]:!mt-0">{header}</div>
+                    </div>
+                )}
+
                 <main className="flex-1 overflow-x-clip">
-                    <div className="px-3 pb-6 pt-5 sm:px-4 sm:pt-6 lg:px-5">{children}</div>
+                    <div className="px-3 pb-28 pt-3 sm:px-4 sm:pt-4 lg:px-5 lg:pb-6 lg:pt-5">
+                        {children}
+                    </div>
                 </main>
             </div>
+
+            {/* Navigasi Bawah Persisten Android (< lg) */}
+            <MobileBottomNav
+                menuOpen={mobileMenuOpen}
+                onOpenMenu={() => setMobileMenuOpen(true)}
+            />
         </div>
     );
 }

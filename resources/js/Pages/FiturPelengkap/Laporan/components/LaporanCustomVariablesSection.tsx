@@ -52,21 +52,21 @@ export default function LaporanCustomVariablesSection({
                     ? `Kolom otomatis dari tag kustom pada template "${activeTemplate.nama}".`
                     : `Kolom otomatis dari tag kustom yang terdeteksi pada template ${docLabel} Anda.`}
             </p>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3.5 sm:gap-4 md:grid-cols-2">
                 {fields.map((field) => (
                     <div
                         key={field.key}
-                        className={field.isLongText ? 'md:col-span-2' : ''}
+                        className={`min-w-0 ${field.isLongText ? 'md:col-span-2' : ''}`}
                     >
                         <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
                             <InputLabel value={field.label} />
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex min-w-0 max-w-full items-center gap-1.5">
                                 {!activeTemplate && field.templateNames.length > 0 && (
-                                    <span className="truncate text-[9.5px] font-semibold text-slate-400 dark:text-slate-500">
+                                    <span className="max-w-[140px] truncate text-[9.5px] font-semibold text-slate-400 dark:text-slate-500">
                                         {field.templateNames.join(', ')}
                                     </span>
                                 )}
-                                <code className="rounded-md border border-brand-200/70 bg-brand-50/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 dark:border-brand-400/20 dark:bg-brand-500/10 dark:text-brand-300">
+                                <code className="max-w-full truncate rounded-md border border-brand-200/70 bg-brand-50/70 px-1.5 py-0.5 font-mono text-[10px] font-bold text-brand-700 dark:border-brand-400/20 dark:bg-brand-500/10 dark:text-brand-300">
                                     {field.tag}
                                 </code>
                             </div>

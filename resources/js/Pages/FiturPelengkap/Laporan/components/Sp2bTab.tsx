@@ -21,6 +21,7 @@ import {
     useSpjCustomTemplates,
 } from '@/Components/SpjCustomTemplate/types';
 import LaporanCustomVariablesSection from './LaporanCustomVariablesSection';
+import MobileLaporanListView, { MobileLaporanCardItem } from '@/Components/Mobile/MobileLaporanListView';
 import {
     LaporanCalculateButton,
     LaporanDeleteModal,
@@ -337,8 +338,120 @@ export default function Sp2bTab() {
         return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val);
     };
 
+    const handlePreviewSp2b = (item: Sp2bData) => {
+        if (activeCustomTemplateId !== null) {
+            if (!libreOfficeAvailable) {
+                window.dispatchEvent(
+                    new CustomEvent('toast-notification', {
+                        detail: { message: 'Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', type: 'error' },
+                    }),
+                );
+                return;
+            }
+            setPreviewTitle(`Pratinjau SP2B (${activeCustomTemplate?.nama ?? 'Template Kustom'})`);
+            setSelectedPdfUrl(vroute('laporan.sp2b.custom.preview', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDownloadUrl(vroute('laporan.sp2b.custom.pdf', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDocxUrl(vroute('laporan.sp2b.custom.docx', { id: item.id, template: activeCustomTemplateId }));
+            setIsPreviewModalOpen(true);
+            return;
+        }
+        setPreviewTitle('Pratinjau SP2B');
+        setPreviewCustomDownloadUrl(null);
+        setPreviewCustomDocxUrl(null);
+        setSelectedPdfUrl(vroute('laporan.sp2b.pdf', item.id));
+        setIsPreviewModalOpen(true);
+    };
+
+    const mobileItems: MobileLaporanCardItem[] = data.map((item) => {
+        const periodeLabel =
+            item.jenis_periode === 'bulan' ? `Bulan ${item.bulan}` : `Tahap ${item.tahap}`;
+        const totalBelanja =
+            Number(item.belanja_pegawai || 0) +
+            Number(item.belanja_barang_jasa || 0) +
+            Number(item.belanja_modal || 0);
+        const tanggalFormatted = item.tanggal_sp2b
+            ? new Date(item.tanggal_sp2b).toLocaleDateString('id-ID')
+            : '-';
+
+        return {
+            id: item.id,
+            title: item.nomor_sp2b,
+            subtitle: `TA ${item.penganggaran?.tahun_anggaran ?? '-'} • ${tanggalFormatted}`,
+            badgeLabel: periodeLabel,
+            badgeTone: 'sky',
+            primaryAmountLabel: 'Total Belanja',
+            primaryAmount: formatCurrency(totalBelanja),
+            metaRight: `TA ${item.penganggaran?.tahun_anggaran ?? '-'}`,
+            sheetSubtitle: 'Surat Permintaan Pengesahan Belanja',
+            sheetHeroAmount: formatCurrency(totalBelanja),
+            sheetHeroBadge: periodeLabel,
+            details: [
+                { label: 'Belanja Pegawai', value: formatCurrency(Number(item.belanja_pegawai || 0)) },
+                { label: 'Barang & Jasa', value: formatCurrency(Number(item.belanja_barang_jasa || 0)) },
+                { label: 'Belanja Modal', value: formatCurrency(Number(item.belanja_modal || 0)) },
+                { label: 'Saldo Akhir', value: formatCurrency(Number(item.saldo_akhir || 0)) },
+            ],
+            onPreviewPdf: () => handlePreviewSp2b(item),
+            onDownloadDocx:
+                activeCustomTemplateId !== null
+                    ? () =>
+                          window.open(
+                              vroute('laporan.sp2b.custom.docx', { id: item.id, template: activeCustomTemplateId }),
+                              '_blank',
+                              'noopener,noreferrer',
+                          )
+                    : undefined,
+            onEdit: () => openEdit(item),
+            onDelete: () => handleDelete(item.id),
+        };
+    });
+
+    const sumBelanjaSp2b = data.reduce(
+        (sum, i) =>
+            sum +
+            Number(i.belanja_pegawai || 0) +
+            Number(i.belanja_barang_jasa || 0) +
+            Number(i.belanja_modal || 0),
+        0,
+    );
+    const sumSaldoAkhirSp2b = data.reduce((sum, i) => sum + Number(i.saldo_akhir || 0), 0);
+
     return (
         <div className="space-y-4">
+            <MobileLaporanListView
+                docCode="SP2B"
+                docTitle="Daftar SP2B"
+                docSubtitle="Surat Permintaan Pengesahan Belanja per periode"
+                tone="violet"
+                heroPrimaryValue={formatCurrency(sumBelanjaSp2b)}
+                heroPrimaryLabel="Total Belanja (Halaman Ini)"
+                heroMetrics={[
+                    { label: 'Jumlah Dokumen', value: `${data.length} SP2B`, sublabel: `Hal ${page} / ${lastPage}` },
+                    { label: 'Saldo Akhir', value: formatCurrency(sumSaldoAkhirSp2b), sublabel: 'Akumulasi daftar' },
+                ]}
+                search={search}
+                searchPlaceholder="Cari Nomor SP2B..."
+                onSearchChange={setSearch}
+                loading={loading}
+                items={mobileItems}
+                totalCount={data.length}
+                page={page}
+                lastPage={lastPage}
+                onPageChange={setPage}
+                onOpenCreate={() => {
+                    resetForm();
+                    setIsAddModalOpen(true);
+                }}
+                createButtonLabel="Tambah SP2B"
+                customTemplates={customTemplates}
+                selectedFormat={selectedFormat}
+                onChangeFormat={setSelectedFormat}
+                onOpenTemplateModal={() => setShowTemplateModal(true)}
+                canManageTemplates={canManageTemplates}
+                libreOfficeAvailable={libreOfficeAvailable}
+            />
+
+            <div className="hidden space-y-4 md:block">
             {/* Filter & aksi */}
             <div className="animate-rise" style={{ animationDelay: '60ms' }}>
                 <Surface padding="sm">
@@ -522,13 +635,14 @@ export default function Sp2bTab() {
                     </table>
                 </DataTable>
             </div>
+            </div>
 
             {/* Add/Edit Modal */}
             <LaporanFormModal
                 show={isAddModalOpen}
                 onClose={() => setIsAddModalOpen(false)}
-                maxWidth="7xl"
-                tall
+                maxWidth="6xl"
+                isEditing={Boolean(formData.id)}
                 title={formData.id ? 'Edit SP2B' : 'Tambah SP2B'}
                 subtitle="Permintaan Pengesahan Belanja (Modal Perhitungan Otomatis)"
                 isSaving={isSaving}

@@ -228,13 +228,13 @@ export default function BundleChecklist({
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder="Cari dokumen SPJ (mis. BKU, Kwitansi, RKAS)..."
-                            className="w-full rounded-xl border border-slate-200/90 bg-slate-50/90 py-2 pl-9 pr-8 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
+                            className="min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 py-2 pl-9 pr-10 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
                         />
                         {searchQuery && (
                             <button
                                 type="button"
                                 onClick={() => setSearchQuery('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-0.5 text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white"
+                                className="absolute right-1.5 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-200/70 hover:text-slate-700 sm:right-2 sm:h-6 sm:w-6 dark:hover:bg-white/10 dark:hover:text-white"
                                 aria-label="Bersihkan pencarian"
                             >
                                 <X className="h-3.5 w-3.5" />
@@ -243,7 +243,7 @@ export default function BundleChecklist({
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
-                        <div className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100/90 p-1 dark:bg-white/[0.04]">
+                        <div className="flex max-w-full items-center gap-1 overflow-x-auto rounded-xl bg-slate-100/90 p-1 sm:flex-wrap dark:bg-white/[0.04]">
                             {FILTER_PILLS.map((pill) => {
                                 const active = statusFilter === pill.key;
                                 return (
@@ -251,7 +251,7 @@ export default function BundleChecklist({
                                         key={pill.key}
                                         type="button"
                                         onClick={() => setStatusFilter(pill.key)}
-                                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                        className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold transition sm:min-h-0 ${
                                             active
                                                 ? 'bg-slate-900 text-lime-300 shadow-sm dark:bg-lime-400 dark:text-slate-950'
                                                 : 'text-slate-600 hover:bg-white/80 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.06] dark:hover:text-white'
@@ -276,7 +276,7 @@ export default function BundleChecklist({
                             <button
                                 type="button"
                                 onClick={handleToggleAllChapters}
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 sm:min-h-0 sm:px-2.5 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:bg-white/[0.08] dark:hover:text-white"
                                 title={allExpanded ? 'Lipat semua bab' : 'Buka semua bab'}
                             >
                                 {allExpanded ? (
@@ -401,12 +401,12 @@ export default function BundleChecklist({
                                     </div>
                                 </button>
 
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto">
                                     {readyItems.length > 0 && (
                                         <button
                                             type="button"
                                             onClick={() => onToggleChapterAll(chapter, !allReadyChecked)}
-                                            className="rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.1] dark:hover:text-white"
+                                            className="min-h-[40px] rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 transition hover:bg-slate-100 hover:text-slate-900 sm:min-h-0 sm:px-2.5 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.1] dark:hover:text-white"
                                         >
                                             {allReadyChecked ? 'Batal Semua' : 'Pilih Semua'}
                                         </button>
@@ -415,27 +415,27 @@ export default function BundleChecklist({
                                         type="button"
                                         disabled={chapterIdx === 0 || isFiltering}
                                         onClick={() => onMoveChapter(chapter.key, 'up')}
-                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 transition hover:bg-slate-100 disabled:opacity-30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09]"
+                                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 transition hover:bg-slate-100 disabled:opacity-30 sm:h-7 sm:w-7 sm:rounded-lg dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09]"
                                         title="Geser Bab ke atas"
                                         aria-label={`Geser BAB ${chapter.roman} ke atas`}
                                     >
-                                        <ArrowUp className="h-3.5 w-3.5" />
+                                        <ArrowUp className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                     </button>
                                     <button
                                         type="button"
                                         disabled={chapterIdx === orderedChapters.length - 1 || isFiltering}
                                         onClick={() => onMoveChapter(chapter.key, 'down')}
-                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 transition hover:bg-slate-100 disabled:opacity-30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09]"
+                                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-600 transition hover:bg-slate-100 disabled:opacity-30 sm:h-7 sm:w-7 sm:rounded-lg dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09]"
                                         title="Geser Bab ke bawah"
                                         aria-label={`Geser BAB ${chapter.roman} ke bawah`}
                                     >
-                                        <ArrowDown className="h-3.5 w-3.5" />
+                                        <ArrowDown className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                     </button>
                                     {!isFiltering && (
                                         <button
                                             type="button"
                                             onClick={() => toggleChapterOpen(chapter.key)}
-                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09] dark:hover:text-white"
+                                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 sm:h-7 sm:w-7 sm:rounded-lg dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09] dark:hover:text-white"
                                             title={isOpen ? 'Lipat bab' : 'Buka bab'}
                                             aria-label={
                                                 isOpen ? `Lipat BAB ${chapter.roman}` : `Buka BAB ${chapter.roman}`
@@ -456,7 +456,7 @@ export default function BundleChecklist({
                                 (filteredItems.length === 0 ? (
                                     <div className="px-4 py-5 text-center text-xs text-slate-400 dark:text-slate-500">
                                         {chapter.key === 'lampiran_eksternal'
-                                            ? 'Belum ada lampiran PDF eksternal untuk periode ini. Gunakan panel unggah di sisi kanan untuk menambahkan.'
+                                            ? 'Belum ada lampiran PDF eksternal untuk periode ini. Gunakan panel unggah di tab Lampiran PDF untuk menambahkan.'
                                             : 'Belum ada item dokumen pada bab ini.'}
                                     </div>
                                 ) : (
@@ -481,7 +481,7 @@ export default function BundleChecklist({
                                             return (
                                                 <div
                                                     key={item.key}
-                                                    className={`flex flex-col gap-2.5 px-4 py-3 transition sm:flex-row sm:items-center sm:justify-between ${
+                                                    className={`flex flex-col gap-3 px-4 py-3.5 transition sm:flex-row sm:items-center sm:justify-between sm:gap-2.5 sm:py-3 ${
                                                         checked
                                                             ? 'bg-white hover:bg-slate-50/70 dark:bg-transparent dark:hover:bg-white/[0.025]'
                                                             : 'bg-slate-50/50 hover:bg-slate-50 dark:bg-white/[0.015] dark:hover:bg-white/[0.03]'
@@ -496,7 +496,7 @@ export default function BundleChecklist({
                                                             onChange={(e) =>
                                                                 onToggleItem(item.key, e.target.checked)
                                                             }
-                                                            className="mt-0.5 h-4 w-4 cursor-pointer rounded border-slate-300 bg-white text-brand-600 focus:ring-brand-500/40 focus:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-35 dark:border-white/20 dark:bg-white/[0.06] dark:text-brand-500 dark:focus:ring-brand-400/50"
+                                                            className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded border-slate-300 bg-white text-brand-600 focus:ring-brand-500/40 focus:ring-offset-0 disabled:cursor-not-allowed disabled:opacity-35 sm:h-4 sm:w-4 dark:border-white/20 dark:bg-white/[0.06] dark:text-brand-500 dark:focus:ring-brand-400/50"
                                                         />
                                                         <div className="min-w-0 flex-1">
                                                             <div className="flex flex-wrap items-center gap-1.5">
@@ -533,7 +533,7 @@ export default function BundleChecklist({
                                                                         onClick={() =>
                                                                             onOpenItemSettings(chapter, item)
                                                                         }
-                                                                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide transition ${
+                                                                        className={`inline-flex min-h-[28px] items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide transition sm:min-h-0 sm:px-1.5 sm:text-[9.5px] ${
                                                                             hasCustomSettings
                                                                                 ? 'bg-brand-100 text-brand-700 ring-1 ring-brand-300/80 hover:bg-brand-200/70 dark:bg-lime-400/15 dark:text-lime-300 dark:ring-lime-400/30 dark:hover:bg-lime-400/25'
                                                                                 : 'bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 dark:bg-white/[0.06] dark:text-slate-400 dark:hover:bg-white/[0.12] dark:hover:text-slate-200'
@@ -553,12 +553,12 @@ export default function BundleChecklist({
                                                                 )}
                                                             </div>
 
-                                                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
                                                                 <span>{item.summary_text}</span>
                                                                 {item.status === 'empty' && item.shortcut_url && (
                                                                     <a
                                                                         href={item.shortcut_url}
-                                                                        className="inline-flex items-center gap-1 font-bold text-brand-600 hover:underline dark:text-lime-300"
+                                                                        className="inline-flex min-h-[32px] items-center gap-1 font-bold text-brand-600 hover:underline sm:min-h-0 dark:text-lime-300"
                                                                     >
                                                                         <span>Buat di Modul</span>
                                                                         <ExternalLink className="h-3 w-3" />
@@ -574,7 +574,7 @@ export default function BundleChecklist({
                                                     </div>
 
                                                     {/* Right Controls: SP2B mode + Template picker + settings + preview + reorder */}
-                                                    <div className="flex flex-wrap items-center gap-1.5 pl-7 sm:pl-0">
+                                                    <div className="flex flex-wrap items-center gap-1.5 pl-8 sm:pl-0">
                                                         {item.sp2b_mode_options &&
                                                             item.sp2b_mode_options.length > 0 && (
                                                                 <select
@@ -586,7 +586,7 @@ export default function BundleChecklist({
                                                                             e.target.value as SpjSp2bMode,
                                                                         )
                                                                     }
-                                                                    className="max-w-[195px] rounded-xl border border-brand-200/90 bg-brand-50/70 py-1.5 pl-2.5 pr-8 text-[11px] font-bold text-brand-700 focus:border-brand-500 focus:ring-brand-500/30 disabled:opacity-50 dark:border-lime-400/30 dark:bg-lime-400/10 dark:text-lime-300 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
+                                                                    className="min-h-[40px] w-full rounded-xl border border-brand-200/90 bg-brand-50/70 py-1.5 pl-2.5 pr-8 text-[11px] font-bold text-brand-700 focus:border-brand-500 focus:ring-brand-500/30 disabled:opacity-50 sm:min-h-0 sm:w-auto sm:max-w-[195px] dark:border-lime-400/30 dark:bg-lime-400/10 dark:text-lime-300 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
                                                                 >
                                                                     {item.sp2b_mode_options.map((opt) => (
                                                                         <option key={opt.id} value={opt.id}>
@@ -606,7 +606,7 @@ export default function BundleChecklist({
                                                                 onChange={(e) =>
                                                                     onSelectTemplate(item.key, e.target.value)
                                                                 }
-                                                                className="max-w-[250px] rounded-xl border border-slate-200/90 bg-slate-50/90 py-1.5 pl-2.5 pr-8 text-[11px] font-semibold text-slate-700 focus:border-brand-500 focus:ring-brand-500/30 disabled:opacity-45 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
+                                                                className="min-h-[40px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 py-1.5 pl-2.5 pr-8 text-[11px] font-semibold text-slate-700 focus:border-brand-500 focus:ring-brand-500/30 disabled:opacity-45 sm:min-h-0 sm:w-auto sm:max-w-[250px] dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
                                                             >
                                                                 {item.available_templates.map((tpl) => (
                                                                     <option key={tpl.id} value={tpl.id}>
@@ -619,7 +619,7 @@ export default function BundleChecklist({
                                                         <button
                                                             type="button"
                                                             onClick={() => onOpenItemSettings(chapter, item)}
-                                                            className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                                                            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[11px] font-bold transition sm:min-h-0 sm:px-2.5 ${
                                                                 hasCustomSettings
                                                                     ? 'border-brand-300 bg-brand-50 text-brand-700 hover:bg-brand-100 dark:border-lime-400/35 dark:bg-lime-400/15 dark:text-lime-300 dark:hover:bg-lime-400/25'
                                                                     : 'border-slate-200/90 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-lime-400/40 dark:hover:bg-white/[0.08] dark:hover:text-lime-300'
@@ -627,7 +627,7 @@ export default function BundleChecklist({
                                                             title="Pengaturan Kertas, Orientasi & Ukuran Font"
                                                         >
                                                             <Settings className="h-3.5 w-3.5" />
-                                                            <span className="hidden xl:inline">Pengaturan</span>
+                                                            <span className="sm:hidden xl:inline">Pengaturan</span>
                                                         </button>
 
                                                         {previewUrl && (
@@ -635,7 +635,7 @@ export default function BundleChecklist({
                                                                 href={previewUrl}
                                                                 target="_blank"
                                                                 rel="noopener noreferrer"
-                                                                className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-brand-300 hover:text-brand-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-white/25 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                                                className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-slate-200/90 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 transition hover:border-brand-300 hover:text-brand-700 sm:min-h-0 sm:px-2.5 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-white/25 dark:hover:bg-white/[0.08] dark:hover:text-white"
                                                                 title="Preview / Cetak dokumen ini secara satuan"
                                                             >
                                                                 <Eye className="h-3.5 w-3.5" />
@@ -647,11 +647,11 @@ export default function BundleChecklist({
                                                             type="button"
                                                             disabled={itemIdx === 0 || isFiltering}
                                                             onClick={() => onMoveItem(chapter.key, item.key, 'up')}
-                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-500 transition hover:bg-slate-100 disabled:opacity-30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-500 transition hover:bg-slate-100 disabled:opacity-30 sm:h-7 sm:w-7 sm:rounded-lg dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
                                                             title="Naikkan urutan"
                                                             aria-label={`Naikkan urutan ${item.label}`}
                                                         >
-                                                            <ArrowUp className="h-3 w-3" />
+                                                            <ArrowUp className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                                                         </button>
                                                         <button
                                                             type="button"
@@ -661,11 +661,11 @@ export default function BundleChecklist({
                                                             onClick={() =>
                                                                 onMoveItem(chapter.key, item.key, 'down')
                                                             }
-                                                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-500 transition hover:bg-slate-100 disabled:opacity-30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-500 transition hover:bg-slate-100 disabled:opacity-30 sm:h-7 sm:w-7 sm:rounded-lg dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
                                                             title="Turunkan urutan"
                                                             aria-label={`Turunkan urutan ${item.label}`}
                                                         >
-                                                            <ArrowDown className="h-3 w-3" />
+                                                            <ArrowDown className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                                                         </button>
                                                     </div>
                                                 </div>

@@ -15,6 +15,9 @@ import DatePicker from '@/Components/DatePicker';
 import IconTile from '@/Components/ui/IconTile';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileCardSkeleton, MobileListItem } from '@/Components/Mobile/MobileCardList';
+import MobileSpjDocumentView from '@/Components/Mobile/MobileSpjDocumentView';
+import { Eye, FileCheck2, FileText, Printer } from 'lucide-react';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import EmptyState from '@/Components/ui/EmptyState';
 import SpjTemplateSelector from '@/Components/SpjCustomTemplate/SpjTemplateSelector';
@@ -444,7 +447,68 @@ export default function TabReguler() {
     };
 
     return (
-        <div className="space-y-4">
+        <>
+            {/* Tampilan Android Neo-Bento (< md) */}
+            <MobileSpjDocumentView
+                docType="tanda_terima"
+                items={tandaTerimas}
+                loading={loading}
+                stats={{ total: stats.total, available: stats.available }}
+                pagination={pagination}
+                filters={filters}
+                onFilterChange={handleFilterChange}
+                onResetFilters={handleReset}
+                onPageChange={(page) => fetchData(page)}
+                customTemplatesCount={customTemplates.length}
+                templateSelectorSlot={
+                    customTemplates.length > 0 || canManageTemplates ? (
+                        <SpjTemplateSelector
+                            docType="tanda_terima"
+                            templates={customTemplates}
+                            selectedFormat={selectedFormat}
+                            onChangeFormat={setSelectedFormat}
+                            onOpenModal={() => setShowTemplateModal(true)}
+                            canManage={canManageTemplates}
+                            libreOfficeAvailable={libreOfficeAvailable}
+                        />
+                    ) : undefined
+                }
+                onOpenGenerate={startGenerateBatch}
+                onOpenTemplates={canManageTemplates || customTemplates.length > 0 ? () => setShowTemplateModal(true) : undefined}
+                onOpenDownloadAll={startDownloadAll}
+                onOpenDeleteAll={startDeleteAll}
+                buildItemActions={(item) => {
+                    const acts: any[] = [
+                        {
+                            id: 'preview',
+                            label: activeCustomTemplate ? `Preview (${activeCustomTemplate.nama})` : 'Preview Tanda Terima',
+                            icon: <Eye className="h-4 w-4" />,
+                            tone: 'sky',
+                            onClick: () => handlePreviewClick(item as TandaTerimaData),
+                        },
+                        {
+                            id: 'print',
+                            label: activeCustomTemplate ? `Cetak PDF (${activeCustomTemplate.nama})` : 'Cetak PDF Tanda Terima',
+                            icon: <Printer className="h-4 w-4" />,
+                            tone: 'primary',
+                            onClick: () => handlePrintClick(item.id),
+                        },
+                    ];
+                    if (activeCustomTemplateId !== null) {
+                        acts.push({
+                            id: 'docx',
+                            label: `Unduh Word (.docx)`,
+                            icon: <FileText className="h-4 w-4" />,
+                            tone: 'amber',
+                            onClick: () => handleDownloadCustomDocx(item.id),
+                        });
+                    }
+                    return acts;
+                }}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
             {/* Baris judul + aksi */}
             <div className="animate-rise">
                 <Surface padding="sm">
@@ -634,6 +698,52 @@ export default function TabReguler() {
                             </div>
                         </>
                     }
+                    mobileCards={
+                        loading ? (
+                            <MobileCardSkeleton count={4} />
+                        ) : tandaTerimas.length > 0 ? (
+                            <MobileCardList>
+                                {tandaTerimas.map((item, idx) => (
+                                    <MobileListItem
+                                        key={item.id}
+                                        index={idx}
+                                        tone="mint"
+                                        icon={<FileCheck2 className="h-5 w-5" />}
+                                        title={item.uraian}
+                                        subtitle={`Rek. ${item.kode_rekening}`}
+                                        amount={item.jumlah}
+                                        meta={item.tanggal}
+                                        footer={
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => {
+                                                        e.preventDefault();
+                                                        handlePreviewClick(item);
+                                                    }}
+                                                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-[11.5px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                                >
+                                                    <Eye className="h-3.5 w-3.5" /> Preview
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handlePrintClick(item.id)}
+                                                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-[11.5px] font-extrabold text-lime-300 dark:bg-lime-400 dark:text-slate-950"
+                                                >
+                                                    <Printer className="h-3.5 w-3.5" /> Cetak PDF
+                                                </button>
+                                            </div>
+                                        }
+                                    />
+                                ))}
+                            </MobileCardList>
+                        ) : (
+                            <EmptyState
+                                title="Tidak ada tanda terima ditemukan"
+                                description="Ubah filter pencarian atau generate tanda terima dari BKU."
+                            />
+                        )
+                    }
                 >
                     <div className="overflow-x-auto">
                         <table className="min-w-[820px]">
@@ -742,10 +852,11 @@ export default function TabReguler() {
                     </div>
                 </DataTable>
             </div>
+            </div>
 
             {/* Modal Generate Batch */}
-            <Modal show={confirmingBatchGenerate} onClose={closeModal}>
-                <div className="flex max-h-[90vh] flex-col overflow-hidden">
+            <Modal show={confirmingBatchGenerate} onClose={closeModal} panelClassName="!overflow-visible">
+                <div className="flex max-h-[90vh] flex-col overflow-visible">
                     <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-5 dark:border-white/5">
                         <div className="flex min-w-0 items-center gap-3">
                             <IconTile tone="lime" size="lg">
@@ -1079,6 +1190,6 @@ export default function TabReguler() {
                 canManage={canManageTemplates}
                 onTemplatesChanged={fetchCustomTemplates}
             />
-        </div>
+        </>
     );
 }

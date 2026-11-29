@@ -126,29 +126,29 @@ export default function ItemPrintSettingsModal({
 
     return (
         <div
-            className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+            className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/70 p-2 backdrop-blur-sm sm:p-4"
             onClick={onClose}
         >
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="item-print-settings-title"
-                className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#15131f]"
+                className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-2xl sm:max-h-[90vh] sm:rounded-[26px] dark:border-white/10 dark:bg-[#15131f]"
                 onClick={(e) => e.stopPropagation()}
             >
                 {/* Header */}
-                <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/90 px-6 py-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
-                    <div className="flex items-center gap-3">
+                <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50/90 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
+                    <div className="flex min-w-0 items-center gap-3">
                         <IconTile tone="ink" size="md">
                             <SlidersHorizontal />
                         </IconTile>
-                        <div>
+                        <div className="min-w-0">
                             <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-brand-600 dark:text-lime-300">
                                 BAB {chapter.roman} · Pengaturan Cetak Item
                             </div>
                             <h3
                                 id="item-print-settings-title"
-                                className="text-sm font-extrabold text-slate-900 dark:text-white"
+                                className="truncate text-sm font-extrabold text-slate-900 dark:text-white"
                             >
                                 {item.label}
                             </h3>
@@ -158,7 +158,7 @@ export default function ItemPrintSettingsModal({
                     <button
                         type="button"
                         onClick={onClose}
-                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 sm:h-8 sm:w-8 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
                         aria-label="Tutup pengaturan cetak"
                     >
                         <X className="h-4 w-4" />
@@ -166,7 +166,7 @@ export default function ItemPrintSettingsModal({
                 </div>
 
                 {/* Body */}
-                <div className="sikas-scroll flex-1 space-y-5 overflow-y-auto p-6">
+                <div className="sikas-scroll flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
                     {isLockedLayout && (
                         <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900 dark:border-amber-400/25 dark:bg-amber-400/10 dark:text-amber-200">
                             <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
@@ -279,7 +279,7 @@ export default function ItemPrintSettingsModal({
                                 Default item: {defaultSettings.font_size}
                             </span>
                         </div>
-                        <div className="grid grid-cols-5 gap-2">
+                        <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                             {FONT_SIZE_OPTIONS.map((size) => {
                                 const active = draft.font_size === size;
                                 return (
@@ -288,7 +288,7 @@ export default function ItemPrintSettingsModal({
                                         type="button"
                                         disabled={isLockedLayout}
                                         onClick={() => setDraft((prev) => ({ ...prev, font_size: size }))}
-                                        className={`flex flex-col items-center justify-center rounded-2xl border py-2.5 transition disabled:cursor-not-allowed disabled:opacity-45 ${
+                                        className={`flex min-h-[52px] flex-col items-center justify-center rounded-2xl border py-2.5 transition disabled:cursor-not-allowed disabled:opacity-45 sm:min-h-0 ${
                                             active
                                                 ? 'border-slate-900 bg-slate-900 text-lime-300 shadow-sm dark:border-lime-400 dark:bg-lime-400 dark:text-slate-950'
                                                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200 dark:hover:border-white/20 dark:hover:bg-white/[0.07]'
@@ -313,7 +313,7 @@ export default function ItemPrintSettingsModal({
                 </div>
 
                 {/* Footer */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-6 py-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
+                <div className="flex flex-col-reverse gap-2.5 border-t border-slate-100 bg-slate-50/80 px-4 py-3.5 pb-safe sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2 sm:px-6 sm:py-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
                     <div className="flex flex-wrap items-center gap-1.5">
                         {!isLockedLayout && (
                             <>
@@ -321,7 +321,7 @@ export default function ItemPrintSettingsModal({
                                     type="button"
                                     disabled={!isDifferentFromDefault}
                                     onClick={handleReset}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09]"
+                                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-40 sm:min-h-0 sm:flex-initial dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09]"
                                     title="Kembalikan ke default item ini"
                                 >
                                     <RotateCcw className="h-3.5 w-3.5" />
@@ -330,7 +330,7 @@ export default function ItemPrintSettingsModal({
                                 <button
                                     type="button"
                                     onClick={handleApplyChapter}
-                                    className="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-700 transition hover:bg-brand-100 dark:border-brand-400/30 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+                                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-700 transition hover:bg-brand-100 sm:min-h-0 sm:flex-initial dark:border-brand-400/30 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
                                     title={`Terapkan ${draft.paper_size} · ${draft.orientation} · ${draft.font_size} ke semua item di BAB ${chapter.roman}`}
                                 >
                                     <CopyCheck className="h-3.5 w-3.5" />
@@ -346,7 +346,7 @@ export default function ItemPrintSettingsModal({
                                 href={previewUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-brand-300 hover:text-brand-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:border-lime-400/40 dark:hover:text-lime-300"
+                                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-700 transition hover:border-brand-300 hover:text-brand-700 sm:min-h-0 sm:flex-initial dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:border-lime-400/40 dark:hover:text-lime-300"
                             >
                                 <Eye className="h-3.5 w-3.5" />
                                 <span>Preview PDF</span>
@@ -356,7 +356,7 @@ export default function ItemPrintSettingsModal({
                             <button
                                 type="button"
                                 onClick={handleApply}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-lime-300 shadow-sm transition hover:bg-slate-800 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-lime-300 shadow-sm transition hover:bg-slate-800 sm:min-h-0 sm:flex-initial dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
                             >
                                 <Check className="h-3.5 w-3.5" />
                                 <span>Terapkan</span>
@@ -365,7 +365,7 @@ export default function ItemPrintSettingsModal({
                             <button
                                 type="button"
                                 onClick={onClose}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-slate-800 dark:bg-white/15 dark:hover:bg-white/25"
+                                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-extrabold text-white transition hover:bg-slate-800 sm:min-h-0 sm:w-auto dark:bg-white/15 dark:hover:bg-white/25"
                             >
                                 <span>Tutup</span>
                             </button>

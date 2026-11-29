@@ -60,18 +60,21 @@ class RecordUserActivity
         $actor = $request->user();
         $method = strtoupper($request->method());
         $isMutation = in_array($method, ['POST', 'PUT', 'PATCH', 'DELETE'], true);
+        $preCapturedFiles = $actor && $request->allFiles() !== []
+            ? $this->logger->snapshotUploadedFiles($request->allFiles())
+            : [];
 
         try {
             $response = $next($request);
         } catch (AuthorizationException $exception) {
             if ($actor) {
-                $this->logger->logHttpMutation($request, null, $actor, 403);
+                $this->logger->logHttpMutation($request, null, $actor, 403, $preCapturedFiles);
             }
 
             throw $exception;
         } catch (HttpExceptionInterface $exception) {
             if ($actor && $exception->getStatusCode() === 403) {
-                $this->logger->logHttpMutation($request, null, $actor, 403);
+                $this->logger->logHttpMutation($request, null, $actor, 403, $preCapturedFiles);
             }
 
             throw $exception;
@@ -85,7 +88,7 @@ class RecordUserActivity
 
         // Percobaan akses ditolak (403) dicatat baik pada GET maupun mutasi, termasuk route khusus seperti prune.
         if ($statusCode === 403) {
-            $this->logger->logHttpMutation($request, $response, $actor, 403);
+            $this->logger->logHttpMutation($request, $response, $actor, 403, $preCapturedFiles);
 
             return $response;
         }
@@ -99,7 +102,7 @@ class RecordUserActivity
             return $response;
         }
 
-        $this->logger->logHttpMutation($request, $response, $actor);
+        $this->logger->logHttpMutation($request, $response, $actor, null, $preCapturedFiles);
 
         return $response;
     }

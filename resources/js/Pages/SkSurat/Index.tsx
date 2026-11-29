@@ -25,6 +25,7 @@ import PageHeader from '@/Components/ui/PageHeader';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
 import EmptyState from '@/Components/ui/EmptyState';
+import MobileSkSuratIndexView from '@/Components/Mobile/MobileSkSuratIndexView';
 
 interface SkFolderItem {
     id: number;
@@ -112,7 +113,29 @@ export default function Index({
         <AuthenticatedLayout>
             <Head title="SK & Dokumen Surat" />
 
-            <div className="space-y-4">
+            <MobileSkSuratIndexView
+                folders={folders}
+                totalFolders={totalFolders}
+                totalDokumens={totalDokumens}
+                totalGenerated={totalGenerated}
+                totalUploaded={totalUploaded}
+                search={search}
+                onSearchChange={setSearch}
+                onSearchSubmit={handleSearch}
+                onClearSearch={() => {
+                    setSearch('');
+                    router.get(route('sk-surat.index'), { search: '' }, { preserveState: true });
+                }}
+                isKepalaSekolah={isKepalaSekolah}
+                onOpenCreateFolder={handleOpenCreateModal}
+                onOpenEditFolder={handleOpenEditModal}
+                onRequestDeleteFolder={handleRequestDelete}
+                onOpenTagReference={() => setShowTagReference(true)}
+                onOpenFolder={(folder) => router.visit(route('sk-surat.show', folder.id))}
+                resolveFolderTheme={resolveFolderTheme}
+            />
+
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[

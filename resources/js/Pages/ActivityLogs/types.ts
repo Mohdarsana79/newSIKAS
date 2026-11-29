@@ -47,6 +47,7 @@ export interface ActivityLogStats {
 export interface SelectOption {
     value: string;
     label: string;
+    subLabel?: string;
 }
 
 export interface ActivityLogUserOption {

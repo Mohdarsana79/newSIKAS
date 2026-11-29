@@ -88,7 +88,7 @@ return [
             'driver' => 'pgsql',
             'url' => env('DB_URL'),
             'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '5432'),
+            'port' => env('DB_PORT', '5438'),
             'database' => env('DB_DATABASE', 'newSIKAS'),
             'username' => env('DB_USERNAME', 'postgres'),
             'password' => env('DB_PASSWORD', 'sikas'),
@@ -98,7 +98,7 @@ return [
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
             'dump' => [
-                'dump_binary_path' => env('PG_DUMP_PATH', 'C:\\newSIKAS\\pgsql\\bin\\'),
+                'dump_binary_path' => env('PG_DUMP_PATH'),
                 'use_single_transaction' => true,
                 'timeout' => 60 * 5,
             ],

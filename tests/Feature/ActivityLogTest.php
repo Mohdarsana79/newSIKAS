@@ -8,6 +8,7 @@ use App\Models\Role;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
@@ -456,5 +457,51 @@ class ActivityLogTest extends TestCase
         $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
         $content = $response->streamedContent();
         $this->assertStringContainsString("'\x20=HYPERLINK", $content);
+    }
+
+    public function test_activity_logger_handles_uploaded_file_after_move_without_throwing(): void
+    {
+        $logger = app(ActivityLogger::class);
+        $tempPath = tempnam(sys_get_temp_dir(), 'sikas_move_test_');
+        $this->assertIsString($tempPath);
+        file_put_contents($tempPath, str_repeat('X', 4096));
+
+        $movedDir = storage_path('app/temp/test_moved_'.uniqid());
+        @mkdir($movedDir, 0755, true);
+        $movedTarget = $movedDir.DIRECTORY_SEPARATOR.'moved.exe';
+
+        try {
+            $uploaded = new UploadedFile($tempPath, 'newSIKAS_Patch_2026_31.exe', 'application/octet-stream', null, true);
+
+            // Snapshot sebelum file dipindahkan menangkap ukuran akurat
+            $snapshot = $logger->snapshotUploadedFiles(['installer_file' => $uploaded]);
+            $this->assertSame('newSIKAS_Patch_2026_31.exe', $snapshot['installer_file']['file'] ?? null);
+            $this->assertSame(4.0, $snapshot['installer_file']['size_kb'] ?? null);
+
+            // Simulasikan controller memanggil $file->move(...)
+            $uploaded->move($movedDir, 'moved.exe');
+            $this->assertFileDoesNotExist($tempPath);
+
+            // Tanpa snapshot pun tidak boleh melempar RuntimeException stat failed
+            $withoutSnapshot = $logger->sanitizePayload(
+                ['installer_file' => $uploaded],
+                ['installer_file' => $uploaded],
+            );
+            $this->assertSame('newSIKAS_Patch_2026_31.exe', $withoutSnapshot['installer_file']['file'] ?? null);
+            $this->assertNull($withoutSnapshot['installer_file']['size_kb']);
+
+            // Dengan snapshot pra-request, ukuran file tetap akurat
+            $withSnapshot = $logger->sanitizePayload(
+                ['installer_file' => $uploaded],
+                ['installer_file' => $uploaded],
+                0,
+                $snapshot,
+            );
+            $this->assertSame(4.0, $withSnapshot['installer_file']['size_kb'] ?? null);
+        } finally {
+            @unlink($tempPath);
+            @unlink($movedTarget);
+            @rmdir($movedDir);
+        }
     }
 }

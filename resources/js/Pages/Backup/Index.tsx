@@ -16,6 +16,7 @@ import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import PillTabs from '@/Components/ui/PillTabs';
+import MobileBackupView from '@/Components/Mobile/MobileBackupView';
 import AutoBackupPanel, {
     AutoBackupSetting,
     BackupRunItem,
@@ -418,11 +419,62 @@ export default function BackupIndex({
         window.location.href = route('backup.download', { file: fileName });
     };
 
+    const flashAlertNodes = (
+        <>
+            {flash.success && (
+                <div className="flex items-start gap-3 rounded-[22px] border border-mint/20 bg-pastel-mint/60 px-4 py-3 dark:border-mint/20 dark:bg-mint/10" role="alert">
+                    <svg className="mt-0.5 h-5 w-5 shrink-0 text-mint" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span className="block text-[11.5px] font-semibold text-mint">{flash.success}</span>
+                </div>
+            )}
+            {isDatabaseReset && !flash.success && (
+                <div className="flex items-start gap-3 rounded-[22px] border border-mint/20 bg-pastel-mint/60 px-4 py-3 dark:border-mint/20 dark:bg-mint/10" role="alert">
+                    <svg className="mt-0.5 h-5 w-5 shrink-0 text-mint" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span className="block text-[11.5px] font-semibold text-mint">
+                        Database berhasil direset. Semua data kecuali akun pengguna telah dibersihkan.
+                    </span>
+                </div>
+            )}
+            {flash.error && (
+                <div className="flex items-start gap-3 rounded-[22px] border border-rose-200 bg-pastel-rose/70 px-4 py-3 dark:border-rose-400/20 dark:bg-rose-500/10" role="alert">
+                    <svg className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <span className="block text-[11.5px] font-semibold text-rose-600 dark:text-rose-300">{flash.error}</span>
+                </div>
+            )}
+        </>
+    );
+
     return (
         <AuthenticatedLayout>
             <Head title="Backup & Restore" />
 
-            <div className="space-y-4">
+            <div className="space-y-3 md:space-y-4">
+                <MobileBackupView
+                    activeTab={activeTab}
+                    onChangeTab={setActiveTab}
+                    autoBackupEnabled={Boolean(autoBackupSetting?.is_enabled)}
+                    backupFiles={backupFiles}
+                    stats={stats}
+                    backupName={backupData.backup_name}
+                    onBackupNameChange={(val) => setBackupData('backup_name', val)}
+                    backupError={backupErrors.backup_name}
+                    processingBackup={processingBackup}
+                    onCreateBackup={handleCreateBackup}
+                    isDatabaseReset={isDatabaseReset}
+                    onConfirmReset={confirmReset}
+                    onTriggerRestore={() => fileInputRef.current?.click()}
+                    onDownloadFile={handleDownload}
+                    onDeleteFile={handleDelete}
+                    flashAlerts={flashAlertNodes}
+                />
+
+                <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -459,32 +511,7 @@ export default function BackupIndex({
                 </div>
 
                 {/* Flash Messages */}
-                {flash.success && (
-                    <div className="flex items-start gap-3 rounded-[22px] border border-mint/20 bg-pastel-mint/60 px-4 py-3 dark:border-mint/20 dark:bg-mint/10" role="alert">
-                        <svg className="mt-0.5 h-5 w-5 shrink-0 text-mint" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span className="block text-[11.5px] font-semibold text-mint">{flash.success}</span>
-                    </div>
-                )}
-                {isDatabaseReset && !flash.success && (
-                    <div className="flex items-start gap-3 rounded-[22px] border border-mint/20 bg-pastel-mint/60 px-4 py-3 dark:border-mint/20 dark:bg-mint/10" role="alert">
-                        <svg className="mt-0.5 h-5 w-5 shrink-0 text-mint" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span className="block text-[11.5px] font-semibold text-mint">
-                            Database berhasil direset. Semua data kecuali akun pengguna telah dibersihkan.
-                        </span>
-                    </div>
-                )}
-                {flash.error && (
-                    <div className="flex items-start gap-3 rounded-[22px] border border-rose-200 bg-pastel-rose/70 px-4 py-3 dark:border-rose-400/20 dark:bg-rose-500/10" role="alert">
-                        <svg className="mt-0.5 h-5 w-5 shrink-0 text-rose-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                        </svg>
-                        <span className="block text-[11.5px] font-semibold text-rose-600 dark:text-rose-300">{flash.error}</span>
-                    </div>
-                )}
+                {flashAlertNodes}
 
                 {activeTab === 'manual' ? (
                     <>
@@ -736,18 +763,19 @@ export default function BackupIndex({
                     </DataTable>
                 </div>
                     </>
-                ) : (
-                    autoBackupSetting && (
-                        <AutoBackupPanel
-                            setting={autoBackupSetting}
-                            runs={backupRuns}
-                            schedulerCommands={schedulerCommands}
-                            windowsSchedulerStatus={windowsSchedulerStatus}
-                            defaultBackupDir={defaultBackupDir}
-                            canWriteBackup={canWriteBackup}
-                            appTimezone={appTimezone}
-                        />
-                    )
+                ) : null}
+                </div>
+
+                {activeTab === 'auto' && autoBackupSetting && (
+                    <AutoBackupPanel
+                        setting={autoBackupSetting}
+                        runs={backupRuns}
+                        schedulerCommands={schedulerCommands}
+                        windowsSchedulerStatus={windowsSchedulerStatus}
+                        defaultBackupDir={defaultBackupDir}
+                        canWriteBackup={canWriteBackup}
+                        appTimezone={appTimezone}
+                    />
                 )}
             </div>
 
@@ -763,10 +791,10 @@ export default function BackupIndex({
                         e.preventDefault();
                         handleResetDatabase();
                     }}
-                    className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
+                    className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
                 >
                     <div className="pointer-events-none absolute -right-10 -top-16 h-44 w-44 rounded-full bg-rose-500/15 blur-3xl" />
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                         <div className="flex items-center gap-3">
                             <IconTile tone="rose" size="lg">
                                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -792,7 +820,7 @@ export default function BackupIndex({
                             </svg>
                         </button>
                     </div>
-                    <div className="px-6 py-5">
+                    <div className="sikas-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <p className="text-[11.5px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
                             PERINGATAN: Tindakan ini akan <strong className="text-rose-600 dark:text-rose-300">MENGHAPUS SEMUA DATA</strong> transaksi, pengaturan, dan master data (kecuali Tabel Users).
                             Data yang dihapus tidak dapat dipulihkan kembali kecuali Anda memiliki backup.
@@ -809,19 +837,19 @@ export default function BackupIndex({
                                 isFocused={true}
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
-                                className="mt-1 block w-3/4"
+                                className="mt-1 block w-full sm:w-3/4"
                                 placeholder="Password"
                             />
 
                             <InputError message={passwordError} className="mt-2" />
                         </div>
                     </div>
-                    <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
-                        <SecondaryButton type="button" onClick={closeResetModal} disabled={processingReset}>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                        <SecondaryButton type="button" onClick={closeResetModal} disabled={processingReset} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
 
-                        <DangerButton type="submit" disabled={processingReset}>
+                        <DangerButton type="submit" disabled={processingReset} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             {processingReset ? 'Mereset...' : 'Reset Database'}
                         </DangerButton>
                     </div>
@@ -832,7 +860,7 @@ export default function BackupIndex({
             <Modal show={confirmingDeletion} onClose={closeDeleteModal}>
                 <div className="relative overflow-hidden bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-rose-500/10 blur-3xl" />
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                         <div className="flex items-center gap-3">
                             <IconTile tone="rose" size="lg">
                                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -857,18 +885,18 @@ export default function BackupIndex({
                             </svg>
                         </button>
                     </div>
-                    <div className="px-6 py-5">
+                    <div className="px-4 py-4 sm:px-6 sm:py-5">
                         <p className="text-[11.5px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
-                            Apakah Anda yakin ingin menghapus file backup <strong className="text-slate-800 dark:text-slate-200">{fileToDelete}</strong>?
+                            Apakah Anda yakin ingin menghapus file backup <strong className="break-all text-slate-800 dark:text-slate-200">{fileToDelete}</strong>?
                             Tindakan ini tidak dapat dibatalkan.
                         </p>
                     </div>
-                    <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
-                        <SecondaryButton onClick={closeDeleteModal} disabled={processingDelete}>
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                        <SecondaryButton onClick={closeDeleteModal} disabled={processingDelete} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
 
-                        <DangerButton onClick={executeDelete} disabled={processingDelete}>
+                        <DangerButton onClick={executeDelete} disabled={processingDelete} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             {processingDelete ? 'Menghapus...' : 'Hapus'}
                         </DangerButton>
                     </div>
@@ -877,9 +905,9 @@ export default function BackupIndex({
 
             {/* Restore Confirmation Modal */}
             <Modal show={showRestoreModal} onClose={closeRestoreModal}>
-                <div className="relative overflow-hidden bg-white dark:bg-[#15131F]">
+                <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-amber-400/10 blur-3xl" />
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                         <div className="flex items-center gap-3">
                             <IconTile tone="amber" size="lg">
                                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -905,7 +933,7 @@ export default function BackupIndex({
                         </button>
                     </div>
 
-                    <div className="px-6 py-5">
+                    <div className="sikas-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <div className="mb-4 rounded-2xl border-l-4 border-amber-400 bg-pastel-amber/70 p-4 dark:bg-amber-400/10">
                             <div className="flex items-start gap-3">
                                 <div className="shrink-0 text-amber-500">
@@ -1001,18 +1029,18 @@ export default function BackupIndex({
                         )}
                     </div>
 
-                    <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
                         {restoreStatus === 'error' ? (
-                            <SecondaryButton onClick={closeRestoreModal}>
+                            <SecondaryButton onClick={closeRestoreModal} className="min-h-[44px] w-full justify-center sm:w-auto">
                                 Tutup
                             </SecondaryButton>
                         ) : (
                             <>
-                                <SecondaryButton onClick={closeRestoreModal} disabled={restoreStatus === 'uploading' || restoreStatus === 'processing'}>
+                                <SecondaryButton onClick={closeRestoreModal} disabled={restoreStatus === 'uploading' || restoreStatus === 'processing'} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                                     Batal
                                 </SecondaryButton>
 
-                                <PrimaryButton disabled={restoreStatus !== 'idle'} onClick={executeRestore}>
+                                <PrimaryButton disabled={restoreStatus !== 'idle'} onClick={executeRestore} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                                     {restoreStatus === 'idle' ? 'Mulai Restore' : 'Sedang Memproses...'}
                                 </PrimaryButton>
                             </>
@@ -1030,7 +1058,7 @@ export default function BackupIndex({
             >
                 <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-brand-500/10 blur-3xl" />
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                         <div className="flex items-center gap-3">
                             <IconTile tone="violet" size="lg">
                                 <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1062,7 +1090,7 @@ export default function BackupIndex({
                         </button>
                     </div>
 
-                    <div className="px-6 py-5">
+                    <div className="sikas-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         {!isDatabaseReset && (
                             <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-amber-200/70 bg-pastel-amber p-3.5 text-[11px] font-semibold text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-200">
                                 <svg className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1088,11 +1116,11 @@ export default function BackupIndex({
                             />
                             <InputError message={npsnErrors.npsn_code} className="mt-2" />
 
-                            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
-                                <SecondaryButton onClick={closeNpsnModal} type="button" disabled={processingNpsn}>
+                            <div className="mt-5 flex flex-wrap justify-end gap-2 border-t border-slate-100 pt-4 pb-safe dark:border-white/5">
+                                <SecondaryButton onClick={closeNpsnModal} type="button" disabled={processingNpsn} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                                     Batal
                                 </SecondaryButton>
-                                <PrimaryButton disabled={processingNpsn || !isDatabaseReset}>
+                                <PrimaryButton disabled={processingNpsn || !isDatabaseReset} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                                     {processingNpsn ? 'Menyimpan...' : 'Simpan NPSN'}
                                 </PrimaryButton>
                             </div>

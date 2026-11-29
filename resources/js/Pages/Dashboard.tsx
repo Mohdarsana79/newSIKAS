@@ -1,4 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import MobileDashboardView from '@/Components/Mobile/MobileDashboardView';
 import StatCard from '@/Components/StatCard';
 import CalendarWidget from '@/Components/Bento/CalendarWidget';
 import PageHeader from '@/Components/ui/PageHeader';
@@ -411,6 +412,7 @@ export default function Dashboard({
 
     return (
         <AuthenticatedLayout
+            hideMobileHeader
             header={
                 <PageHeader
                     title="Dashboard"
@@ -475,7 +477,40 @@ export default function Dashboard({
         >
             <Head title="Dashboard SIKAS" />
 
-            <div className="space-y-3.5">
+            {/* Tampilan Android Fintech (< lg) */}
+            <MobileDashboardView
+                year={year}
+                variant={variant}
+                variantLabel={variantLabel}
+                availableYearsList={availableYearsList}
+                loading={loading}
+                onSelectVariant={(nextVariant) => {
+                    setVariant(nextVariant);
+                    fetchDashboardData(year, nextVariant);
+                }}
+                onSelectYear={(nextYear) => {
+                    setYear(nextYear);
+                    fetchDashboardData(nextYear, variant);
+                }}
+                statistik={statistik}
+                monthlyMetrics={monthlyMetrics}
+                fiveYearMetrics={fiveYearMetrics}
+                topPrograms={topPrograms}
+                topSnps={topSnps}
+                pemanfaatan={pemanfaatan}
+                persentaseRealisasi={persentaseRealisasi}
+                monthlyRealizationOptions={monthlyRealizationOptions}
+                monthlyRealizationSeries={monthlyRealizationSeries}
+                budgetPieOptions={budgetPieOptions}
+                budgetPieSeries={budgetPieSeries}
+                yearlyRealizationOptions={yearlyRealizationOptions}
+                yearlyRealizationSeries={yearlyRealizationSeries}
+                formatShortCurrency={formatShortCurrency}
+                formatFullCurrency={formatFullCurrency}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= lg, 100% utuh) */}
+            <div className="hidden space-y-3.5 lg:block">
                 {/* 1. Baris 1: 4 StatCard Utama (Tinggi & Jarak Seragam) */}
                 <div className="grid grid-cols-1 items-stretch gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="animate-rise h-full" style={{ animationDelay: '60ms' }}>

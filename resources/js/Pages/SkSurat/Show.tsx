@@ -28,6 +28,7 @@ import PageHeader from '@/Components/ui/PageHeader';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
 import EmptyState from '@/Components/ui/EmptyState';
+import MobileSkSuratShowView from '@/Components/Mobile/MobileSkSuratShowView';
 
 interface SkFolderDetail {
     id: number;
@@ -138,7 +139,27 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
         <AuthenticatedLayout>
             <Head title={`Folder: ${folder.nama_folder}`} />
 
-            <div className="space-y-4">
+            <MobileSkSuratShowView
+                folder={folder}
+                folderTheme={folderTheme}
+                canWrite={canWrite}
+                search={search}
+                tipeFilter={tipeFilter}
+                onSearchChange={setSearch}
+                onTipeFilterChange={setTipeFilter}
+                onFilter={handleFilter}
+                onBackToIndex={() => router.visit(route('sk-surat.index'))}
+                onOpenManageTemplates={() => setShowManageTemplates(true)}
+                onOpenTagReference={() => setShowTagReference(true)}
+                onOpenUploadArsip={() => setShowUploadArsip(true)}
+                onOpenCreateDokumen={handleOpenCreateDokumen}
+                onEditDokumen={handleEditDokumen}
+                onDeleteDokumen={(doc) => setDocToDelete(doc)}
+                resolveNomorSurat={resolveNomorSurat}
+                resolveTanggalSurat={resolveTanggalSurat}
+            />
+
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[

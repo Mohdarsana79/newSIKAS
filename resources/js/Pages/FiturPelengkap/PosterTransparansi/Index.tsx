@@ -11,6 +11,7 @@ import {
     AlertTriangle,
     Calendar,
     CheckCircle2,
+    ChevronDown,
     Download,
     FileImage,
     Palette,
@@ -50,6 +51,7 @@ export default function PosterTransparansiIndex({
 
     const [isFetching, setIsFetching] = useState<boolean>(false);
     const [isExportingPng, setIsExportingPng] = useState<boolean>(false);
+    const [mobileSettingsOpen, setMobileSettingsOpen] = useState<boolean>(false);
     const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     const posterRef = useRef<HTMLDivElement>(null);
@@ -73,9 +75,10 @@ export default function PosterTransparansiIndex({
         if (!container) return;
 
         const updateScale = () => {
-            const availableWidth = container.clientWidth - 24;
+            const gutter = container.clientWidth < 500 ? 12 : 24;
+            const availableWidth = container.clientWidth - gutter;
             if (availableWidth > 0 && availableWidth < activePaper.designWidth) {
-                setPreviewScale(Math.max(0.42, availableWidth / activePaper.designWidth));
+                setPreviewScale(Math.max(0.28, availableWidth / activePaper.designWidth));
             } else {
                 setPreviewScale(1);
             }
@@ -211,60 +214,165 @@ export default function PosterTransparansiIndex({
             ? posterData.meta.available_years
             : [posterData.meta.tahun];
 
+    const variantOptions = [
+        { key: 'reguler', label: 'BOSP Reguler' },
+        { key: 'kinerja', label: 'BOSP Kinerja' },
+        { key: 'silpa', label: 'SiLPA Reguler' },
+        { key: 'kinerja_silpa', label: 'SiLPA Kinerja' },
+    ];
+
+    const compactRealisasi =
+        posterData.ringkasan.total_realisasi >= 1_000_000_000
+            ? `Rp ${(posterData.ringkasan.total_realisasi / 1_000_000_000).toFixed(1).replace('.', ',')} M`
+            : posterData.ringkasan.total_realisasi >= 1_000_000
+              ? `Rp ${(posterData.ringkasan.total_realisasi / 1_000_000).toFixed(1).replace('.', ',')} Jt`
+              : `Rp ${Math.round(posterData.ringkasan.total_realisasi).toLocaleString('id-ID')}`;
+
     return (
         <AuthenticatedLayout>
             <Head title="Poster Transparansi BOSP" />
 
-            <div className="space-y-4">
-                <PageHeader
-                    className="animate-rise"
-                    breadcrumb={[
-                        { label: 'Dashboard' },
-                        { label: 'Fitur Pelengkap' },
-                        { label: 'Poster Transparansi' },
-                    ]}
-                    icon={
-                        <IconTile tone="violet" size="lg">
-                            <Presentation />
-                        </IconTile>
-                    }
-                    title="Poster Infografis Transparansi BOSP"
-                    subtitle="Buat dan unduh poster transparansi anggaran & realisasi BOSP dalam format PNG 300 DPI (A4, A3, F4, Legal, Letter) siap cetak papan pengumuman atau bagikan ke WhatsApp Komite."
-                    badge={
-                        <StatusBadge tone="lime" dot={false}>
-                            <Sparkles className="h-3 w-3" />
-                            PNG 300 DPI
-                        </StatusBadge>
-                    }
-                    actions={
+            <div className="space-y-4 pb-2 md:pb-0">
+                {/* Mobile Neo-Bento Dark Emerald Hero & Quick Variant Strip (< md) */}
+                <div className="space-y-3 md:hidden">
+                    <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#064e3b] via-[#047857] to-[#0f766e] p-4 text-white shadow-[0_18px_40px_-14px_rgba(6,78,59,0.48)]">
+                        <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-lime-300/15 blur-2xl" />
+                        <div className="pointer-events-none absolute -bottom-14 left-6 h-32 w-32 rounded-full bg-emerald-300/15 blur-2xl" />
+
+                        <div className="relative flex items-start justify-between gap-2">
+                            <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-lime-200 backdrop-blur-sm">
+                                <Sparkles className="h-3 w-3" />
+                                <span>Poster PNG 300 DPI</span>
+                            </div>
+
+                            <span className="sikas-num inline-flex shrink-0 items-center gap-1 rounded-full border border-white/20 bg-black/20 px-2.5 py-1 font-mono text-[10.5px] font-extrabold text-lime-200">
+                                {activePaper.label}
+                            </span>
+                        </div>
+
+                        <div className="relative mt-3 flex items-baseline gap-2">
+                            <span className="truncate text-lg font-extrabold tracking-tight">
+                                {posterData.meta.variant_label}
+                            </span>
+                            <span className="shrink-0 text-[11.5px] font-bold text-emerald-100/85">
+                                · {selectedTahun}
+                            </span>
+                        </div>
+                        <p className="relative mt-0.5 text-[11px] font-medium text-emerald-100/80">
+                            {posterData.meta.periode_label} · {posterData.sekolah.nama_sekolah}
+                        </p>
+
+                        {/* 2 Glass Micro-Tiles */}
+                        <div className="relative mt-3.5 grid grid-cols-2 gap-2.5">
+                            <div className="rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-sm">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emerald-100/80">
+                                    Realisasi BOSP
+                                </p>
+                                <p className="sikas-num mt-1 truncate font-mono text-[14px] font-extrabold text-white">
+                                    {compactRealisasi}
+                                </p>
+                                <p className="mt-0.5 truncate text-[10px] font-medium text-emerald-100/70">
+                                    {posterData.ringkasan.persentase_serapan_aktual.toFixed(1).replace('.', ',')}% serapan
+                                </p>
+                            </div>
+                            <div className="rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-sm">
+                                <p className="text-[10px] font-bold uppercase tracking-[0.1em] text-emerald-100/80">
+                                    Tema &amp; Kertas
+                                </p>
+                                <p className="mt-1 truncate text-[13px] font-extrabold text-white">
+                                    {activeTheme.name}
+                                </p>
+                                <p className="mt-0.5 truncate text-[10px] font-medium text-emerald-100/70">
+                                    {activePaper.dimensionsMm}
+                                </p>
+                            </div>
+                        </div>
+
                         <button
                             type="button"
                             onClick={() => void handleDownloadPng()}
                             disabled={isExportingPng || isFetching}
-                            className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2 text-[12px] font-extrabold text-lime-300 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                            className="relative mt-3.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-lime-400 px-4 py-2.5 text-[12px] font-extrabold text-slate-950 shadow-sm transition hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-60"
                         >
-                            <Download className="h-3.5 w-3.5" />
+                            <Download className="h-4 w-4" />
                             {isExportingPng ? `Merender PNG ${activePaper.label}...` : `Unduh PNG HD (${activePaper.label})`}
                         </button>
-                    }
-                />
+                    </div>
 
-                {/* Switcher 4 Varian BOSP */}
-                <div className="animate-rise" style={{ animationDelay: '60ms' }}>
-                    <Surface padding="sm">
-                        <PillTabs
-                            ariaLabel="Varian BOSP Poster Transparansi"
-                            variant="solid"
-                            value={variant}
-                            items={[
-                                { key: 'reguler', label: 'BOSP Reguler' },
-                                { key: 'kinerja', label: 'BOSP Kinerja' },
-                                { key: 'silpa', label: 'SiLPA BOSP Reguler' },
-                                { key: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja' },
-                            ]}
-                            onChange={handleVariantSwitch}
-                        />
-                    </Surface>
+                    {/* Horizontal Variant Switcher Pills */}
+                    <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                        {variantOptions.map((item) => {
+                            const active = variant === item.key;
+                            return (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => handleVariantSwitch(item.key)}
+                                    className={`min-h-[40px] shrink-0 rounded-2xl px-3.5 py-2 text-[11.5px] font-extrabold transition ${
+                                        active
+                                            ? 'bg-slate-900 text-lime-300 shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                            : 'border border-slate-200/85 bg-white text-slate-600 dark:border-white/10 dark:bg-[#191627] dark:text-slate-300'
+                                    }`}
+                                >
+                                    {item.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {/* Desktop Header & Switcher 4 Varian (>= md) */}
+                <div className="hidden space-y-4 md:block">
+                    <PageHeader
+                        className="animate-rise"
+                        breadcrumb={[
+                            { label: 'Dashboard' },
+                            { label: 'Fitur Pelengkap' },
+                            { label: 'Poster Transparansi' },
+                        ]}
+                        icon={
+                            <IconTile tone="violet" size="lg">
+                                <Presentation />
+                            </IconTile>
+                        }
+                        title="Poster Infografis Transparansi BOSP"
+                        subtitle="Buat dan unduh poster transparansi anggaran & realisasi BOSP dalam format PNG 300 DPI (A4, A3, F4, Legal, Letter) siap cetak papan pengumuman atau bagikan ke WhatsApp Komite."
+                        badge={
+                            <StatusBadge tone="lime" dot={false}>
+                                <Sparkles className="h-3 w-3" />
+                                PNG 300 DPI
+                            </StatusBadge>
+                        }
+                        actions={
+                            <button
+                                type="button"
+                                onClick={() => void handleDownloadPng()}
+                                disabled={isExportingPng || isFetching}
+                                className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-4 py-2 text-[12px] font-extrabold text-lime-300 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                            >
+                                <Download className="h-3.5 w-3.5" />
+                                {isExportingPng ? `Merender PNG ${activePaper.label}...` : `Unduh PNG HD (${activePaper.label})`}
+                            </button>
+                        }
+                    />
+
+                    {/* Switcher 4 Varian BOSP */}
+                    <div className="animate-rise" style={{ animationDelay: '60ms' }}>
+                        <Surface padding="sm">
+                            <PillTabs
+                                ariaLabel="Varian BOSP Poster Transparansi"
+                                variant="solid"
+                                value={variant}
+                                items={[
+                                    { key: 'reguler', label: 'BOSP Reguler' },
+                                    { key: 'kinerja', label: 'BOSP Kinerja' },
+                                    { key: 'silpa', label: 'SiLPA BOSP Reguler' },
+                                    { key: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja' },
+                                ]}
+                                onChange={handleVariantSwitch}
+                            />
+                        </Surface>
+                    </div>
                 </div>
 
                 {/* Inline Feedback */}
@@ -297,10 +405,37 @@ export default function PosterTransparansiIndex({
                     </div>
                 )}
 
+                {/* Collapsible Bar Kustomisasi untuk Mobile (< md) */}
+                <button
+                    type="button"
+                    onClick={() => setMobileSettingsOpen((prev) => !prev)}
+                    aria-expanded={mobileSettingsOpen}
+                    className="flex min-h-[54px] w-full items-center justify-between gap-3 rounded-[22px] border border-slate-200/85 bg-white px-4 py-3 text-left shadow-sm transition active:bg-slate-50 md:hidden dark:border-white/10 dark:bg-[#191627]"
+                >
+                    <div className="flex min-w-0 items-center gap-2.5">
+                        <IconTile tone="violet" size="sm">
+                            <SlidersHorizontal className="h-4 w-4" />
+                        </IconTile>
+                        <div className="min-w-0">
+                            <p className="text-[12.5px] font-extrabold text-slate-900 dark:text-white">
+                                Kustomisasi Data, Tema &amp; Kertas
+                            </p>
+                            <p className="truncate text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                TA {selectedTahun} · {activeTheme.name} · {activePaper.label}
+                            </p>
+                        </div>
+                    </div>
+                    <ChevronDown
+                        className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 ${
+                            mobileSettingsOpen ? 'rotate-180 text-emerald-600 dark:text-lime-300' : ''
+                        }`}
+                    />
+                </button>
+
                 {/* Studio 2 Kolom: Panel Kontrol + Live Preview Poster */}
-                <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+                <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-12">
                     {/* Panel Kustomisasi */}
-                    <div className="space-y-4 xl:col-span-4">
+                    <div className={`${mobileSettingsOpen ? 'block' : 'hidden md:block'} space-y-4 xl:col-span-4`}>
                         <Surface
                             title="Pengaturan Data & Periode"
                             subtitle="Otomatis menyinkronkan angka resmi BKU & RKAS"
@@ -323,7 +458,7 @@ export default function PosterTransparansiIndex({
                                         id="poster-tahun-select"
                                         value={selectedTahun}
                                         onChange={(e) => handleYearChange(Number(e.target.value))}
-                                        className="w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-[12px] font-bold text-slate-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-400/20 dark:border-white/10 dark:bg-[#1E1D2E] dark:text-white"
+                                        className="min-h-[44px] w-full rounded-xl border border-slate-200/80 bg-white px-3 py-2 text-[12px] font-bold text-slate-800 focus:border-brand-400 focus:outline-none focus:ring-2 focus:ring-brand-400/20 sm:min-h-0 dark:border-white/10 dark:bg-[#1E1D2E] dark:text-white"
                                     >
                                         {yearOptions.map((y) => (
                                             <option key={y} value={y}>
@@ -350,7 +485,7 @@ export default function PosterTransparansiIndex({
                                                 type="button"
                                                 aria-pressed={selectedPeriode === opt.key}
                                                 onClick={() => handlePeriodeChange(opt.key)}
-                                                className={`rounded-xl border px-2.5 py-2 text-[11.5px] font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 ${
+                                                className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-[11.5px] font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 sm:min-h-0 ${
                                                     selectedPeriode === opt.key
                                                         ? 'border-slate-900 bg-slate-900 text-lime-300 shadow-sm dark:border-lime-400 dark:bg-lime-400 dark:text-slate-950'
                                                         : 'border-slate-200/80 bg-white text-slate-600 hover:border-slate-300 dark:border-white/10 dark:bg-white/5 dark:text-slate-300'
@@ -388,7 +523,7 @@ export default function PosterTransparansiIndex({
                                                 type="button"
                                                 aria-pressed={active}
                                                 onClick={() => setThemeKey(t.key)}
-                                                className={`flex w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 ${
+                                                className={`flex min-h-[56px] w-full items-center justify-between gap-3 rounded-2xl border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 ${
                                                     active
                                                         ? 'border-brand-400 bg-brand-50/70 ring-2 ring-brand-400/20 dark:border-lime-400/60 dark:bg-lime-400/10'
                                                         : 'border-slate-200/80 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.03]'
@@ -428,7 +563,7 @@ export default function PosterTransparansiIndex({
                                                 type="button"
                                                 aria-pressed={paperSize === opt.key}
                                                 onClick={() => setPaperSize(opt.key)}
-                                                className={`rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 ${
+                                                className={`min-h-[54px] rounded-xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 sm:min-h-0 ${
                                                     paperSize === opt.key
                                                         ? 'border-slate-900 bg-slate-900 text-white dark:border-lime-400 dark:bg-lime-400 dark:text-slate-950'
                                                         : 'border-slate-200/80 bg-white text-slate-700 hover:border-slate-300 dark:border-white/10 dark:bg-white/5 dark:text-slate-200'
@@ -467,7 +602,7 @@ export default function PosterTransparansiIndex({
                                         <span>Elemen Poster</span>
                                     </div>
 
-                                    <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+                                    <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2.5 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.03]">
                                         <span className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
                                             Tampilkan Blok Tanda Tangan
                                         </span>
@@ -475,11 +610,11 @@ export default function PosterTransparansiIndex({
                                             type="checkbox"
                                             checked={showSignatures}
                                             onChange={(e) => setShowSignatures(e.target.checked)}
-                                            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                                            className="h-5 w-5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 sm:h-4 sm:w-4"
                                         />
                                     </label>
 
-                                    <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2.5 dark:border-white/10 dark:bg-white/[0.03]">
+                                    <label className="flex min-h-[48px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200/70 bg-slate-50/70 px-3 py-2.5 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.03]">
                                         <span className="text-[11.5px] font-bold text-slate-700 dark:text-slate-200">
                                             Tampilkan Grafik Tren Bulanan
                                         </span>
@@ -487,7 +622,7 @@ export default function PosterTransparansiIndex({
                                             type="checkbox"
                                             checked={showMonthlyTrend}
                                             onChange={(e) => setShowMonthlyTrend(e.target.checked)}
-                                            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                                            className="h-5 w-5 rounded border-slate-300 text-brand-600 focus:ring-brand-500 sm:h-4 sm:w-4"
                                         />
                                     </label>
                                 </div>
@@ -537,7 +672,7 @@ export default function PosterTransparansiIndex({
                                 <div
                                     id="transparansi-poster-preview-stage"
                                     ref={previewContainerRef}
-                                    className="flex justify-center overflow-x-auto rounded-2xl border border-slate-200/80 bg-slate-100/80 p-3 sm:p-4 dark:border-white/10 dark:bg-[#0D0C14]"
+                                    className="flex justify-center overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-100/80 p-1.5 sm:p-4 dark:border-white/10 dark:bg-[#0D0C14]"
                                 >
                                     <div
                                         id="transparansi-poster-scale-box"

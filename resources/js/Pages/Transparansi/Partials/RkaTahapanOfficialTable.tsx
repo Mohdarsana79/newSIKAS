@@ -41,21 +41,21 @@ export default function RkaTahapanOfficialTable({
     );
 
     return (
-        <div className="rounded-2xl border border-[#DCEBEB] bg-white p-5 shadow-sm dark:border-[#8BE6DC]/15 dark:bg-[#0B222C] sm:p-8">
+        <div className="rounded-[24px] border border-slate-200/85 bg-white p-3.5 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.1)] dark:border-white/10 dark:bg-[#15131F] sm:p-8">
             {/* Judul Kertas Kerja */}
-            <div className="mb-6 text-center">
-                <h3 className="text-base font-extrabold uppercase tracking-wider text-slate-900 dark:text-white sm:text-lg">
+            <div className="mb-5 text-center sm:mb-6">
+                <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900 dark:text-white sm:text-lg">
                     {isPerubahan
                         ? 'KERTAS KERJA RKAS PERUBAHAN PER TAHAP'
                         : 'KERTAS KERJA RENCANA KEGIATAN DAN ANGGARAN SEKOLAH (RKAS) PER TAHAP'}
                 </h3>
-                <p className="mt-1 text-sm font-semibold uppercase text-slate-600 dark:text-slate-300">
+                <p className="mt-1 text-xs font-semibold uppercase text-slate-600 sm:text-sm dark:text-slate-300">
                     {data.meta.variant_label} · TAHUN ANGGARAN {data.meta.tahun}
                 </p>
             </div>
 
             {/* Identitas Sekolah */}
-            <div className="mb-6 grid grid-cols-[130px_10px_1fr] gap-y-1 text-xs sm:grid-cols-[150px_10px_1fr] sm:text-sm">
+            <div className="mb-6 grid grid-cols-[112px_10px_1fr] gap-y-1 text-xs sm:grid-cols-[150px_10px_1fr] sm:text-sm">
                 <div className="text-slate-500 dark:text-slate-400">NPSN</div>
                 <div className="text-slate-500">:</div>
                 <div className="font-semibold text-slate-900 dark:text-white">{sekolah.npsn || '-'}</div>
@@ -129,16 +129,16 @@ export default function RkaTahapanOfficialTable({
 
                 {/* B. Belanja */}
                 <div>
-                    <div className="mb-1 flex items-center justify-between gap-2">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                         <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 dark:text-white sm:text-sm">
                             B. Belanja
                         </h4>
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                            Geser tabel ke samping bila layar sempit
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                            Geser tabel ke samping →
                         </span>
                     </div>
 
-                    <div className="overflow-x-auto rounded-lg border border-slate-400 dark:border-white/25">
+                    <div className="sikas-scroll overflow-x-auto rounded-lg border border-slate-400 dark:border-white/25">
                         {isPerubahan ? (
                             <PerubahanOfficialTable programs={programs} totals={filteredTotals} />
                         ) : (

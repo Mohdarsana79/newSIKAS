@@ -152,19 +152,10 @@ export default function Sidebar({
 
     return (
         <>
-            {/* Overlay mobile */}
-            <div
-                className={`fixed inset-0 z-[45] bg-slate-950/40 backdrop-blur-sm transition-opacity duration-300 lg:hidden ${
-                    isOpen ? 'pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'
-                }`}
-                onClick={() => setIsOpen?.(false)}
-            />
-
+            {/* Sidebar Desktop Neo-Bento (>= lg); pada mode Android (< lg) digantikan MobileBottomNav & MobileAppLauncherSheet */}
             <aside
-                className={`fixed inset-y-3 left-3 z-50 flex flex-col overflow-hidden rounded-[26px] lg:rounded-[30px] bg-gradient-to-b from-[#252438] via-[#1E1D2E] to-[#15141E] text-white shadow-float ring-1 ring-white/10 transition-all duration-300 ease-out ${
-                    isOpen
-                        ? 'w-[260px] translate-x-0'
-                        : 'w-[260px] -translate-x-[110%] lg:w-[82px] lg:translate-x-0'
+                className={`hidden lg:flex fixed inset-y-3 left-3 z-50 flex-col overflow-hidden rounded-[30px] bg-gradient-to-b from-[#252438] via-[#1E1D2E] to-[#15141E] text-white shadow-float ring-1 ring-white/10 transition-all duration-300 ease-out ${
+                    isOpen ? 'w-[260px]' : 'w-[82px]'
                 } ${className}`}
             >
                 {/* Dekorasi aurora */}

@@ -25,6 +25,7 @@ import EmptyState from '@/Components/ui/EmptyState';
 import KasBankTransferModal from './Partials/KasBankTransferModal';
 import DetailPembelanjaanModal from './Partials/DetailPembelanjaanModal';
 import TutupBkuModal from './Partials/TutupBkuModal';
+import MobileBkuView from '@/Components/Mobile/MobileBkuView';
 
 /**
  * Helper: Parse string tanggal dari server (format YYYY-MM-DD atau ISO UTC)
@@ -2482,9 +2483,9 @@ export default function Bku({
             <Head title={`BKU ${bulan} ${tahun}`} />
 
             <div className="space-y-4">
-                {/* Page Header */}
+                {/* Page Header (Desktop & Tablet >= md) */}
                 <PageHeader
-                    className="animate-rise"
+                    className="hidden animate-rise md:flex"
                     breadcrumb={[{ label: 'Dashboard' }, { label: 'Penatausahaan', href: vroute('penatausahaan.index') }, { label: 'BKU' }]}
                     icon={
                         <Link
@@ -2615,7 +2616,50 @@ export default function Bku({
                     }
                 />
 
-                {/* Info Cards Section */}
+                {/* Tampilan Android Neo-Bento (< md) */}
+                <MobileBkuView
+                    bulan={bulan}
+                    tahun={tahun}
+                    isClosed={is_closed}
+                    closingDate={closing_date}
+                    totalDanaTersedia={totalDanaTersedia}
+                    saldoTunai={saldoTunai}
+                    saldoNonTunai={saldoNonTunai}
+                    totalDibelanjakanBulanIni={totalDibelanjakanBulanIni}
+                    totalBelanjaTunai={totalBelanjaTunai}
+                    totalBelanjaNonTunai={totalBelanjaNonTunai}
+                    totalPajakWajibLapor={totalPajakWajibLapor}
+                    anggaranBulanIni={anggaranBulanIni}
+                    realSpendingThisMonth={realSpendingThisMonth}
+                    filteredTransactions={filteredTransactions}
+                    searchQuery={searchQuery}
+                    setSearchQuery={setSearchQuery}
+                    showArkasUraian={showArkasUraian}
+                    onToggleArkasUraian={() => setShowArkasUraian((prev) => !prev)}
+                    backHref={vroute('penatausahaan.index')}
+                    cetakHref={vroute('penatausahaan.rekapitulasi', { tahun, bulan: bulan.toLowerCase() })}
+                    formatCurrency={formatCurrency}
+                    getDisplayBkuIdTransaksi={getDisplayBkuIdTransaksi}
+                    getDisplayBkuUraian={getDisplayBkuUraian}
+                    onOpenTarikTunai={() => setIsTarikTunaiOpen(true)}
+                    onOpenSetorTunai={() => setIsSetorTunaiOpen(true)}
+                    onOpenTambahBelanja={() => {
+                        setIsEditMode(false);
+                        setEditingBkuId(null);
+                        reset();
+                        setIsModalOpen(true);
+                    }}
+                    onOpenArkasPull={handleOpenArkasMonthlyModal}
+                    onOpenDeleteAllBku={() => setIsDeleteAllBkuModalOpen(true)}
+                    onToggleCloseBku={is_closed ? handleReopenBku : () => setIsTutupBkuOpen(true)}
+                    onDetail={openDetailModal}
+                    onEdit={handleEditClick}
+                    onLaporPajak={openLaporPajakModal}
+                    onDelete={handleDeleteClick}
+                />
+
+                {/* Info Cards Section (Desktop & Tablet >= md) */}
+                <div className="hidden md:block">
                 {is_closed ? (
                     <div className="animate-rise rounded-[26px] border border-brand-500/15 bg-gradient-to-br from-brand-500 to-brand-600 p-5 mb-6 shadow-card dark:border-brand-400/20">
                         <div className="flex items-center gap-2 mb-6 text-white dark:text-white">
@@ -2975,13 +3019,21 @@ export default function Bku({
                     </div>
                 </DataTable>
             </div>
+            </div>
 
             </div>
 
-            {/* Modal Tambah Pembelanjaan */}
-            <Modal show={isModalOpen} onClose={closeModal} closeable={false} maxWidth="4xl">
-                <div className="relative flex max-h-[88vh] flex-col overflow-visible rounded-[26px] bg-white dark:bg-[#15131F]">
-                    {/* Layer efek blur dekoratif terpisah agar popover DatePicker tidak terpotong */}
+            {/* Modal Tambah / Edit Pembelanjaan */}
+            <Modal
+                show={isModalOpen}
+                onClose={closeModal}
+                closeable={false}
+                maxWidth="6xl"
+                ariaLabelledBy="bku-belanja-modal-title"
+                ariaDescribedBy="bku-belanja-modal-desc"
+            >
+                <div className="relative flex h-[calc(100dvh-2rem)] flex-col overflow-visible rounded-[26px] bg-white sm:h-[calc(100dvh-3rem)] lg:h-[calc(125vh-4rem)] dark:bg-[#15131F]">
+                    {/* Layer efek blur dekoratif terpisah agar efek glow tetap terpotong di sudut panel */}
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-10 -top-16 h-40 w-40 rounded-full bg-brand-500/10 blur-3xl" />
                     </div>
@@ -2996,14 +3048,20 @@ export default function Bku({
                             </IconTile>
                             <div className="min-w-0 flex-1">
                                 <div className="flex flex-wrap items-center gap-2.5">
-                                    <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                                    <h2
+                                        id="bku-belanja-modal-title"
+                                        className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white"
+                                    >
                                         {isEditMode ? 'UPDATE Detail Pembelanjaan' : 'Isi Detail Pembelanjaan'}
                                     </h2>
                                     <StatusBadge tone="violet" dot={false}>
                                         Step {currentStep} / 3
                                     </StatusBadge>
                                 </div>
-                                <p className="mt-1 text-[11px] font-medium leading-relaxed text-slate-400 dark:text-slate-500">
+                                <p
+                                    id="bku-belanja-modal-desc"
+                                    className="mt-1 text-[11px] font-medium leading-relaxed text-slate-400 dark:text-slate-500"
+                                >
                                     Isi detail barang atau jasa yang Anda belanjakan yang terdapat dalam 1 nota.
                                 </p>
                             </div>
@@ -3064,7 +3122,7 @@ export default function Bku({
                         </div>
 
                         {/* Dynamic Form Content */}
-                        <div className="sikas-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pb-2 pr-1">
+                        <div className="sikas-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pb-8 pr-1">
                             {currentStep === 1 && renderStep1()}
                             {currentStep === 2 && renderStep2()}
                             {currentStep === 3 && renderStep3()}

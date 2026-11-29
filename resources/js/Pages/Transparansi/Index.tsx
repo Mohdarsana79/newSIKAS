@@ -204,7 +204,7 @@ export default function Index({ auth, hasUsers, initialData }: TransparansiPageP
     };
 
     return (
-        <div className="min-h-screen overflow-x-clip bg-[#F8FBFB] text-[#08222B] selection:bg-[#8BE6DC]/35 selection:text-[#06222B] dark:bg-[#051319] dark:text-white print:bg-white">
+        <div className="min-h-screen overflow-x-clip bg-[#F4F5F9] text-slate-900 selection:bg-lime-300/45 selection:text-slate-950 dark:bg-[#0B0A12] dark:text-white print:bg-white">
             <Head title={`Transparansi BOSP — ${overview.sekolah.nama_sekolah}`}>
                 <meta
                     name="description"

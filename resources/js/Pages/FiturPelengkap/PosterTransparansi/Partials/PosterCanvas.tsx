@@ -46,7 +46,8 @@ function formatNip(nip?: string): string {
 
 /**
  * Kanvas poster infografis siap cetak (lebar desain standar 794px dengan tinggi adaptif sesuai ukuran kertas).
- * Selalu menggunakan warna terang eksplisit agar hasil ekspor PNG 300 DPI bebas distorsi dark mode.
+ * Selalu menggunakan warna terang eksplisit dan grid tetap (tanpa breakpoint viewport md/sm)
+ * agar hasil ekspor PNG 300 DPI dari Android maupun Desktop tetap presisi dan bebas distorsi dark mode.
  */
 const PosterCanvas = forwardRef<HTMLDivElement, PosterCanvasProps>(function PosterCanvas(
     {

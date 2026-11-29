@@ -1,4 +1,4 @@
-﻿import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage, router } from '@inertiajs/react';
 import useVariantRoute from '@/Hooks/useVariantRoute';
 import React, { useState, useEffect } from 'react';
@@ -12,18 +12,29 @@ import TrkSaldoAwalModal from './Partials/TrkSaldoAwalModal';
 import BkuAuditModal from '@/Components/Ai/BkuAuditModal';
 import { Sparkles } from 'lucide-react';
 import PageHeader from '@/Components/ui/PageHeader';
+import PillTabs from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import DocKopSuratHeader from '@/Components/DocKopSuratHeader';
+import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
+import MobileRekapitulasiView from '@/Components/Mobile/MobileRekapitulasiView';
 
 interface RekapitulasiProps {
     auth: any;
-    tahun: string;
-    bulan: string;
+    tahun?: string | number | null;
+    bulan?: string | null;
 }
 
-export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) {
+const DEFAULT_MONTH_NAMES = [
+    'januari', 'februari', 'maret', 'april', 'mei', 'juni',
+    'juli', 'agustus', 'september', 'oktober', 'november', 'desember',
+];
+
+export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }: RekapitulasiProps) {
+    const tahun = rawTahun ? String(rawTahun) : String(new Date().getFullYear());
+    const bulan = (rawBulan ? String(rawBulan) : DEFAULT_MONTH_NAMES[new Date().getMonth()] || 'januari').toLowerCase();
     const vroute = useVariantRoute();
     const [activeTab, setActiveTab] = useState('bkp_bank');
+    const [showMobilePaperPreview, setShowMobilePaperPreview] = useState(false);
     const [bkuMode, setBkuMode] = useState<'sikas' | 'arkas'>('sikas');
     const isArkasMode = bkuMode === 'arkas';
     const [bkpBankData, setBkpBankData] = useState<any>(null);
@@ -710,13 +721,164 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
         window.open(url, '_blank');
     };
 
+    const toTitleMonth = (val?: string | null) => {
+        const clean = (val || bulan || 'januari').toLowerCase();
+        return clean.charAt(0).toUpperCase() + clean.slice(1);
+    };
+
+    const getCurrentMobileMonth = (): string => {
+        switch (activeTab) {
+            case 'bkp_bank': return toTitleMonth(bulanBank);
+            case 'bkp_pembantu': return toTitleMonth(bulanPembantu);
+            case 'bkp_umum': return toTitleMonth(bulanUmum);
+            case 'bkp_pajak': return toTitleMonth(bulanPajak);
+            case 'rob': return toTitleMonth(bulanRob);
+            case 'reg': return toTitleMonth(bulanReg);
+            case 'ba': return toTitleMonth(bulanBa);
+            case 'realisasi': return toTitleMonth(periodeRealisasi);
+            case 'bhp': return toTitleMonth(periodeBhp);
+            case 'bhm': return toTitleMonth(periodeBhm);
+            default: return toTitleMonth(bulan);
+        }
+    };
+
+    const handleMobileMonthChange = (titleMonth: string) => {
+        const lower = titleMonth.toLowerCase();
+        switch (activeTab) {
+            case 'bkp_bank': setBulanBank(lower); break;
+            case 'bkp_pembantu': setBulanPembantu(lower); break;
+            case 'bkp_umum': setBulanUmum(lower); break;
+            case 'bkp_pajak': setBulanPajak(lower); break;
+            case 'rob': setBulanRob(lower); break;
+            case 'reg': setBulanReg(lower); break;
+            case 'ba': setBulanBa(lower); break;
+            case 'realisasi': setPeriodeRealisasi(lower); break;
+            case 'bhp': setPeriodeBhp(lower); break;
+            case 'bhm': setPeriodeBhm(lower); break;
+        }
+    };
+
+    const currentMobileJenisLaporan =
+        activeTab === 'realisasi'
+            ? jenisLaporanRealisasi
+            : activeTab === 'bhp'
+                ? jenisLaporanBhp
+                : activeTab === 'bhm'
+                    ? jenisLaporanBhm
+                    : 'bulanan';
+
+    const handleMobileJenisLaporanChange = (newJenis: string) => {
+        const nextPeriode = newJenis === 'bulanan' ? bulan : (newJenis === 'tahap' ? 'Tahap 1' : '');
+        if (activeTab === 'realisasi') {
+            setJenisLaporanRealisasi(newJenis);
+            setPeriodeRealisasi(nextPeriode);
+        } else if (activeTab === 'bhp') {
+            setJenisLaporanBhp(newJenis);
+            setPeriodeBhp(nextPeriode);
+        } else if (activeTab === 'bhm') {
+            setJenisLaporanBhm(newJenis);
+            setPeriodeBhm(nextPeriode);
+        }
+    };
+
+    const currentMobilePeriodeRange =
+        activeTab === 'realisasi'
+            ? periodeRealisasi
+            : activeTab === 'bhp'
+                ? periodeBhp
+                : activeTab === 'bhm'
+                    ? periodeBhm
+                    : bulan;
+
+    const handleMobilePeriodeRangeChange = (val: string) => {
+        if (activeTab === 'realisasi') setPeriodeRealisasi(val);
+        else if (activeTab === 'bhp') setPeriodeBhp(val);
+        else if (activeTab === 'bhm') setPeriodeBhm(val);
+    };
+
+    const handleMobilePrintCurrentTab = () => {
+        switch (activeTab) {
+            case 'bkp_bank': setShowPrintModal(true); break;
+            case 'bkp_pembantu': setShowPrintBkpTunaiModal(true); break;
+            case 'bkp_umum': setShowPrintBkpUmumModal(true); break;
+            case 'bkp_pajak': setShowPrintBkpPajakModal(true); break;
+            case 'rob': setShowPrintBkpRobModal(true); break;
+            case 'reg': setShowPrintBkpRegModal(true); break;
+            case 'ba': setShowPrintBkpBaModal(true); break;
+            case 'realisasi': setShowPrintRealisasiModal(true); break;
+            case 'rek_realisasi': handlePrintRekRealisasi(); break;
+            case 'bhp': setShowPrintBhpModal(true); break;
+            case 'bhm': setShowPrintBhmModal(true); break;
+        }
+    };
+
+    const handleMobileExportExcelCurrentTab = () => {
+        switch (activeTab) {
+            case 'bkp_bank': handleExportExcelBkpBank(); break;
+            case 'bkp_pembantu': handleExportExcelBkpTunai(); break;
+            case 'bkp_umum': handleExportExcelBkpUmum(); break;
+            case 'bkp_pajak': handleExportExcelBkpPajak(); break;
+        }
+    };
+
+    const normalizedMobileAuditScores: Record<string, { compliance_score: number; status: string }> = {};
+    tabs.forEach((t) => {
+        const params = getAuditParamsForTab(t.id);
+        const found = tabAuditScores[`${params.tabType}_${params.periodeKey}`];
+        if (found) {
+            normalizedMobileAuditScores[t.id] = found;
+        }
+    });
+
     return (
         <AuthenticatedLayout>
             <Head title="Rekapan BKU" />
 
-            <div className="space-y-4">
+            {/* Android / Mobile Finora View (< md) */}
+            <MobileRekapitulasiView
+                tahun={tahun}
+                tabs={tabs}
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                bkuMode={bkuMode}
+                onToggleBkuMode={() => setBkuMode((prev) => (prev === 'sikas' ? 'arkas' : 'sikas'))}
+                isLoading={isLoading}
+                currentMonthValue={getCurrentMobileMonth()}
+                onChangeCurrentMonth={handleMobileMonthChange}
+                jenisLaporan={currentMobileJenisLaporan}
+                onChangeJenisLaporan={handleMobileJenisLaporanChange}
+                periodeRange={currentMobilePeriodeRange}
+                onChangePeriodeRange={handleMobilePeriodeRangeChange}
+                faseRekRealisasi={faseRekRealisasi}
+                onChangeFaseRekRealisasi={setFaseRekRealisasi}
+                bkpBankData={bkpBankData}
+                bkpPembantuData={bkpPembantuData}
+                bkpUmumData={bkpUmumData}
+                bkpPajakData={bkpPajakData}
+                bkpRobData={bkpRobData}
+                bkpRegData={bkpRegData}
+                bkpBaData={bkpBaData}
+                realisasiData={realisasiData}
+                rekRealisasiData={rekRealisasiData}
+                bhpData={bhpData}
+                bhmData={bhmData}
+                tabAuditScores={normalizedMobileAuditScores}
+                onOpenAiAudit={() => handleOpenAuditModal(activeTab)}
+                onOpenCheckSaldoAwal={() => setShowTrkSaldoAwalModal(true)}
+                onOpenCheckSts={() => setShowCheckStsModal(true)}
+                onPrintCurrentTab={handleMobilePrintCurrentTab}
+                onExportExcelCurrentTab={
+                    ['bkp_bank', 'bkp_pembantu', 'bkp_umum', 'bkp_pajak'].includes(activeTab)
+                        ? handleMobileExportExcelCurrentTab
+                        : undefined
+                }
+                showPaperPreview={showMobilePaperPreview}
+                onTogglePaperPreview={() => setShowMobilePaperPreview((prev) => !prev)}
+            />
+
+            <div className={showMobilePaperPreview ? 'mt-4 space-y-4 pb-24 md:mt-0 md:pb-0' : 'space-y-4'}>
                 <PageHeader
-                    className="animate-rise"
+                    className="hidden animate-rise md:flex"
                     breadcrumb={[
                         { label: 'Dashboard' },
                         { label: 'Penatausahaan' },
@@ -747,7 +909,7 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                     }
                 />
 
-                <div className="animate-rise" style={{ animationDelay: '60ms' }}>
+                <div className="hidden animate-rise md:block" style={{ animationDelay: '60ms' }}>
                     <div className="sikas-card p-2">
                         {/* Tabs */}
                         <div className="no-scrollbar flex items-center gap-1 overflow-x-auto p-0.5">
@@ -768,7 +930,7 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                     </div>
                 </div>
 
-                <div className="animate-rise" style={{ animationDelay: '120ms' }}>
+                <div className={showMobilePaperPreview ? 'animate-rise' : 'hidden animate-rise md:block'} style={{ animationDelay: '120ms' }}>
                     <div className="sikas-card p-3 sm:p-5">
 
                         {/* Content Area */}
@@ -779,21 +941,13 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                     {/* Baris 1: Filter Bulan & Aksi Dokumen Output */}
                                     <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
                                         <div className="flex items-center gap-3 w-full sm:w-auto">
-                                            <label htmlFor="bulanBank" className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
-                                                Pilih Bulan:
-                                            </label>
-                                            <select
-                                                id="bulanBank"
-                                                value={bulanBank.toLowerCase()}
-                                                onChange={(e) => setBulanBank(e.target.value)}
-                                                className="w-full sm:w-48 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold capitalize text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                            >
-                                                {monthList.map((m) => (
-                                                    <option key={m} value={m}>
-                                                        {m.charAt(0).toUpperCase() + m.slice(1)}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                            <ModernMonthSelector
+                                                label="Pilih Bulan"
+                                                sheetTitle="Pilih Bulan BKP Bank"
+                                                value={toTitleMonth(bulanBank)}
+                                                onChange={(m) => setBulanBank(m.toLowerCase())}
+                                                loading={isLoading}
+                                            />
                                         </div>
 
                                         <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
@@ -1152,19 +1306,13 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                 {/* Control Bar */}
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
                                     <div className="flex items-center gap-4 w-full md:w-auto">
-                                        <label htmlFor="bulanUmum" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Pilih Bulan:</label>
-                                        <select
-                                            id="bulanUmum"
-                                            value={bulanUmum.toLowerCase()}
-                                            onChange={(e) => setBulanUmum(e.target.value)}
-                                            className="w-full md:w-48 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold capitalize text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                        >
-                                            {monthList.map((m) => (
-                                                <option key={m} value={m}>
-                                                    {m.charAt(0).toUpperCase() + m.slice(1)}
-                                                </option>
-                                            ))}
-                                        </select>
+                                        <ModernMonthSelector
+                                            label="Pilih Bulan"
+                                            sheetTitle="Pilih Bulan BKP Umum"
+                                            value={toTitleMonth(bulanUmum)}
+                                            onChange={(m) => setBulanUmum(m.toLowerCase())}
+                                            loading={isLoading}
+                                        />
                                     </div>
                                     <div className="mt-4 md:mt-0 flex flex-wrap gap-2">
                                         {renderAuditButton('bkp_umum')}
@@ -1447,19 +1595,13 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                 {/* Control Bar */}
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
                                     <div className="flex items-center gap-4 w-full md:w-auto">
-                                        <label htmlFor="bulanPajak" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Pilih Bulan:</label>
-                                        <select
-                                            id="bulanPajak"
-                                            value={bulanPajak.toLowerCase()}
-                                            onChange={(e) => setBulanPajak(e.target.value)}
-                                            className="w-full md:w-48 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold capitalize text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                        >
-                                            {monthList.map((m) => (
-                                                <option key={m} value={m}>
-                                                    {m.charAt(0).toUpperCase() + m.slice(1)}
-                                                </option>
-                                            ))}
-                                        </select>
+                                        <ModernMonthSelector
+                                            label="Pilih Bulan"
+                                            sheetTitle="Pilih Bulan BKP Pajak"
+                                            value={toTitleMonth(bulanPajak)}
+                                            onChange={(m) => setBulanPajak(m.toLowerCase())}
+                                            loading={isLoading}
+                                        />
                                     </div>
                                     <div className="mt-4 md:mt-0 flex flex-wrap gap-2">
                                         {renderAuditButton('bkp_pajak')}
@@ -1680,18 +1822,14 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                             <div className="space-y-6">
                                 {/* Header Section */}
                                 <div className="flex flex-col items-start justify-between gap-3 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row md:items-center">
-                                    <div className="w-full md:w-64 mb-4 md:mb-0">
-                                        <select
-                                            value={bulanRob.toLowerCase()}
-                                            onChange={(e) => setBulanRob(e.target.value)}
-                                            className="w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold capitalize text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                        >
-                                            {monthList.map((m) => (
-                                                <option key={m} value={m}>
-                                                    {m.charAt(0).toUpperCase() + m.slice(1)}
-                                                </option>
-                                            ))}
-                                        </select>
+                                    <div className="w-full md:w-auto">
+                                        <ModernMonthSelector
+                                            label="Bulan"
+                                            sheetTitle="Pilih Bulan ROB"
+                                            value={toTitleMonth(bulanRob)}
+                                            onChange={(m) => setBulanRob(m.toLowerCase())}
+                                            loading={isLoading}
+                                        />
                                     </div>
                                     <div className="flex flex-wrap items-center gap-3">
                                         <h3 className="hidden text-[11.5px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400 md:block">
@@ -1845,17 +1983,13 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                 {/* Header Controls */}
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
                                     <div className="flex items-center gap-4">
-                                        <label htmlFor="bulanReg" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Pilih Bulan:</label>
-                                        <select
-                                            id="bulanReg"
-                                            value={bulanReg}
-                                            onChange={(e) => setBulanReg(e.target.value)}
-                                            className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                        >
-                                            {monthList.map((m) => (
-                                                <option key={m} value={m} className="capitalize">{m.charAt(0).toUpperCase() + m.slice(1)}</option>
-                                            ))}
-                                        </select>
+                                        <ModernMonthSelector
+                                            label="Pilih Bulan"
+                                            sheetTitle="Pilih Bulan Register BKP"
+                                            value={toTitleMonth(bulanReg)}
+                                            onChange={(m) => setBulanReg(m.toLowerCase())}
+                                            loading={isLoading}
+                                        />
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
                                         {renderAuditButton('reg')}
@@ -2023,17 +2157,13 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                 {/* Header Controls */}
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
                                     <div className="flex items-center gap-4">
-                                        <label htmlFor="bulanBa" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Pilih Bulan:</label>
-                                        <select
-                                            id="bulanBa"
-                                            value={bulanBa}
-                                            onChange={(e) => setBulanBa(e.target.value)}
-                                            className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                        >
-                                            {monthList.map((m) => (
-                                                <option key={m} value={m} className="capitalize">{m.charAt(0).toUpperCase() + m.slice(1)}</option>
-                                            ))}
-                                        </select>
+                                        <ModernMonthSelector
+                                            label="Pilih Bulan"
+                                            sheetTitle="Pilih Bulan Berita Acara"
+                                            value={toTitleMonth(bulanBa)}
+                                            onChange={(m) => setBulanBa(m.toLowerCase())}
+                                            loading={isLoading}
+                                        />
                                     </div>
                                     <div className="flex flex-wrap items-center gap-2">
                                         {renderAuditButton('ba')}
@@ -2156,59 +2286,54 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                             <div className="mt-6 flex flex-col gap-6 animate-rise">
                                 {/* Header Controls */}
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
-                                    <div className="flex flex-col md:flex-row items-center gap-4">
+                                    <div className="flex flex-wrap items-center gap-3">
                                         <div className="flex items-center gap-2">
-                                            <label htmlFor="jenisLaporanRealisasi" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Jenis:</label>
-                                            <select
-                                                id="jenisLaporanRealisasi"
+                                            <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Jenis:</span>
+                                            <PillTabs
+                                                ariaLabel="Jenis laporan realisasi"
+                                                variant="segmented"
                                                 value={jenisLaporanRealisasi}
-                                                onChange={(e) => {
-                                                    const newJenis = e.target.value;
+                                                onChange={(newJenis) => {
                                                     setJenisLaporanRealisasi(newJenis);
                                                     if (newJenis === 'bulanan') {
-                                                        setPeriodeRealisasi(bulan); // Default to current selected month or 'januari'
+                                                        setPeriodeRealisasi(bulan);
                                                     } else if (newJenis === 'tahap') {
                                                         setPeriodeRealisasi('Tahap 1');
                                                     } else {
-                                                        setPeriodeRealisasi(''); // Tahunan usually ignores periode, or set to a placeholder
+                                                        setPeriodeRealisasi('');
                                                     }
                                                 }}
-                                                className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                            >
-                                                <option value="bulanan">Bulanan</option>
-                                                <option value="tahap">Tahap</option>
-                                                <option value="tahunan">Tahunan</option>
-                                            </select>
+                                                items={[
+                                                    { key: 'bulanan', label: 'Bulanan' },
+                                                    { key: 'tahap', label: 'Tahap' },
+                                                    { key: 'tahunan', label: 'Tahunan' },
+                                                ]}
+                                            />
                                         </div>
 
                                         {jenisLaporanRealisasi === 'bulanan' && (
-                                            <div className="flex items-center gap-2">
-                                                <label htmlFor="periodeRealisasi" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Bulan:</label>
-                                                <select
-                                                    id="periodeRealisasi"
-                                                    value={periodeRealisasi}
-                                                    onChange={(e) => setPeriodeRealisasi(e.target.value)}
-                                                    className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                                >
-                                                    {monthList.map((m) => (
-                                                        <option key={m} value={m} className="capitalize">{m.charAt(0).toUpperCase() + m.slice(1)}</option>
-                                                    ))}
-                                                </select>
-                                            </div>
+                                            <ModernMonthSelector
+                                                label="Bulan"
+                                                sheetTitle="Pilih Bulan Realisasi"
+                                                value={toTitleMonth(periodeRealisasi)}
+                                                onChange={(m) => setPeriodeRealisasi(m.toLowerCase())}
+                                                loading={isLoading}
+                                            />
                                         )}
 
                                         {jenisLaporanRealisasi === 'tahap' && (
                                             <div className="flex items-center gap-2">
-                                                <label htmlFor="periodeRealisasi" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Tahap:</label>
-                                                <select
-                                                    id="periodeRealisasi"
-                                                    value={periodeRealisasi}
-                                                    onChange={(e) => setPeriodeRealisasi(e.target.value)}
-                                                    className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                                >
-                                                    <option value="Tahap 1">Tahap 1</option>
-                                                    <option value="Tahap 2">Tahap 2</option>
-                                                </select>
+                                                <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Tahap:</span>
+                                                <PillTabs
+                                                    ariaLabel="Tahap laporan realisasi"
+                                                    variant="segmented"
+                                                    value={periodeRealisasi === 'Tahap 2' ? 'Tahap 2' : 'Tahap 1'}
+                                                    onChange={setPeriodeRealisasi}
+                                                    items={[
+                                                        { key: 'Tahap 1', label: 'Tahap 1' },
+                                                        { key: 'Tahap 2', label: 'Tahap 2' },
+                                                    ]}
+                                                />
                                             </div>
                                         )}
                                     </div>
@@ -2378,19 +2503,20 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                     <div className="flex items-center gap-4">
                                         {/* No controls needed for now as per design */}
                                     </div>
-                                    <div className="flex items-center gap-4">
+                                    <div className="flex flex-wrap items-center gap-3">
                                         <div className="flex items-center gap-2">
-                                            <label htmlFor="faseRekRealisasi" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Pilih:</label>
-                                            <select
-                                                id="faseRekRealisasi"
+                                            <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Fase:</span>
+                                            <PillTabs
+                                                ariaLabel="Fase rekap realisasi"
+                                                variant="segmented"
                                                 value={faseRekRealisasi}
-                                                onChange={(e) => setFaseRekRealisasi(e.target.value)}
-                                                className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                            >
-                                                <option value="Tahap 1">Tahap 1</option>
-                                                <option value="Tahap 2">Tahap 2</option>
-                                                <option value="Tahunan">Tahunan</option>
-                                            </select>
+                                                onChange={setFaseRekRealisasi}
+                                                items={[
+                                                    { key: 'Tahap 1', label: 'Tahap 1' },
+                                                    { key: 'Tahap 2', label: 'Tahap 2' },
+                                                    { key: 'Tahunan', label: 'Tahunan' },
+                                                ]}
+                                            />
                                         </div>
                                         {renderAuditButton('rek_realisasi')}
                                         <button
@@ -2520,19 +2646,13 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                 {/* Control Bar */}
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
                                     <div className="flex items-center gap-4 w-full md:w-auto">
-                                        <label htmlFor="bulanPembantu" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Pilih Bulan:</label>
-                                        <select
-                                            id="bulanPembantu"
-                                            value={bulanPembantu.toLowerCase()}
-                                            onChange={(e) => setBulanPembantu(e.target.value)}
-                                            className="w-full md:w-48 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold capitalize text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                        >
-                                            {monthList.map((m) => (
-                                                <option key={m} value={m}>
-                                                    {m.charAt(0).toUpperCase() + m.slice(1)}
-                                                </option>
-                                            ))}
-                                        </select>
+                                        <ModernMonthSelector
+                                            label="Pilih Bulan"
+                                            sheetTitle="Pilih Bulan BKP Pembantu"
+                                            value={toTitleMonth(bulanPembantu)}
+                                            onChange={(m) => setBulanPembantu(m.toLowerCase())}
+                                            loading={isLoading}
+                                        />
                                     </div>
                                     <div className="mt-4 md:mt-0 flex flex-wrap gap-2">
                                         {renderAuditButton('bkp_pembantu')}
@@ -2781,14 +2901,14 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                         {activeTab === 'bhp' && (
                             <div className="mt-6 flex flex-col gap-6 animate-rise">
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
-                                    <div className="flex flex-col md:flex-row items-center gap-4">
+                                    <div className="flex flex-wrap items-center gap-3">
                                         <div className="flex items-center gap-2">
-                                            <label htmlFor="jenisLaporanBhp" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Jenis:</label>
-                                            <select
-                                                id="jenisLaporanBhp"
+                                            <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Jenis:</span>
+                                            <PillTabs
+                                                ariaLabel="Jenis laporan BHP"
+                                                variant="segmented"
                                                 value={jenisLaporanBhp}
-                                                onChange={(e) => {
-                                                    const newJenis = e.target.value;
+                                                onChange={(newJenis) => {
                                                     setJenisLaporanBhp(newJenis);
                                                     if (newJenis === 'bulanan') {
                                                         setPeriodeBhp(bulan);
@@ -2798,42 +2918,37 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                                         setPeriodeBhp('');
                                                     }
                                                 }}
-                                                className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                            >
-                                                <option value="bulanan">Bulanan</option>
-                                                <option value="tahap">Tahap</option>
-                                                <option value="tahunan">Tahunan</option>
-                                            </select>
+                                                items={[
+                                                    { key: 'bulanan', label: 'Bulanan' },
+                                                    { key: 'tahap', label: 'Tahap' },
+                                                    { key: 'tahunan', label: 'Tahunan' },
+                                                ]}
+                                            />
                                         </div>
 
                                         {jenisLaporanBhp === 'bulanan' && (
-                                            <div className="flex items-center gap-2">
-                                                <label htmlFor="periodeBhp" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Bulan:</label>
-                                                <select
-                                                    id="periodeBhp"
-                                                    value={periodeBhp}
-                                                    onChange={(e) => setPeriodeBhp(e.target.value)}
-                                                    className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                                >
-                                                    {monthList.map((m) => (
-                                                        <option key={m} value={m} className="capitalize">{m.charAt(0).toUpperCase() + m.slice(1)}</option>
-                                                    ))}
-                                                </select>
-                                            </div>
+                                            <ModernMonthSelector
+                                                label="Bulan"
+                                                sheetTitle="Pilih Bulan BHP"
+                                                value={toTitleMonth(periodeBhp)}
+                                                onChange={(m) => setPeriodeBhp(m.toLowerCase())}
+                                                loading={isLoading}
+                                            />
                                         )}
 
                                         {jenisLaporanBhp === 'tahap' && (
                                             <div className="flex items-center gap-2">
-                                                <label htmlFor="periodeBhpTahap" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Tahap:</label>
-                                                <select
-                                                    id="periodeBhpTahap"
-                                                    value={periodeBhp}
-                                                    onChange={(e) => setPeriodeBhp(e.target.value)}
-                                                    className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                                >
-                                                    <option value="Tahap 1">Tahap 1</option>
-                                                    <option value="Tahap 2">Tahap 2</option>
-                                                </select>
+                                                <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Tahap:</span>
+                                                <PillTabs
+                                                    ariaLabel="Tahap laporan BHP"
+                                                    variant="segmented"
+                                                    value={periodeBhp === 'Tahap 2' ? 'Tahap 2' : 'Tahap 1'}
+                                                    onChange={setPeriodeBhp}
+                                                    items={[
+                                                        { key: 'Tahap 1', label: 'Tahap 1' },
+                                                        { key: 'Tahap 2', label: 'Tahap 2' },
+                                                    ]}
+                                                />
                                             </div>
                                         )}
                                     </div>
@@ -2927,14 +3042,14 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                         {activeTab === 'bhm' && (
                             <div className="mt-6 flex flex-col gap-6 animate-rise">
                                 <div className="flex flex-col items-center justify-between gap-4 rounded-[22px] border border-slate-100 bg-slate-50/70 p-4 dark:border-white/5 dark:bg-white/[0.03] md:flex-row">
-                                    <div className="flex flex-col md:flex-row items-center gap-4">
+                                    <div className="flex flex-wrap items-center gap-3">
                                         <div className="flex items-center gap-2">
-                                            <label htmlFor="jenisLaporanBhm" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Jenis:</label>
-                                            <select
-                                                id="jenisLaporanBhm"
+                                            <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Jenis:</span>
+                                            <PillTabs
+                                                ariaLabel="Jenis laporan BHM"
+                                                variant="segmented"
                                                 value={jenisLaporanBhm}
-                                                onChange={(e) => {
-                                                    const newJenis = e.target.value;
+                                                onChange={(newJenis) => {
                                                     setJenisLaporanBhm(newJenis);
                                                     if (newJenis === 'bulanan') {
                                                         setPeriodeBhm(bulan);
@@ -2944,42 +3059,37 @@ export default function Rekapitulasi({ auth, tahun, bulan }: RekapitulasiProps) 
                                                         setPeriodeBhm('');
                                                     }
                                                 }}
-                                                className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                            >
-                                                <option value="bulanan">Bulanan</option>
-                                                <option value="tahap">Tahap</option>
-                                                <option value="tahunan">Tahunan</option>
-                                            </select>
+                                                items={[
+                                                    { key: 'bulanan', label: 'Bulanan' },
+                                                    { key: 'tahap', label: 'Tahap' },
+                                                    { key: 'tahunan', label: 'Tahunan' },
+                                                ]}
+                                            />
                                         </div>
 
                                         {jenisLaporanBhm === 'bulanan' && (
-                                            <div className="flex items-center gap-2">
-                                                <label htmlFor="periodeBhm" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Bulan:</label>
-                                                <select
-                                                    id="periodeBhm"
-                                                    value={periodeBhm}
-                                                    onChange={(e) => setPeriodeBhm(e.target.value)}
-                                                    className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                                >
-                                                    {monthList.map((m) => (
-                                                        <option key={m} value={m} className="capitalize">{m.charAt(0).toUpperCase() + m.slice(1)}</option>
-                                                    ))}
-                                                </select>
-                                            </div>
+                                            <ModernMonthSelector
+                                                label="Bulan"
+                                                sheetTitle="Pilih Bulan BHM"
+                                                value={toTitleMonth(periodeBhm)}
+                                                onChange={(m) => setPeriodeBhm(m.toLowerCase())}
+                                                loading={isLoading}
+                                            />
                                         )}
 
                                         {jenisLaporanBhm === 'tahap' && (
                                             <div className="flex items-center gap-2">
-                                                <label htmlFor="periodeBhmTahap" className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Tahap:</label>
-                                                <select
-                                                    id="periodeBhmTahap"
-                                                    value={periodeBhm}
-                                                    onChange={(e) => setPeriodeBhm(e.target.value)}
-                                                    className="block w-40 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[11.5px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                                >
-                                                    <option value="Tahap 1">Tahap 1</option>
-                                                    <option value="Tahap 2">Tahap 2</option>
-                                                </select>
+                                                <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">Tahap:</span>
+                                                <PillTabs
+                                                    ariaLabel="Tahap laporan BHM"
+                                                    variant="segmented"
+                                                    value={periodeBhm === 'Tahap 2' ? 'Tahap 2' : 'Tahap 1'}
+                                                    onChange={setPeriodeBhm}
+                                                    items={[
+                                                        { key: 'Tahap 1', label: 'Tahap 1' },
+                                                        { key: 'Tahap 2', label: 'Tahap 2' },
+                                                    ]}
+                                                />
                                             </div>
                                         )}
                                     </div>

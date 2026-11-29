@@ -6,9 +6,11 @@ import { useState } from 'react';
 import PrimaryButton from '@/Components/PrimaryButton';
 import PageHeader from '@/Components/ui/PageHeader';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileListItem } from '@/Components/Mobile/MobileCardList';
 import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import MobileStsView from '@/Components/Mobile/MobileStsView';
 import StsModals from './Partials/StsModals';
 
 export default function Index({ stsList, penganggaranList, penganggaranFk = 'penganggaran_id' }: any) {
@@ -186,7 +188,17 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
         <AuthenticatedLayout>
             <Head title="STS - Penatausahaan" />
 
-            <div className="space-y-4">
+            {/* Tampilan Android Neo-Bento (< md) */}
+            <MobileStsView
+                stsList={stsList || []}
+                onOpenCreate={openCreateModal}
+                onOpenPayment={openPaymentModal}
+                onOpenEdit={openEditModal}
+                onDelete={handleDeleteClick}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -277,6 +289,57 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
                         }
                         actions={<StatusBadge tone="info" dot={false} className="text-sikas-num">{stsList.length}</StatusBadge>}
                         contentClassName="bento-table-wrapper mx-4 mb-4"
+                        mobileCards={
+                            stsList.length > 0 ? (
+                                <MobileCardList>
+                                    {stsList.map((item: any, idx: number) => (
+                                        <MobileListItem
+                                            key={item.id}
+                                            index={idx}
+                                            tone={item.status === 'Lunas' ? 'mint' : item.status === 'Parsial' ? 'amber' : 'rose'}
+                                            title={`STS ${item.nomor_sts}`}
+                                            subtitle={`TA ${item.tahun} • Bayar Rp ${item.jumlah_bayar_formatted}`}
+                                            amount={`Rp ${item.jumlah_sts_formatted}`}
+                                            meta={`Sisa Rp ${item.sisa_formatted}`}
+                                            badge={
+                                                <StatusBadge tone={item.status === 'Lunas' ? 'success' : item.status === 'Parsial' ? 'warning' : 'danger'}>
+                                                    {item.status}
+                                                </StatusBadge>
+                                            }
+                                            footer={
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {item.sisa > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openPaymentModal(item)}
+                                                            className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-emerald-50 px-3 py-1.5 text-[11.5px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                                        >
+                                                            Bayar STS
+                                                        </button>
+                                                    )}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditModal(item)}
+                                                        className="flex min-h-[36px] items-center justify-center rounded-xl bg-amber-50 px-3 py-1.5 text-[11.5px] font-extrabold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteClick(item.id)}
+                                                        className="flex min-h-[36px] items-center justify-center rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                    >
+                                                        Hapus
+                                                    </button>
+                                                </div>
+                                            }
+                                        />
+                                    ))}
+                                </MobileCardList>
+                            ) : (
+                                <EmptyState title="Belum ada data STS" />
+                            )
+                        }
                     >
                         <table className="min-w-full">
                             <thead>

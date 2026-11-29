@@ -12,9 +12,11 @@ import { Eye, FileText, Edit, Trash2, List, CalendarDays, Files } from 'lucide-r
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileCardSkeleton, MobileListItem } from '@/Components/Mobile/MobileCardList';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import IconTile from '@/Components/ui/IconTile';
 import EmptyState from '@/Components/ui/EmptyState';
+import MobileBastSpView from '@/Components/Mobile/MobileBastSpView';
 import TextInput from '@/Components/TextInput';
 import InputLabel from '@/Components/InputLabel';
 import PrimaryButton from '@/Components/PrimaryButton';
@@ -125,7 +127,90 @@ export default function SuratPesananIndex({ auth }: { auth: any }) {
         <AuthenticatedLayout>
             <Head title="Surat Pesanan" />
 
-            <div className="space-y-4">
+            {/* Tampilan Android Neo-Bento (< md) */}
+            <MobileBastSpView
+                docType="surat_pesanan"
+                items={suratPesanans}
+                loading={loading}
+                totalCount={stats.total}
+                years={years}
+                selectedYear={selectedYear}
+                onYearChange={setSelectedYear}
+                search={search}
+                onSearchChange={setSearch}
+                customTemplatesCount={customTemplates.length}
+                activeTemplateName={activeCustomTemplate?.nama ?? null}
+                templateSelectorSlot={
+                    customTemplates.length > 0 || canManageTemplates ? (
+                        <SpjTemplateSelector
+                            docType="surat_pesanan"
+                            templates={customTemplates}
+                            selectedFormat={selectedFormat}
+                            onChangeFormat={setSelectedFormat}
+                            onOpenModal={() => setShowTemplateModal(true)}
+                            canManage={canManageTemplates}
+                            libreOfficeAvailable={libreOfficeAvailable}
+                        />
+                    ) : undefined
+                }
+                onOpenCreate={() => {
+                    setEditData(null);
+                    setShowModal(true);
+                }}
+                onOpenTemplates={() => setShowTemplateModal(true)}
+                onPreview={(sp) => {
+                    if (activeCustomTemplateId !== null) {
+                        if (!libreOfficeAvailable) {
+                            showToast('Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                            return;
+                        }
+                        setPreviewData({
+                            title: `${sp.uraian} (${activeCustomTemplate?.nama ?? 'Template Kustom'})`,
+                            url: vroute('surat-pesanan.custom.preview', { id: sp.id, template: activeCustomTemplateId }),
+                        });
+                        setShowPreviewModal(true);
+                        return;
+                    }
+                    setPreviewData({ title: sp.uraian, url: sp.preview_url });
+                    setShowPreviewModal(true);
+                }}
+                onPrint={(sp) => {
+                    if (activeCustomTemplateId !== null) {
+                        if (!libreOfficeAvailable) {
+                            showToast('Unduh PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                            return;
+                        }
+                        window.open(
+                            vroute('surat-pesanan.custom.pdf', { id: sp.id, template: activeCustomTemplateId }),
+                            '_blank',
+                            'noopener,noreferrer',
+                        );
+                        return;
+                    }
+                    setEditData(sp);
+                    setShowPrintModal(true);
+                }}
+                onDownloadDocx={(sp) => {
+                    if (activeCustomTemplateId === null) return;
+                    window.open(
+                        vroute('surat-pesanan.custom.docx', { id: sp.id, template: activeCustomTemplateId }),
+                        '_blank',
+                        'noopener,noreferrer',
+                    );
+                }}
+                onDetail={(sp) => {
+                    setEditData(sp);
+                    setShowDetailModal(true);
+                }}
+                onEdit={(sp) => {
+                    setEditData(sp);
+                    setShowModal(true);
+                }}
+                onDelete={confirmDelete}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -306,6 +391,81 @@ export default function SuratPesananIndex({ auth }: { auth: any }) {
                         <StatusBadge tone="neutral" dot={false}>
                             {activeTab}
                         </StatusBadge>
+                    }
+                    mobileCards={
+                        loading ? (
+                            <MobileCardSkeleton count={4} />
+                        ) : suratPesanans.length > 0 ? (
+                            <MobileCardList>
+                                {suratPesanans.map((suratPesanan, idx) => (
+                                    <MobileListItem
+                                        key={suratPesanan.id}
+                                        index={idx}
+                                        tone="amber"
+                                        icon={<FileText className="h-5 w-5" />}
+                                        title={suratPesanan.uraian}
+                                        subtitle={`No. SP: ${suratPesanan.nomor_sp}`}
+                                        meta={suratPesanan.tanggal}
+                                        footer={
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        if (activeCustomTemplateId !== null) {
+                                                            if (!libreOfficeAvailable) {
+                                                                showToast('Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                                                                return;
+                                                            }
+                                                            setPreviewData({
+                                                                title: `${suratPesanan.uraian} (${activeCustomTemplate?.nama ?? 'Template Kustom'})`,
+                                                                url: vroute('surat-pesanan.custom.preview', { id: suratPesanan.id, template: activeCustomTemplateId }),
+                                                            });
+                                                            setShowPreviewModal(true);
+                                                            return;
+                                                        }
+                                                        setPreviewData({ title: suratPesanan.uraian, url: suratPesanan.preview_url });
+                                                        setShowPreviewModal(true);
+                                                    }}
+                                                    className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-emerald-50 px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                                >
+                                                    <Eye size={14} /> Preview
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEditData(suratPesanan);
+                                                        setShowDetailModal(true);
+                                                    }}
+                                                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl bg-sky-50 px-2.5 py-1.5 text-[11px] font-extrabold text-sky-700 dark:bg-sky-500/15 dark:text-sky-300"
+                                                >
+                                                    <List size={14} /> Detail
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setEditData(suratPesanan);
+                                                        setShowModal(true);
+                                                    }}
+                                                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl bg-amber-50 px-2.5 py-1.5 text-[11px] font-extrabold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                                                >
+                                                    <Edit size={14} /> Edit
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => confirmDelete(suratPesanan.id)}
+                                                    className="inline-flex min-h-[36px] items-center justify-center rounded-xl bg-rose-50 px-2.5 py-1.5 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                    aria-label="Hapus Surat Pesanan"
+                                                >
+                                                    <Trash2 size={14} />
+                                                </button>
+                                            </div>
+                                        }
+                                    />
+                                ))}
+                            </MobileCardList>
+                        ) : (
+                            <EmptyState title="Tidak ada data Surat Pesanan" />
+                        )
                     }
                 >
                     <table className="min-w-full">

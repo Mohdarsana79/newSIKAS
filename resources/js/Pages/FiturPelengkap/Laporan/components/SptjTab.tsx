@@ -21,6 +21,7 @@ import {
     useSpjCustomTemplates,
 } from '@/Components/SpjCustomTemplate/types';
 import LaporanCustomVariablesSection from './LaporanCustomVariablesSection';
+import MobileLaporanListView, { MobileLaporanCardItem } from '@/Components/Mobile/MobileLaporanListView';
 import {
     LaporanCalculateButton,
     LaporanDeleteModal,
@@ -325,8 +326,115 @@ export default function SptjTab() {
         return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val);
     };
 
+    const handlePreviewSptj = (item: SptjData) => {
+        if (activeCustomTemplateId !== null) {
+            if (!libreOfficeAvailable) {
+                showToast('Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                return;
+            }
+            setPreviewTitle(`Preview SPTJ (${activeCustomTemplate?.nama ?? 'Template Kustom'})`);
+            setSelectedPdfUrl(vroute('laporan.sptj.custom.preview', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDownloadUrl(vroute('laporan.sptj.custom.pdf', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDocxUrl(vroute('laporan.sptj.custom.docx', { id: item.id, template: activeCustomTemplateId }));
+            setIsPreviewModalOpen(true);
+            return;
+        }
+        setPreviewTitle('Preview SPTJ');
+        setPreviewCustomDownloadUrl(null);
+        setPreviewCustomDocxUrl(null);
+        setSelectedPdfUrl(vroute('laporan.sptj.pdf', item.id));
+        setIsPreviewModalOpen(true);
+    };
+
+    const mobileItems: MobileLaporanCardItem[] = data.map((item) => {
+        const totalPenerimaan = Number(item.tahap_satu || 0) + Number(item.tahap_dua || 0);
+        const totalPengeluaran =
+            Number(item.jenis_belanja_pegawai || 0) +
+            Number(item.jenis_belanja_barang_jasa || 0) +
+            Number(item.jenis_belanja_modal || 0);
+        const tanggalFormatted = item.tanggal_sptj
+            ? new Date(item.tanggal_sptj).toLocaleDateString('id-ID')
+            : '-';
+
+        return {
+            id: item.id,
+            title: item.nomor_sptj,
+            subtitle: `TA ${item.penganggaran?.tahun_anggaran ?? '-'} • ${tanggalFormatted}`,
+            badgeLabel: `Tahap ${item.tahap}`,
+            badgeTone: item.tahap === '1' ? 'sky' : 'violet',
+            primaryAmountLabel: 'Total Pengeluaran',
+            primaryAmount: formatCurrency(totalPengeluaran),
+            metaRight: tanggalFormatted,
+            sheetSubtitle: 'Surat Pernyataan Tanggung Jawab Mutlak (BOSP)',
+            sheetHeroAmount: formatCurrency(totalPengeluaran),
+            sheetHeroBadge: `Tahap ${item.tahap}`,
+            details: [
+                { label: 'Tahun Anggaran', value: item.penganggaran?.tahun_anggaran || '-' },
+                { label: 'Total Penerimaan', value: formatCurrency(totalPenerimaan) },
+                { label: 'Sisa Kas Tunai', value: formatCurrency(Number(item.sisa_kas_tunai || 0)) },
+                { label: 'Sisa Dana Bank', value: formatCurrency(Number(item.sisa_dana_di_bank || 0)) },
+            ],
+            onPreviewPdf: () => handlePreviewSptj(item),
+            onDownloadDocx:
+                activeCustomTemplateId !== null
+                    ? () =>
+                          window.open(
+                              vroute('laporan.sptj.custom.docx', { id: item.id, template: activeCustomTemplateId }),
+                              '_blank',
+                              'noopener,noreferrer',
+                          )
+                    : undefined,
+            onEdit: () => openEdit(item),
+            onDelete: () => handleDelete(item.id),
+        };
+    });
+
+    const sumPenerimaan = data.reduce((sum, i) => sum + Number(i.tahap_satu || 0) + Number(i.tahap_dua || 0), 0);
+    const sumPengeluaran = data.reduce(
+        (sum, i) =>
+            sum +
+            Number(i.jenis_belanja_pegawai || 0) +
+            Number(i.jenis_belanja_barang_jasa || 0) +
+            Number(i.jenis_belanja_modal || 0),
+        0,
+    );
+
     return (
         <div className="space-y-4">
+            <MobileLaporanListView
+                docCode="SPTJ"
+                docTitle="Daftar SPTJ"
+                docSubtitle="Surat Pernyataan Tanggung Jawab Mutlak (BOSP)"
+                tone="mint"
+                heroPrimaryValue={formatCurrency(sumPengeluaran)}
+                heroPrimaryLabel="Total Pengeluaran (Halaman Ini)"
+                heroMetrics={[
+                    { label: 'Total Penerimaan', value: formatCurrency(sumPenerimaan), sublabel: `${data.length} dokumen` },
+                    { label: 'Status Halaman', value: `Hal ${page} / ${lastPage}`, sublabel: 'Riwayat SPTJ' },
+                ]}
+                search={search}
+                searchPlaceholder="Cari Nomor SPTJ..."
+                onSearchChange={setSearch}
+                loading={loading}
+                items={mobileItems}
+                totalCount={data.length}
+                page={page}
+                lastPage={lastPage}
+                onPageChange={setPage}
+                onOpenCreate={() => {
+                    resetForm();
+                    setIsAddModalOpen(true);
+                }}
+                createButtonLabel="Tambah SPTJ"
+                customTemplates={customTemplates}
+                selectedFormat={selectedFormat}
+                onChangeFormat={setSelectedFormat}
+                onOpenTemplateModal={() => setShowTemplateModal(true)}
+                canManageTemplates={canManageTemplates}
+                libreOfficeAvailable={libreOfficeAvailable}
+            />
+
+            <div className="hidden space-y-4 md:block">
             {/* Toolbar: identitas tab + pencarian + aksi */}
             <div className="animate-rise" style={{ animationDelay: '60ms' }}>
                 <Surface padding="sm">
@@ -523,13 +631,14 @@ export default function SptjTab() {
                     </table>
                 </DataTable>
             </div>
+            </div>
 
             {/* Add/Edit Modal */}
             <LaporanFormModal
                 show={isAddModalOpen}
                 onClose={() => setIsAddModalOpen(false)}
-                maxWidth="7xl"
-                tall
+                maxWidth="6xl"
+                isEditing={Boolean(formData.id)}
                 title={formData.id ? 'Edit SPTJ' : 'Tambah SPTJ'}
                 subtitle="Kelola Surat Pernyataan Tanggung Jawab Mutlak (BOSP)"
                 isSaving={isSaving}

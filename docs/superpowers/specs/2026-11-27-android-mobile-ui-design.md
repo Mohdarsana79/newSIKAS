@@ -127,7 +127,7 @@ Dipasang fixed di bawah (`lg:hidden`), desain floating-dock kaca blur (`rounded-
 | 1 | **Beranda** | `Home` | `dashboard` | `dashboard` |
 | 2 | **Anggaran** | `PieChart` | `vRoute('penganggaran.index')` | `penganggaran` |
 | 3 (Tengah) | **BKU** | `ArrowLeftRight` / `Wallet` | `vRoute('penatausahaan.index')` | `penatausahaan` (highlight kapsul emerald-lime menonjol) |
-| 4 | **Analitik** | `BarChart3` | `vRoute('rekapitulasi.index')` | `penatausahaan` |
+| 4 | **Analitik** | `BarChart3` | `vRoute('penatausahaan.rekapitulasi')` | `penatausahaan` |
 | 5 | **Menu** | `LayoutGrid` / Avatar | Membuka **`MobileAppLauncherSheet`** (semua modul + switcher 4 Varian BOSP + akses Profil) | Selalu tampil |
 
 *Catatan RBAC*: Jika suatu role (mis. akun terbatas) tidak memiliki izin `penganggaran` atau `penatausahaan`, tab yang tidak diizinkan otomatis disembunyikan atau diganti secara deterministik oleh modul pertama yang diizinkan, menjaga jumlah tab tetap `3–5` (sesuai aturan UX `<= 5` tab).

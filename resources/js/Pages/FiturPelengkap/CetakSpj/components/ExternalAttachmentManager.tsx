@@ -157,9 +157,9 @@ export default function ExternalAttachmentManager({
     };
 
     const inputClass =
-        'w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
+        'min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
     const selectClass =
-        'w-full rounded-xl border border-slate-200/90 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:ring-brand-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
+        'min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-white px-2.5 py-2 text-xs font-semibold text-slate-700 focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
 
     return (
         <Surface
@@ -192,7 +192,7 @@ export default function ExternalAttachmentManager({
                     <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-brand-400 hover:text-brand-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:border-lime-400/50 dark:hover:text-lime-300"
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-brand-400 hover:text-brand-700 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:border-lime-400/50 dark:hover:text-lime-300"
                     >
                         <FilePlus2 className="h-4 w-4 shrink-0 text-brand-600 dark:text-lime-300" />
                         <span className="truncate">
@@ -244,7 +244,7 @@ export default function ExternalAttachmentManager({
                     <button
                         type="submit"
                         disabled={isUploading || !selectedFile}
-                        className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-extrabold text-lime-300 transition hover:bg-slate-800 disabled:opacity-40 dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16]"
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-extrabold text-lime-300 transition hover:bg-slate-800 disabled:opacity-40 sm:min-h-0 dark:bg-white/[0.1] dark:text-white dark:hover:bg-white/[0.16]"
                     >
                         <Upload className="h-3.5 w-3.5" />
                         <span>{isUploading ? 'Mengunggah PDF...' : 'Tambahkan ke Bendel SPJ'}</span>
@@ -269,15 +269,15 @@ export default function ExternalAttachmentManager({
                                     type="text"
                                     value={editJudul}
                                     onChange={(e) => setEditJudul(e.target.value)}
-                                    className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:border-white/10 dark:bg-[#15131f] dark:text-slate-100"
+                                    className="min-h-[42px] w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 sm:min-h-0 dark:border-white/10 dark:bg-[#15131f] dark:text-slate-100"
                                 />
-                                <div className="grid grid-cols-2 gap-1.5">
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-1.5">
                                     <select
                                         value={editKategori}
                                         onChange={(e) =>
                                             setEditKategori(e.target.value as SpjAttachmentCategory)
                                         }
-                                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 dark:border-white/10 dark:bg-[#15131f] dark:text-slate-200"
+                                        className="min-h-[42px] w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:min-h-0 sm:px-2 sm:py-1 dark:border-white/10 dark:bg-[#15131f] dark:text-slate-200"
                                     >
                                         {Object.entries(CATEGORY_LABELS).map(([k, lbl]) => (
                                             <option key={k} value={k}>
@@ -290,7 +290,7 @@ export default function ExternalAttachmentManager({
                                         onChange={(e) =>
                                             setEditPeriodeTag(e.target.value as SpjAttachmentPeriodeTag)
                                         }
-                                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 dark:border-white/10 dark:bg-[#15131f] dark:text-slate-200"
+                                        className="min-h-[42px] w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 sm:min-h-0 sm:px-2 sm:py-1 dark:border-white/10 dark:bg-[#15131f] dark:text-slate-200"
                                     >
                                         {Object.entries(PERIODE_TAG_LABELS).map(([k, lbl]) => (
                                             <option key={k} value={k}>
@@ -303,7 +303,7 @@ export default function ExternalAttachmentManager({
                                     <button
                                         type="button"
                                         onClick={() => setEditingId(null)}
-                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
+                                        className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 sm:min-h-0 sm:px-2.5 sm:py-1 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1] dark:hover:text-white"
                                     >
                                         <X className="h-3 w-3" />
                                         Batal
@@ -312,7 +312,7 @@ export default function ExternalAttachmentManager({
                                         type="button"
                                         disabled={isSavingEdit || !editJudul.trim()}
                                         onClick={() => void handleSaveEdit(att.id)}
-                                        className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-lime-300 disabled:opacity-45 dark:bg-lime-400 dark:text-slate-950"
+                                        className="inline-flex min-h-[40px] items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-lime-300 disabled:opacity-45 sm:min-h-0 sm:px-2.5 sm:py-1 dark:bg-lime-400 dark:text-slate-950"
                                     >
                                         <Check className="h-3 w-3" />
                                         Simpan
@@ -335,37 +335,37 @@ export default function ExternalAttachmentManager({
                                         <span>{formatFileSize(att.file_size)}</span>
                                     </div>
                                 </div>
-                                <div className="flex shrink-0 items-center gap-1">
+                                <div className="flex shrink-0 items-center gap-1.5 sm:gap-1">
                                     <a
                                         href={att.stream_url}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 transition hover:text-brand-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:text-lime-300"
+                                        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 transition hover:text-brand-700 sm:h-7 sm:w-7 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:text-lime-300"
                                         title="Lihat PDF"
                                         aria-label={`Lihat PDF ${att.judul}`}
                                     >
-                                        <Eye className="h-3.5 w-3.5" />
+                                        <Eye className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                     </a>
                                     {canWrite && (
                                         <>
                                             <button
                                                 type="button"
                                                 onClick={() => startEditing(att)}
-                                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 transition hover:text-brand-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:text-lime-300"
+                                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200/90 bg-white text-slate-600 transition hover:text-brand-700 sm:h-7 sm:w-7 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:text-lime-300"
                                                 title="Edit judul & kategori"
                                                 aria-label={`Edit lampiran ${att.judul}`}
                                             >
-                                                <Pencil className="h-3.5 w-3.5" />
+                                                <Pencil className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                             </button>
                                             <button
                                                 type="button"
                                                 disabled={deletingId === att.id}
                                                 onClick={() => handleDeleteClick(att.id)}
-                                                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-rose-200/80 bg-rose-50 text-rose-600 transition hover:bg-rose-100 disabled:opacity-45 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-rose-200/80 bg-rose-50 text-rose-600 transition hover:bg-rose-100 disabled:opacity-45 sm:h-7 sm:w-7 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
                                                 title="Hapus lampiran"
                                                 aria-label={`Hapus lampiran ${att.judul}`}
                                             >
-                                                <Trash2 className="h-3.5 w-3.5" />
+                                                <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                                             </button>
                                         </>
                                     )}

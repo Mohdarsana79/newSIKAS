@@ -8,7 +8,7 @@ export default {
         './vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php',
         './storage/framework/views/*.php',
         './resources/views/**/*.blade.php',
-        './resources/js/**/*.tsx',
+        './resources/js/**/*.{ts,tsx}',
     ],
 
     theme: {
@@ -127,6 +127,18 @@ export default {
                     700: '#047857',
                     800: '#065F46',
                     900: '#064E3B',
+                },
+                // === SIKAS Android Fintech Tokens (Finora-inspired) ===
+                finora: {
+                    50: '#ECFDF5',
+                    100: '#D1FAE5',
+                    200: '#A7F3D0',
+                    500: '#10B981',
+                    600: '#0E7A5B',
+                    700: '#0D6E52',
+                    800: '#065F46',
+                    900: '#064E3B',
+                    950: '#04382A',
                 },
                 sky: {
                     DEFAULT: '#3B82F6',

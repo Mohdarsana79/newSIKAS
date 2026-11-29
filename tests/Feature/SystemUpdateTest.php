@@ -3,13 +3,17 @@
 namespace Tests\Feature;
 
 use App\Config\PermissionCatalog;
+use App\Http\Controllers\DatabaseController;
+use App\Models\ActivityLog;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\SystemUpdaterService;
 use GuzzleHttp\Psr7\Response as Psr7Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
+use Mockery;
 use Tests\TestCase;
 
 class SystemUpdateTest extends TestCase
@@ -393,6 +397,95 @@ class SystemUpdateTest extends TestCase
             @unlink($downloadedExe);
             @unlink($downloadedExe.'.part');
             @unlink($downloadedExe.'.chunk');
+        }
+    }
+
+    public function test_upload_manual_succeeds_through_activity_middleware_after_moving_uploaded_file(): void
+    {
+        $updateId = 'test_manual_ok_'.uniqid();
+        $expectedMovedFile = storage_path('app/temp/update/manual_update_newSIKAS_Patch_2026_31.exe');
+
+        $dbMock = Mockery::mock(DatabaseController::class)->makePartial();
+        $dbMock->shouldReceive('createBackupArchive')
+            ->once()
+            ->andReturn([
+                'success' => true,
+                'file_name' => 'pre_update_test_ok.rsv',
+                'full_path' => storage_path('app/backups/pre_update_test_ok.rsv'),
+                'message' => 'Backup berhasil.',
+            ]);
+        $this->app->instance(DatabaseController::class, $dbMock);
+
+        $updaterMock = Mockery::mock(SystemUpdaterService::class)->makePartial();
+        $updaterMock->shouldReceive('launchDetachedInstaller')->once()->andReturnNull();
+        $this->app->instance(SystemUpdaterService::class, $updaterMock);
+
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $fakeExe = UploadedFile::fake()->createWithContent(
+            'newSIKAS_Patch_2026_31.exe',
+            'MZ'.str_repeat('A', 12286)
+        );
+
+        try {
+            $response = $this->actingAs($bendahara)->post(route('system-update.upload-manual'), [
+                'update_id' => $updateId,
+                'installer_file' => $fakeExe,
+            ], ['Accept' => 'application/json']);
+
+            $response->assertOk()
+                ->assertJsonPath('success', true)
+                ->assertJsonPath('phase', 'installing')
+                ->assertJsonPath('backup_file', 'pre_update_test_ok.rsv');
+
+            $log = ActivityLog::query()
+                ->where('route_name', 'system-update.upload-manual')
+                ->latest('id')
+                ->first();
+
+            $this->assertNotNull($log);
+            $this->assertSame('newSIKAS_Patch_2026_31.exe', $log->metadata['payload']['installer_file']['file'] ?? null);
+            $this->assertEquals(12, $log->metadata['payload']['installer_file']['size_kb'] ?? null);
+        } finally {
+            @unlink($expectedMovedFile);
+            @unlink(storage_path("app/temp/update_progress_{$updateId}.json"));
+        }
+    }
+
+    public function test_upload_manual_returns_structured_step_one_error_when_pre_update_backup_fails(): void
+    {
+        $updateId = 'test_manual_backup_fail_'.uniqid();
+
+        $dbMock = Mockery::mock(DatabaseController::class)->makePartial();
+        $dbMock->shouldReceive('createBackupArchive')
+            ->once()
+            ->andReturn([
+                'success' => false,
+                'message' => 'Simulasi pg_dump gagal',
+            ]);
+        $this->app->instance(DatabaseController::class, $dbMock);
+
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $fakeExe = UploadedFile::fake()->createWithContent(
+            'newSIKAS_Patch_2026_31.exe',
+            'MZ'.str_repeat('B', 12286)
+        );
+
+        try {
+            $response = $this->actingAs($bendahara)->post(route('system-update.upload-manual'), [
+                'update_id' => $updateId,
+                'installer_file' => $fakeExe,
+            ], ['Accept' => 'application/json']);
+
+            $response->assertStatus(500)
+                ->assertJsonPath('success', false)
+                ->assertJsonPath('phase', 'error')
+                ->assertJsonPath('failed_step', 1);
+
+            $progress = app(SystemUpdaterService::class)->getProgress($updateId);
+            $this->assertSame('error', $progress['phase']);
+            $this->assertSame(1, $progress['failed_step']);
+        } finally {
+            @unlink(storage_path("app/temp/update_progress_{$updateId}.json"));
         }
     }
 }

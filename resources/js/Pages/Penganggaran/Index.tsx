@@ -21,6 +21,9 @@ import IconTile from '@/Components/ui/IconTile';
 import PillTabs from '@/Components/ui/PillTabs';
 import EmptyState from '@/Components/ui/EmptyState';
 import FilterBar from '@/Components/ui/FilterBar';
+import MobileHeroCard from '@/Components/Mobile/MobileHeroCard';
+import StickyMobileActionBar from '@/Components/Mobile/StickyMobileActionBar';
+import { Plus } from 'lucide-react';
 
 interface PenganggaranItem {
     id: number;
@@ -28,6 +31,7 @@ interface PenganggaranItem {
     pagu: string;
     status: 'regular' | 'perubahan';
     status_persetujuan?: string;
+    disahkan_otomatis?: boolean;
     has_perubahan: boolean;
     has_bku: boolean;
     reports?: string[];
@@ -713,8 +717,36 @@ export default function Index({
                     }
                 />
 
-                {/* Strip ringkasan */}
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
+                {/* Hero Budget Card Android (< md) bergaya Layar Budget Finora */}
+                <div className="md:hidden">
+                    <MobileHeroCard
+                        label={`Total Pagu • ${activeTab}`}
+                        amount={totalPagu}
+                        amountMode="currency"
+                        variant="finora"
+                        badgeText={`${totalDokumen} Dokumen RKAS`}
+                        badgePositive={true}
+                        badgeSubtext={`Tahun aktif ${tahunAktif}`}
+                        progress={totalDokumen > 0 ? Math.min(100, Math.max(persenAwal, 15)) : 0}
+                        progressLeftLabel={`${jumlahAwal} RKAS Awal`}
+                        progressRightLabel={`${jumlahPerubahan} RKAS Perubahan`}
+                    />
+                    {!isKepalaSekolah && (
+                        <StickyMobileActionBar>
+                            <button
+                                type="button"
+                                onClick={handleCreate}
+                                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2.5 text-[13px] font-extrabold text-white shadow-md transition active:scale-[0.97]"
+                            >
+                                <Plus className="h-4 w-4" />
+                                <span>Buat Anggaran Baru</span>
+                            </button>
+                        </StickyMobileActionBar>
+                    )}
+                </div>
+
+                {/* Strip ringkasan (Desktop & Tablet >= md) */}
+                <div className="hidden grid-cols-2 gap-3 md:grid lg:grid-cols-3">
                     <div
                         className="group sikas-card sikas-card-hover animate-rise relative overflow-hidden p-4"
                         style={{ animationDelay: '60ms' }}
@@ -729,15 +761,15 @@ export default function Index({
                                 </svg>
                             </IconTile>
                             <span className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
-                                Total Pagu
+                                Total Keseluruhan Pagu
                             </span>
                         </div>
                         <p className="mt-2 truncate text-sikas-num text-[17px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                             Rp {new Intl.NumberFormat('id-ID').format(totalPagu)}
                         </p>
-                        <p className="mt-0.5 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                        {/* <p className="mt-0.5 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
                             Tahun anggaran {tahunAktif}
-                        </p>
+                        </p> */}
                     </div>
 
                     <div
@@ -923,10 +955,24 @@ export default function Index({
                                                         {item.status === 'perubahan' ? 'Perubahan' : 'RKAS Awal'}
                                                     </StatusBadge>
                                                     <StatusBadge
-                                                        tone={item.status_persetujuan === 'disetujui' ? 'success' : 'warning'}
+                                                        tone={
+                                                            item.status_persetujuan === 'disetujui'
+                                                                ? item.disahkan_otomatis
+                                                                    ? 'info'
+                                                                    : 'success'
+                                                                : item.status_persetujuan === 'menunggu_pengesahan'
+                                                                  ? 'warning'
+                                                                  : 'neutral'
+                                                        }
                                                         dot
                                                     >
-                                                        {item.status_persetujuan === 'disetujui' ? 'Disahkan Kepsek' : 'Belum Disahkan'}
+                                                        {item.status_persetujuan === 'disetujui'
+                                                            ? item.disahkan_otomatis
+                                                                ? 'Disahkan Otomatis'
+                                                                : 'Disahkan Kepsek'
+                                                            : item.status_persetujuan === 'menunggu_pengesahan'
+                                                              ? 'Menunggu Pengesahan'
+                                                              : 'Draft'}
                                                     </StatusBadge>
                                                     <span className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-1 text-[9px] font-bold text-slate-500 dark:bg-white/5 dark:text-slate-400">
                                                         <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">

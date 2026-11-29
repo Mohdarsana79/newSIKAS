@@ -155,11 +155,11 @@ export default function TagReferenceCatalog({ catalog = [], compact = false }: P
                     />
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
+                <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
                     <button
                         type="button"
                         onClick={() => setActiveCategory('all')}
-                        className={`rounded-xl px-2.5 py-1 text-[10.5px] font-extrabold transition ${
+                        className={`min-h-[36px] shrink-0 rounded-xl px-3 py-1.5 text-[10.5px] font-extrabold transition ${
                             activeCategory === 'all'
                                 ? 'bg-slate-900 text-white dark:bg-lime-400 dark:text-slate-950'
                                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
@@ -172,7 +172,7 @@ export default function TagReferenceCatalog({ catalog = [], compact = false }: P
                             key={group.id}
                             type="button"
                             onClick={() => setActiveCategory(group.id)}
-                            className={`rounded-xl px-2.5 py-1 text-[10.5px] font-bold transition ${
+                            className={`min-h-[36px] shrink-0 rounded-xl px-3 py-1.5 text-[10.5px] font-bold transition ${
                                 activeCategory === group.id
                                     ? 'bg-brand-600 text-white dark:bg-brand-400 dark:text-slate-950'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
@@ -247,7 +247,7 @@ export default function TagReferenceCatalog({ catalog = [], compact = false }: P
                                             <button
                                                 type="button"
                                                 onClick={() => handleCopy(item.tag)}
-                                                className={`inline-flex shrink-0 items-center justify-center gap-1 rounded-xl px-2.5 py-1.5 text-[10.5px] font-extrabold transition ${
+                                                className={`inline-flex min-h-[38px] sm:min-h-0 w-full sm:w-auto shrink-0 items-center justify-center gap-1 rounded-xl px-3 py-1.5 text-[10.5px] font-extrabold transition ${
                                                     isCopied
                                                         ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
                                                         : 'border border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'

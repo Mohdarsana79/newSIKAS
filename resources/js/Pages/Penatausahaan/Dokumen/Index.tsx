@@ -29,7 +29,7 @@ export default function Index({ auth, penganggarans }: Props) {
 
             <div className="space-y-4">
                 <PageHeader
-                    className="animate-rise"
+                    className="hidden animate-rise md:flex"
                     breadcrumb={[
                         { label: 'Dashboard' },
                         { label: 'Penatausahaan' },
@@ -40,7 +40,7 @@ export default function Index({ auth, penganggarans }: Props) {
                     subtitle="Kelola dokumen bukti transaksi untuk setiap varian BOSP."
                 />
 
-                <div className="animate-rise" style={{ animationDelay: '60ms' }}>
+                <div className="hidden animate-rise md:block" style={{ animationDelay: '60ms' }}>
                     <Surface padding="sm">
                         <PillTabs
                             variant="solid"

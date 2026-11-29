@@ -24,6 +24,9 @@ import {
 } from './components/KwitansiSelect';
 import KwitansiTemplateModal from './components/KwitansiTemplateModal';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileCardSkeleton, MobileListItem } from '@/Components/Mobile/MobileCardList';
+import MobileSpjDocumentView from '@/Components/Mobile/MobileSpjDocumentView';
+import { Eye, FileText, Printer, Receipt } from 'lucide-react';
 import EmptyState from '@/Components/ui/EmptyState';
 import FilterBar from '@/Components/ui/FilterBar';
 import IconTile from '@/Components/ui/IconTile';
@@ -466,7 +469,70 @@ export default function TabReguler({ auth }: { auth: any }) {
 
     return (
         <>
-            <div className="space-y-4">
+            {/* Tampilan Android Neo-Bento (< md) */}
+            <MobileSpjDocumentView
+                docType="kwitansi"
+                items={kwitansis}
+                loading={loading}
+                stats={{ total: stats.total, available: stats.available }}
+                pagination={pagination}
+                filters={filters}
+                onFilterChange={handleFilterChange}
+                onResetFilters={handleReset}
+                onPageChange={(page) => fetchData(page)}
+                customTemplatesCount={customTemplates.length}
+                onOpenGenerate={startGenerateBatch}
+                onOpenTemplates={() => setShowTemplateModal(true)}
+                onOpenDownloadAll={startDownloadAll}
+                onOpenDeleteAll={startDeleteAll}
+                buildItemActions={(item) => [
+                    {
+                        id: 'preview-1',
+                        label: 'Preview Kwitansi',
+                        icon: <Eye className="h-4 w-4" />,
+                        tone: 'sky',
+                        onClick: () => handlePreviewClick(item.preview_url),
+                    },
+                    {
+                        id: 'print-1',
+                        label: 'Cetak PDF Format 1 (Standar)',
+                        icon: <Printer className="h-4 w-4" />,
+                        tone: 'primary',
+                        onClick: () => handlePrintClick(item.id, 1),
+                    },
+                    {
+                        id: 'print-2',
+                        label: 'Cetak PDF Format 2 (Alternatif)',
+                        icon: <Printer className="h-4 w-4" />,
+                        tone: 'secondary',
+                        onClick: () => handlePrintClick(item.id, 2),
+                    },
+                    {
+                        id: 'print-3',
+                        label: 'Cetak PDF Format 3 (BOSP)',
+                        icon: <Printer className="h-4 w-4" />,
+                        tone: 'secondary',
+                        onClick: () => handlePrintClick(item.id, 3),
+                    },
+                    {
+                        id: 'print-4',
+                        label: 'Cetak PDF Format 4 (Ringkas)',
+                        icon: <Printer className="h-4 w-4" />,
+                        tone: 'secondary',
+                        onClick: () => handlePrintClick(item.id, 4),
+                    },
+                    ...customTemplates.map((tpl) => ({
+                        id: `custom-docx-${tpl.id}`,
+                        label: `Unduh Word: ${tpl.nama}`,
+                        icon: <FileText className="h-4 w-4" />,
+                        tone: 'amber' as const,
+                        onClick: () => handleDownloadCustomDocx(item.id, tpl.id),
+                    })),
+                ]}
+            />
+
+            {/* Tampilan Desktop Neo-Bento (>= md) */}
+            <div className="hidden space-y-4 md:block">
                 {/* Toolbar aksi */}
                 <div className="animate-rise" style={{ animationDelay: '60ms' }}>
                     <Surface padding="sm">
@@ -632,6 +698,44 @@ export default function TabReguler({ auth }: { auth: any }) {
                                 </div>
                             </>
                         }
+                        mobileCards={
+                            loading ? (
+                                <MobileCardSkeleton count={4} />
+                            ) : kwitansis.length > 0 ? (
+                                <MobileCardList>
+                                    {kwitansis.map((item, idx) => (
+                                        <MobileListItem
+                                            key={item.id}
+                                            index={idx}
+                                            tone="lime"
+                                            icon={<Receipt className="h-5 w-5" />}
+                                            title={item.uraian}
+                                            subtitle={`Rek. ${item.kode_rekening}`}
+                                            amount={item.jumlah}
+                                            meta={item.tanggal}
+                                            footer={
+                                                <div className="flex justify-end">
+                                                    <KwitansiRowActions
+                                                        item={item}
+                                                        customTemplates={customTemplates}
+                                                        libreOfficeAvailable={libreOfficeAvailable}
+                                                        onPrint={handlePrintClick}
+                                                        onPreview={handlePreviewClick}
+                                                        onPreviewCustom={handlePreviewCustom}
+                                                        onDownloadDocx={handleDownloadCustomDocx}
+                                                    />
+                                                </div>
+                                            }
+                                        />
+                                    ))}
+                                </MobileCardList>
+                            ) : (
+                                <EmptyState
+                                    title="Tidak ada kwitansi ditemukan"
+                                    description="Ubah filter pencarian atau generate kwitansi dari BKU."
+                                />
+                            )
+                        }
                     >
                         <div className="overflow-x-auto">
                             <table className="min-w-full">
@@ -715,7 +819,7 @@ export default function TabReguler({ auth }: { auth: any }) {
             </div>
 
             {/* Modal Generate Batch */}
-            <Modal show={confirmingBatchGenerate} onClose={closeModal} maxWidth="lg">
+            <Modal show={confirmingBatchGenerate} onClose={closeModal} maxWidth="lg" panelClassName="!overflow-visible">
                 <div className="relative overflow-visible rounded-[26px]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-10 -top-16 h-40 w-40 rounded-full bg-lime-400/20 blur-3xl dark:bg-lime-400/10" />

@@ -791,3 +791,149 @@ html.landing-active {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   SIKAS Android Mobile UI — "Hybrid Finora Fintech × SIKAS Full-Color"
+   Berlaku adaptif di perangkat mobile/tablet (< 1024px); desktop tetap utuh.
+   ========================================================================== */
+
+:root {
+  --m-canvas: #f6f8fa;
+  --m-surface: #ffffff;
+  --m-surface-muted: #f1f5f9;
+  --m-hero-start: #064e3b;
+  --m-hero-mid: #0d6e52;
+  --m-hero-end: #1e1b4b;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.dark {
+  --m-canvas: #0b0a12;
+  --m-surface: #15131f;
+  --m-surface-muted: #1d1b2a;
+  --m-hero-start: #04382a;
+  --m-hero-mid: #0a5440;
+  --m-hero-end: #1a173b;
+}
+
+@media (max-width: 1023px) {
+  .sikas-canvas {
+    background-color: var(--m-canvas);
+    background-image:
+      radial-gradient(36rem 24rem at 12% -6%, rgba(16, 185, 129, 0.14), transparent 62%),
+      radial-gradient(32rem 22rem at 92% 6%, rgba(216, 242, 117, 0.18), transparent 60%),
+      radial-gradient(28rem 22rem at 80% 94%, rgba(124, 92, 255, 0.1), transparent 65%);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .dark .sikas-canvas {
+    background-color: var(--m-canvas);
+    background-image:
+      radial-gradient(36rem 24rem at 12% -6%, rgba(16, 185, 129, 0.15), transparent 62%),
+      radial-gradient(32rem 22rem at 92% 6%, rgba(124, 92, 255, 0.14), transparent 60%),
+      radial-gradient(28rem 22rem at 80% 94%, rgba(197, 232, 78, 0.08), transparent 65%);
+  }
+}
+
+.sikas-mobile-hero {
+  background: linear-gradient(135deg, var(--m-hero-start) 0%, var(--m-hero-mid) 52%, var(--m-hero-end) 100%);
+  box-shadow:
+    0 20px 44px -22px rgba(6, 78, 59, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.sikas-mobile-hero-emerald {
+  background: linear-gradient(135deg, #064e3b 0%, #0e7a5b 58%, #047857 100%);
+  box-shadow:
+    0 20px 42px -22px rgba(6, 78, 59, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.sikas-mobile-dock {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px) saturate(1.5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.5);
+  box-shadow: 0 -8px 30px -16px rgba(15, 23, 42, 0.22);
+}
+
+.dark .sikas-mobile-dock {
+  background: rgba(17, 16, 28, 0.88);
+  box-shadow: 0 -10px 34px -16px rgba(0, 0, 0, 0.78);
+}
+
+.sikas-mobile-card {
+  border-radius: 1.375rem;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  background-color: #ffffff;
+  box-shadow: 0 10px 28px -20px rgba(15, 23, 42, 0.25);
+}
+
+.dark .sikas-mobile-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  background-color: #15131f;
+  box-shadow: 0 16px 34px -22px rgba(0, 0, 0, 0.75);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+}
+
+.sikas-shimmer-line {
+  position: relative;
+  overflow: hidden;
+}
+
+.sikas-shimmer-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 25%, rgba(255, 255, 255, 0.16) 50%, transparent 75%);
+  transform: translateX(-120%);
+  animation: sikas-hero-sheen 6s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes sikas-hero-sheen {
+  0%, 72% {
+    transform: translateX(-130%) skewX(-16deg);
+  }
+  100% {
+    transform: translateX(160%) skewX(-16deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sikas-shimmer-line::after {
+    animation: none !important;
+    display: none;
+  }
+}
+
+/* Ergonomi sentuhan & tabel responsif global di Android (< 768px) untuk seluruh 30+ halaman */
+@media (max-width: 767px) {
+  .bento-table-wrapper {
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
+    border-radius: 1.25rem;
+  }
+
+  .sikas-card {
+    border-radius: 1.375rem;
+  }
+
+  /* Cegah iOS/Android auto-zoom saat fokus input form */
+  input[type='text'],
+  input[type='search'],
+  input[type='email'],
+  input[type='password'],
+  input[type='number'],
+  select,
+  textarea {
+    font-size: max(14px, 1em);
+  }
+}

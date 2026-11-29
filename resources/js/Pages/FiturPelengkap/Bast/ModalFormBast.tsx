@@ -240,8 +240,14 @@ export default function ModalFormBast({
     const isEditing = Boolean(editData);
 
     return (
-        <Modal show={show} onClose={onClose} maxWidth="4xl">
-            <div className="relative rounded-[26px] bg-white shadow-card-light dark:bg-[#15131F] dark:shadow-card-dark">
+        <Modal
+            show={show}
+            onClose={onClose}
+            maxWidth="6xl"
+            ariaLabelledBy="bast-form-modal-title"
+            ariaDescribedBy="bast-form-modal-desc"
+        >
+            <div className="relative flex h-[calc(100dvh-2rem)] flex-col overflow-hidden rounded-[26px] bg-white shadow-card-light sm:h-[calc(100dvh-3rem)] lg:h-[calc(125vh-4rem)] dark:bg-[#15131F] dark:shadow-card-dark">
                 <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                     <div
                         className={cn(
@@ -254,41 +260,46 @@ export default function ModalFormBast({
                     <div className="absolute -bottom-16 -left-16 h-48 w-48 rounded-full bg-lime-200/60 blur-3xl dark:bg-lime-400/10" />
                 </div>
 
-                <div className="relative">
-                    {/* Header Neo-Bento */}
-                    <div className="flex items-start justify-between gap-3 rounded-t-[26px] border-b border-slate-100 px-6 py-4 dark:border-white/10">
-                        <div className="flex min-w-0 items-center gap-3.5">
-                            <IconTile tone={isEditing ? 'amber' : 'violet'} size="md">
-                                <FileText />
-                            </IconTile>
-                            <div className="min-w-0">
-                                <div className="flex flex-wrap items-center gap-2">
-                                    <h2 className="text-[15.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
-                                        {isEditing ? 'Edit BAST' : 'Tambah BAST Baru'}
-                                    </h2>
-                                    <StatusBadge tone={isEditing ? 'warning' : 'lime'} dot={false}>
-                                        {isEditing ? 'Edit Data' : 'Tambah Data'}
-                                    </StatusBadge>
-                                </div>
-                                <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                    Lengkapi data berita acara serah terima barang beserta tanggal BAST.
-                                </p>
+                {/* Header Neo-Bento */}
+                <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/10">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                        <IconTile tone={isEditing ? 'amber' : 'violet'} size="md">
+                            <FileText />
+                        </IconTile>
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h2
+                                    id="bast-form-modal-title"
+                                    className="text-[15.5px] font-extrabold tracking-tight text-slate-900 dark:text-white"
+                                >
+                                    {isEditing ? 'Edit BAST' : 'Tambah BAST Baru'}
+                                </h2>
+                                <StatusBadge tone={isEditing ? 'warning' : 'lime'} dot={false}>
+                                    {isEditing ? 'Edit Data' : 'Tambah Data'}
+                                </StatusBadge>
                             </div>
+                            <p
+                                id="bast-form-modal-desc"
+                                className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                            >
+                                Lengkapi data berita acara serah terima barang beserta tanggal BAST.
+                            </p>
                         </div>
-
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            disabled={processing}
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-white"
-                            aria-label="Tutup"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
                     </div>
 
-                    <form onSubmit={handleSubmit}>
-                        <div className="sikas-scroll max-h-[64vh] space-y-4 overflow-y-auto px-6 py-5">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        disabled={processing}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-white"
+                        aria-label="Tutup"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+
+                <form onSubmit={handleSubmit} className="relative flex min-h-0 flex-1 flex-col">
+                    <div className="sikas-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5 pb-8">
                             {!isEditing && (
                                 <div className={SECTION_CLASS}>
                                     <div className="mb-3.5 flex items-center gap-2">
@@ -570,18 +581,17 @@ export default function ModalFormBast({
                                     </div>
                                 </div>
                             )}
-                        </div>
+                    </div>
 
-                        <div className="flex flex-wrap items-center justify-end gap-2.5 rounded-b-[26px] border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                            <SecondaryButton type="button" onClick={onClose} disabled={processing}>
-                                Batal
-                            </SecondaryButton>
-                            <PrimaryButton type="submit" disabled={processing || (!isEditing && !data.bku_id)}>
-                                {processing ? 'Menyimpan...' : 'Simpan BAST'}
-                            </PrimaryButton>
-                        </div>
-                    </form>
-                </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <SecondaryButton type="button" onClick={onClose} disabled={processing}>
+                            Batal
+                        </SecondaryButton>
+                        <PrimaryButton type="submit" disabled={processing || (!isEditing && !data.bku_id)}>
+                            {processing ? 'Menyimpan...' : 'Simpan BAST'}
+                        </PrimaryButton>
+                    </div>
+                </form>
             </div>
         </Modal>
     );

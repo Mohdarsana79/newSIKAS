@@ -1,16 +1,32 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import BottomSheet from '@/Components/Mobile/BottomSheet';
+import { MobileCardList, MobileListItem } from '@/Components/Mobile/MobileCardList';
+import MobileHealthGauge from '@/Components/Mobile/MobileHealthGauge';
 import IconTile from '@/Components/ui/IconTile';
 import PageHeader from '@/Components/ui/PageHeader';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import useColorMode from '@/Hooks/useColorMode';
 import { PageProps } from '@/types';
-import { Head } from '@inertiajs/react';
-import { ShieldCheck } from 'lucide-react';
+import { Head, Link } from '@inertiajs/react';
+import {
+    Brain,
+    Building2,
+    KeyRound,
+    LockKeyhole,
+    LogOut,
+    Moon,
+    ShieldCheck,
+    Sun,
+    UserRound,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import DeepSeekApiForm from './Partials/DeepSeekApiForm';
 import ProfileHeroCard from './Partials/ProfileHeroCard';
 import SecurityCodeForm from './Partials/SecurityCodeForm';
 import UpdatePasswordForm from './Partials/UpdatePasswordForm';
 import UpdateProfileInformationForm from './Partials/UpdateProfileInformationForm';
+
+type ProfileMobileSheet = 'biodata' | 'password' | 'deepseek' | 'security' | null;
 
 export default function Edit({
     auth,
@@ -26,16 +42,181 @@ export default function Edit({
     const [securityEnabled, setSecurityEnabled] = useState(
         Boolean(auth.user.is_security_code_enabled),
     );
+    const [activeSheet, setActiveSheet] = useState<ProfileMobileSheet>(null);
+    const [colorMode, setColorMode] = useColorMode();
+    const isDark = colorMode === 'dark';
 
     useEffect(() => {
         setSecurityEnabled(Boolean(auth.user.is_security_code_enabled));
     }, [auth.user.is_security_code_enabled]);
 
+    // Hitung skor kesiapan akun & keamanan (ala Financial Health 92% Finora)
+    const readinessChecks = [
+        Boolean(auth.user.name && auth.user.email),
+        Boolean(sekolah?.nama_sekolah),
+        !mustVerifyEmail || Boolean(auth.user.email_verified_at),
+        Boolean(securityEnabled),
+        Boolean(hasDeepSeekKey),
+    ];
+    const readinessScore = Math.round(
+        (readinessChecks.filter(Boolean).length / readinessChecks.length) * 100,
+    );
+    const readinessLabel =
+        readinessScore >= 80
+            ? 'Sangat Baik'
+            : readinessScore >= 60
+                ? 'Baik'
+                : 'Perlu Lengkapi';
+
     return (
         <AuthenticatedLayout>
             <Head title="Profil Pengguna" />
 
-            <div className="space-y-4">
+            {/* === TAMPILAN ANDROID FINTECH (< md) — Layar 8 Finora === */}
+            <div className="space-y-4 md:hidden">
+                {/* Identitas Pengguna */}
+                <div className="sikas-mobile-card flex items-center gap-3.5 p-4">
+                    <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-emerald-600 via-teal-500 to-brand-500 text-[20px] font-extrabold text-white shadow-md ring-2 ring-lime-300 ring-offset-2 ring-offset-white dark:ring-offset-[#15131F]">
+                        {auth.user.name ? auth.user.name.charAt(0).toUpperCase() : 'U'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                        <h2 className="truncate text-[16px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            {auth.user.name}
+                        </h2>
+                        <p className="truncate text-[12px] font-medium text-slate-500 dark:text-slate-400">
+                            {auth.user.email}
+                        </p>
+                        {sekolah?.nama_sekolah && (
+                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-lime-300">
+                                <Building2 className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{sekolah.nama_sekolah}</span>
+                            </p>
+                        )}
+                    </div>
+                </div>
+
+                {/* Kartu Skor Kesiapan Akun & Keamanan dengan Circular Gauge Animasi */}
+                <MobileHealthGauge
+                    title="Kesiapan & Keamanan Akun"
+                    statusLabel={readinessLabel}
+                    subtitle={
+                        readinessScore === 100
+                            ? 'Semua proteksi 2FA, AI Copilot, & profil sekolah aktif.'
+                            : 'Aktifkan kode keamanan 2FA & AI DeepSeek untuk skor maksimal.'
+                    }
+                    percentage={readinessScore}
+                />
+
+                {/* Daftar Pengaturan Berkelompok ala Finora Profile */}
+                <MobileCardList>
+                    <MobileListItem
+                        index={0}
+                        tone="mint"
+                        icon={<UserRound className="h-5 w-5" />}
+                        title="Informasi Pribadi"
+                        subtitle="Nama lengkap, username, & alamat email"
+                        onClick={() => setActiveSheet('biodata')}
+                        showChevron
+                    />
+                    <MobileListItem
+                        index={1}
+                        tone="sky"
+                        icon={<LockKeyhole className="h-5 w-5" />}
+                        title="Kata Sandi"
+                        subtitle="Perbarui password login secara berkala"
+                        onClick={() => setActiveSheet('password')}
+                        showChevron
+                    />
+                    <MobileListItem
+                        index={2}
+                        tone="amber"
+                        icon={<KeyRound className="h-5 w-5" />}
+                        title="Keamanan & Kode 2FA"
+                        subtitle={securityEnabled ? 'Kode keamanan aktif' : 'Belum diaktifkan'}
+                        badge={
+                            <StatusBadge tone={securityEnabled ? 'success' : 'warning'} dot={false}>
+                                {securityEnabled ? 'Aktif' : 'Nonaktif'}
+                            </StatusBadge>
+                        }
+                        onClick={() => setActiveSheet('security')}
+                        showChevron
+                    />
+                    <MobileListItem
+                        index={3}
+                        tone="violet"
+                        icon={<Brain className="h-5 w-5" />}
+                        title="AI Copilot (DeepSeek)"
+                        subtitle={hasDeepSeekKey ? 'API Key tersimpan' : 'Atur kunci API DeepSeek'}
+                        badge={
+                            <StatusBadge tone={hasDeepSeekKey ? 'violet' : 'neutral'} dot={false}>
+                                {hasDeepSeekKey ? 'Terhubung' : 'Opsional'}
+                            </StatusBadge>
+                        }
+                        onClick={() => setActiveSheet('deepseek')}
+                        showChevron
+                    />
+                    <MobileListItem
+                        index={4}
+                        tone="peach"
+                        icon={isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
+                        title="Tampilan Tema"
+                        subtitle={isDark ? 'Mode Gelap aktif' : 'Mode Terang (Finora) aktif'}
+                        meta={isDark ? 'Gelap' : 'Terang'}
+                        onClick={() => setColorMode(isDark ? 'light' : 'dark')}
+                    />
+                </MobileCardList>
+
+                {/* Tombol Keluar ala Finora Profile */}
+                <Link
+                    href={route('logout')}
+                    method="post"
+                    as="button"
+                    className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-emerald-50 px-5 py-3 text-[13.5px] font-extrabold text-emerald-800 ring-1 ring-emerald-200/80 transition active:scale-[0.97] dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/25"
+                >
+                    <LogOut className="h-4 w-4" />
+                    <span>Keluar dari newSIKAS</span>
+                </Link>
+
+                {/* Draggable Bottom Sheets untuk tiap form profil */}
+                <BottomSheet
+                    open={activeSheet === 'biodata'}
+                    onClose={() => setActiveSheet(null)}
+                    title="Informasi Pribadi"
+                    subtitle="Perbarui nama, username, dan email"
+                >
+                    <UpdateProfileInformationForm mustVerifyEmail={mustVerifyEmail} status={status} />
+                </BottomSheet>
+
+                <BottomSheet
+                    open={activeSheet === 'password'}
+                    onClose={() => setActiveSheet(null)}
+                    title="Ubah Kata Sandi"
+                    subtitle="Gunakan password yang kuat dan unik"
+                >
+                    <UpdatePasswordForm />
+                </BottomSheet>
+
+                <BottomSheet
+                    open={activeSheet === 'security'}
+                    onClose={() => setActiveSheet(null)}
+                    title="Keamanan & Kode 2FA"
+                    subtitle="Proteksi tambahan saat masuk akun"
+                >
+                    <SecurityCodeForm onStatusChange={setSecurityEnabled} />
+                </BottomSheet>
+
+                <BottomSheet
+                    open={activeSheet === 'deepseek'}
+                    onClose={() => setActiveSheet(null)}
+                    title="Konfigurasi AI DeepSeek"
+                    subtitle="Aktifkan asisten cerdas SIKAS AI Copilot"
+                >
+                    <DeepSeekApiForm />
+                </BottomSheet>
+            </div>
+
+            {/* === TAMPILAN DESKTOP & TABLET (>= md, 100% utuh) === */}
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-
+import IconTile, { type IconTileTone } from '@/Components/ui/IconTile';
 import type { PosterJenisBelanjaItem, PosterTrenBulananItem } from '@/Pages/FiturPelengkap/PosterTransparansi/types';
 import { cn } from '@/lib/utils';
+import { Banknote, CheckCircle2, Layers, TrendingUp, Wallet } from 'lucide-react';
 import { type PublicActivePosterData, formatCompactRupiah, formatRupiah } from '../types';
 
 interface RealisasiOverviewSectionProps {
@@ -25,15 +26,15 @@ export default function RealisasiOverviewSection({
     const isApproved = ringkasan.status_persetujuan === 'disetujui';
 
     return (
-        <section id="realisasi" className="relative py-14 sm:py-16 print:hidden">
-            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <section id="realisasi" className="relative py-12 sm:py-16 print:hidden">
+            <div className="mx-auto max-w-7xl px-3.5 sm:px-6 lg:px-8">
                 {/* Header Section */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
                     <div>
-                        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#14535E] dark:text-[#8BE6DC]">
+                        <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-emerald-700 dark:text-lime-300">
                             Ringkasan &amp; Realisasi Pengelolaan
                         </p>
-                        <h2 className="mt-1.5 font-sans text-2xl font-extrabold tracking-[-0.025em] text-[#08222B] dark:text-white sm:text-3xl">
+                        <h2 className="mt-1.5 font-sans text-xl font-extrabold tracking-[-0.025em] text-slate-900 dark:text-white sm:text-3xl">
                             {meta.variant_label} — {meta.periode_label}
                         </h2>
                     </div>
@@ -42,7 +43,7 @@ export default function RealisasiOverviewSection({
                         <div className="flex flex-wrap items-center gap-2">
                             <span
                                 className={cn(
-                                    'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold',
+                                    'inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold shadow-sm',
                                     isApproved
                                         ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200'
                                         : 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-400/30 dark:bg-amber-500/15 dark:text-amber-200',
@@ -64,68 +65,79 @@ export default function RealisasiOverviewSection({
                 </div>
 
                 {!meta.has_data ? (
-                    <div className="mt-8 rounded-3xl border border-dashed border-[#C7DFDF] bg-white/80 p-10 text-center dark:border-white/15 dark:bg-[#0B222C]/70">
-                        <p className="text-base font-bold text-[#08222B] dark:text-white">
+                    <div className="mt-6 rounded-[26px] border border-dashed border-slate-300/90 bg-white/90 p-8 text-center shadow-sm dark:border-white/15 dark:bg-[#15131F]/80 sm:mt-8 sm:p-10">
+                        <p className="text-base font-extrabold text-slate-900 dark:text-white">
                             Belum ada data penganggaran {meta.variant_label} untuk Tahun {meta.tahun}
                         </p>
-                        <p className="mt-2 text-sm text-[#4A6670] dark:text-[#94B8C2]">
+                        <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
                             Silakan pilih varian BOSP lain atau tahun anggaran berbeda pada panel filter di atas.
                         </p>
                     </div>
                 ) : (
-                    <div className={cn('mt-8 space-y-6 transition-opacity duration-200', isLoading && 'opacity-65')}>
-                        {/* 4 Kartu KPI */}
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div className={cn('mt-6 space-y-5 transition-opacity duration-200 sm:mt-8 sm:space-y-6', isLoading && 'opacity-65')}>
+                        {/* 4 Kartu KPI Neo-Bento (2x2 di Android, 4 kolom di Desktop) */}
+                        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
                             <KpiCard
                                 label="Pagu Anggaran"
                                 value={formatRupiah(ringkasan.pagu_anggaran)}
-                                sub={`Alokasi resmi ${meta.variant_label}`}
-                                accentClass="from-[#14535E] to-[#1E7887]"
+                                compactValue={formatCompactRupiah(ringkasan.pagu_anggaran)}
+                                sub={`Alokasi ${meta.variant_label}`}
+                                tone="violet"
+                                icon={<Layers />}
                             />
                             <KpiCard
                                 label="Dana Diterima"
                                 value={formatRupiah(ringkasan.dana_diterima)}
+                                compactValue={formatCompactRupiah(ringkasan.dana_diterima)}
                                 sub={`Penerimaan ${meta.periode_label}`}
-                                accentClass="from-sky-500 to-cyan-500"
+                                tone="sky"
+                                icon={<Banknote />}
                             />
                             <KpiCard
-                                label="Total Realisasi Belanja"
+                                label="Realisasi Belanja"
                                 value={formatRupiah(ringkasan.total_realisasi)}
+                                compactValue={formatCompactRupiah(ringkasan.total_realisasi)}
                                 sub={`${ringkasan.jumlah_transaksi} transaksi tercatat`}
-                                accentClass="from-emerald-500 to-teal-500"
+                                tone="mint"
+                                icon={<CheckCircle2 />}
                                 progress={ringkasan.persentase_serapan}
                                 progressLabel={`${ringkasan.persentase_serapan_aktual.toFixed(1).replace('.', ',')}% serapan`}
                                 highlight
                             />
                             <KpiCard
-                                label="Sisa Dana Tersedia"
+                                label="Sisa Dana"
                                 value={formatRupiah(ringkasan.sisa_dana)}
+                                compactValue={formatCompactRupiah(ringkasan.sisa_dana)}
                                 sub={`Sisa pagu: ${formatCompactRupiah(ringkasan.sisa_pagu)}`}
-                                accentClass="from-amber-500 to-orange-500"
+                                tone="amber"
+                                icon={<Wallet />}
                             />
                         </div>
 
                         {/* Grid Grafik: Jenis Belanja + Program SNP */}
-                        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+                        <div className="grid grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-12">
                             {/* Donut Komposisi Jenis Belanja */}
-                            <div className="rounded-3xl border border-[#DCEBEB] bg-white p-6 shadow-sm dark:border-[#8BE6DC]/15 dark:bg-[#0B222C] lg:col-span-5">
+                            <div className="rounded-[26px] border border-slate-200/85 bg-white p-5 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-[#15131F] sm:p-6 lg:col-span-5">
                                 <div className="flex items-center justify-between gap-2">
                                     <div>
-                                        <h3 className="text-base font-extrabold text-[#08222B] dark:text-white">
+                                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                                             Komposisi Jenis Belanja
                                         </h3>
-                                        <p className="mt-0.5 text-xs text-[#4A6670] dark:text-[#94B8C2]">
+                                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                                             Klasifikasi realisasi berdasarkan kode rekening BOSP
                                         </p>
                                     </div>
                                 </div>
 
-                                <div className="mt-6 flex flex-col items-center gap-6 sm:flex-row">
+                                <div className="mt-5 flex flex-col items-center gap-5 sm:mt-6 sm:flex-row sm:gap-6">
                                     <PublicDonutChart items={jenis_belanja} total={ringkasan.total_realisasi} />
 
-                                    <div className="w-full flex-1 space-y-2.5">
+                                    <div className="w-full flex-1 space-y-2">
                                         {jenis_belanja.map((item) => (
-                                            <div key={item.key} className="flex items-center justify-between gap-3 text-xs">
+                                            <div
+                                                key={item.key}
+                                                className="flex items-center justify-between gap-3 rounded-xl bg-slate-50/90 px-3 py-2 text-xs dark:bg-white/[0.04]"
+                                            >
                                                 <div className="flex min-w-0 items-center gap-2">
                                                     <span
                                                         className={cn(
@@ -133,15 +145,15 @@ export default function RealisasiOverviewSection({
                                                             COLOR_MAP[item.color_key].badge,
                                                         )}
                                                     />
-                                                    <span className="truncate font-semibold text-[#08222B] dark:text-white/90">
+                                                    <span className="truncate font-semibold text-slate-800 dark:text-white/90">
                                                         {item.label}
                                                     </span>
                                                 </div>
                                                 <div className="shrink-0 text-right tabular-nums">
-                                                    <span className="font-bold text-[#08222B] dark:text-white">
+                                                    <span className="font-extrabold text-slate-900 dark:text-white">
                                                         {formatCompactRupiah(item.nominal)}
                                                     </span>
-                                                    <span className="ml-1.5 text-[11px] font-semibold text-[#4A6670] dark:text-[#94B8C2]">
+                                                    <span className="ml-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                                                         ({item.persentase.toFixed(1).replace('.', ',')}%)
                                                     </span>
                                                 </div>
@@ -152,20 +164,20 @@ export default function RealisasiOverviewSection({
                             </div>
 
                             {/* Realisasi Program / Standar SNP */}
-                            <div className="rounded-3xl border border-[#DCEBEB] bg-white p-6 shadow-sm dark:border-[#8BE6DC]/15 dark:bg-[#0B222C] lg:col-span-7">
+                            <div className="rounded-[26px] border border-slate-200/85 bg-white p-5 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-[#15131F] sm:p-6 lg:col-span-7">
                                 <div className="flex items-center justify-between gap-2">
                                     <div>
-                                        <h3 className="text-base font-extrabold text-[#08222B] dark:text-white">
+                                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                                             Prioritas Program / Standar Nasional Pendidikan (SNP)
                                         </h3>
-                                        <p className="mt-0.5 text-xs text-[#4A6670] dark:text-[#94B8C2]">
+                                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
                                             Distribusi realisasi anggaran pada program prioritas sekolah
                                         </p>
                                     </div>
                                 </div>
 
                                 {program_snp.length === 0 ? (
-                                    <div className="mt-8 rounded-2xl bg-[#F4FAFA] p-6 text-center text-xs font-medium text-[#4A6670] dark:bg-white/[0.04] dark:text-[#94B8C2]">
+                                    <div className="mt-6 rounded-2xl bg-slate-50 p-6 text-center text-xs font-medium text-slate-500 dark:bg-white/[0.04] dark:text-slate-400">
                                         Belum ada transaksi realisasi tercatat pada periode ini.
                                     </div>
                                 ) : (
@@ -176,19 +188,20 @@ export default function RealisasiOverviewSection({
                                             return (
                                                 <div key={`${prog.program}-${index}`}>
                                                     <div className="flex items-baseline justify-between gap-3 text-xs">
-                                                        <span className="truncate font-bold text-[#08222B] dark:text-white/95" title={prog.program}>
+                                                        <span className="truncate font-bold text-slate-800 dark:text-white/95" title={prog.program}>
                                                             {prog.program}
                                                         </span>
-                                                        <span className="shrink-0 font-extrabold text-[#14535E] tabular-nums dark:text-[#8BE6DC]">
-                                                            {formatRupiah(prog.nominal)}{' '}
-                                                            <span className="font-semibold text-[#4A6670] dark:text-[#94B8C2]">
+                                                        <span className="shrink-0 font-extrabold text-emerald-700 tabular-nums dark:text-lime-300">
+                                                            <span className="sm:hidden">{formatCompactRupiah(prog.nominal)}</span>
+                                                            <span className="hidden sm:inline">{formatRupiah(prog.nominal)}</span>{' '}
+                                                            <span className="font-semibold text-slate-500 dark:text-slate-400">
                                                                 ({prog.persentase.toFixed(1).replace('.', ',')}%)
                                                             </span>
                                                         </span>
                                                     </div>
-                                                    <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-[#E8F3F3] dark:bg-white/10">
+                                                    <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
                                                         <div
-                                                            className="h-full rounded-full bg-gradient-to-r from-[#14535E] via-[#278A97] to-[#5CCAC0] transition-all duration-500 dark:from-[#5CCAC0] dark:to-[#8BE6DC]"
+                                                            className="h-full rounded-full bg-gradient-to-r from-[#064e3b] via-emerald-500 to-lime-400 transition-all duration-500"
                                                             style={{ width: `${widthPct}%` }}
                                                         />
                                                     </div>
@@ -201,7 +214,7 @@ export default function RealisasiOverviewSection({
                         </div>
 
                         {/* Tren Realisasi Bulanan Interaktif */}
-                        <div className="rounded-3xl border border-[#DCEBEB] bg-white p-6 shadow-sm dark:border-[#8BE6DC]/15 dark:bg-[#0B222C]">
+                        <div className="rounded-[26px] border border-slate-200/85 bg-white p-5 shadow-[0_10px_28px_-14px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-[#15131F] sm:p-6">
                             <PublicMonthlyChart items={tren_bulanan} periodeLabel={meta.periode_label} />
                         </div>
                     </div>
@@ -214,16 +227,20 @@ export default function RealisasiOverviewSection({
 function KpiCard({
     label,
     value,
+    compactValue,
     sub,
-    accentClass,
+    tone,
+    icon,
     progress,
     progressLabel,
     highlight = false,
 }: {
     label: string;
     value: string;
+    compactValue: string;
     sub: string;
-    accentClass: string;
+    tone: IconTileTone;
+    icon: React.ReactNode;
     progress?: number;
     progressLabel?: string;
     highlight?: boolean;
@@ -231,33 +248,43 @@ function KpiCard({
     return (
         <div
             className={cn(
-                'relative overflow-hidden rounded-3xl border bg-white p-5 shadow-sm transition-transform duration-200 hover:-translate-y-0.5 dark:bg-[#0B222C]',
+                'relative overflow-hidden rounded-[24px] border bg-white p-4 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)] transition-transform duration-200 hover:-translate-y-0.5 dark:bg-[#15131F] sm:rounded-[26px] sm:p-5',
                 highlight
-                    ? 'border-[#5CCAC0]/60 ring-1 ring-[#5CCAC0]/25 dark:border-[#8BE6DC]/40'
-                    : 'border-[#DCEBEB] dark:border-[#8BE6DC]/15',
+                    ? 'border-emerald-300/90 ring-2 ring-emerald-400/20 dark:border-emerald-500/40'
+                    : 'border-slate-200/85 dark:border-white/10',
             )}
         >
-            <div className={cn('absolute inset-x-0 top-0 h-1 bg-gradient-to-r', accentClass)} />
-            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#4A6670] dark:text-[#94B8C2]">
-                {label}
+            <div className="flex items-start justify-between gap-2">
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-400 sm:text-[11px] dark:text-slate-500">
+                    {label}
+                </p>
+                <IconTile tone={tone} size="sm">
+                    {icon}
+                </IconTile>
+            </div>
+            <p
+                className="mt-2 truncate text-[16px] font-extrabold tracking-[-0.025em] text-slate-900 tabular-nums sm:hidden dark:text-white"
+                title={value}
+            >
+                {compactValue}
             </p>
             <p
-                className="mt-2 truncate text-xl font-extrabold tracking-[-0.025em] text-[#08222B] tabular-nums dark:text-white"
+                className="mt-2 hidden truncate text-xl font-extrabold tracking-[-0.025em] text-slate-900 tabular-nums sm:block dark:text-white"
                 title={value}
             >
                 {value}
             </p>
-            <p className="mt-1 text-xs font-medium text-[#4A6670] dark:text-[#94B8C2]">{sub}</p>
+            <p className="mt-1 truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400">{sub}</p>
 
             {typeof progress === 'number' && (
-                <div className="mt-3.5">
-                    <div className="flex items-center justify-between text-[11px] font-bold text-[#14535E] dark:text-[#8BE6DC]">
-                        <span>Progres Serapan</span>
-                        <span className="tabular-nums">{progressLabel}</span>
+                <div className="mt-3">
+                    <div className="flex items-center justify-between gap-1 text-[10.5px] font-bold text-emerald-700 sm:text-[11px] dark:text-lime-300">
+                        <span className="truncate">Serapan</span>
+                        <span className="shrink-0 tabular-nums">{progressLabel}</span>
                     </div>
-                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#E8F3F3] dark:bg-white/10">
+                    <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
                         <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#14535E] to-[#5CCAC0] dark:from-[#5CCAC0] dark:to-[#8BE6DC]"
+                            className="h-full rounded-full bg-gradient-to-r from-[#047857] via-emerald-500 to-lime-400"
                             style={{ width: `${progress}%` }}
                         />
                     </div>
@@ -309,7 +336,7 @@ function PublicDonutChart({
                     fill="none"
                     stroke="currentColor"
                     strokeWidth={strokeWidth}
-                    className="text-[#EAF4F4] dark:text-white/10"
+                    className="text-slate-100 dark:text-white/10"
                 />
                 {segments.map((seg) => (
                     <circle
@@ -327,10 +354,10 @@ function PublicDonutChart({
                 ))}
             </svg>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#4A6670] dark:text-[#94B8C2]">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                     Total
                 </span>
-                <span className="mt-0.5 text-xs font-extrabold text-[#08222B] tabular-nums dark:text-white">
+                <span className="mt-0.5 text-xs font-extrabold text-slate-900 tabular-nums dark:text-white">
                     {formatCompactRupiah(total)}
                 </span>
             </div>
@@ -361,31 +388,36 @@ function PublicMonthlyChart({
     return (
         <div>
             <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                    <h3 className="text-base font-extrabold text-[#08222B] dark:text-white">
-                        Tren Realisasi Belanja Bulanan
-                    </h3>
-                    <p className="mt-0.5 text-xs text-[#4A6670] dark:text-[#94B8C2]">
-                        Pergeseran penyerapan anggaran per bulan ({periodeLabel})
-                    </p>
+                <div className="flex items-center gap-2.5">
+                    <IconTile tone="mint" size="sm">
+                        <TrendingUp />
+                    </IconTile>
+                    <div>
+                        <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                            Tren Realisasi Belanja Bulanan
+                        </h3>
+                        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                            Pergeseran penyerapan anggaran per bulan ({periodeLabel})
+                        </p>
+                    </div>
                 </div>
-                <div className="rounded-2xl border border-[#DCEBEB] bg-[#F4FAFA] px-3.5 py-2 text-xs font-semibold text-[#08222B] dark:border-white/10 dark:bg-white/[0.05] dark:text-white">
+                <div className="w-full rounded-2xl border border-slate-200/80 bg-slate-50/90 px-3.5 py-2 text-xs font-semibold text-slate-800 sm:w-auto dark:border-white/10 dark:bg-white/[0.05] dark:text-white">
                     {activeItem ? (
                         <span>
                             Bulan <strong>{activeItem.label}</strong>:{' '}
-                            <strong className="text-[#14535E] tabular-nums dark:text-[#8BE6DC]">
+                            <strong className="text-emerald-700 tabular-nums dark:text-lime-300">
                                 {formatRupiah(activeItem.nominal)}
                             </strong>
                         </span>
                     ) : (
-                        <span className="text-[#4A6670] dark:text-[#94B8C2]">
-                            Arahkan kursor pada batang bulan untuk melihat rincian nominal
+                        <span className="text-slate-500 dark:text-slate-400">
+                            Ketuk atau arahkan kursor ke batang bulan untuk rincian nominal
                         </span>
                     )}
                 </div>
             </div>
 
-            <div className="mt-5 overflow-x-auto">
+            <div className="sikas-scroll mt-5 overflow-x-auto pb-1">
                 <svg
                     viewBox={`0 0 ${svgWidth} ${svgHeight}`}
                     className="h-[200px] w-full min-w-[540px]"
@@ -394,12 +426,12 @@ function PublicMonthlyChart({
                 >
                     <defs>
                         <linearGradient id="publicBarGradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#5CCAC0" />
-                            <stop offset="100%" stopColor="#14535E" />
+                            <stop offset="0%" stopColor="#34d399" />
+                            <stop offset="100%" stopColor="#047857" />
                         </linearGradient>
                         <linearGradient id="publicBarPeakGradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#8BE6DC" />
-                            <stop offset="100%" stopColor="#0E5A68" />
+                            <stop offset="0%" stopColor="#a3e635" />
+                            <stop offset="100%" stopColor="#065f46" />
                         </linearGradient>
                     </defs>
 
@@ -420,6 +452,7 @@ function PublicMonthlyChart({
                                 tabIndex={0}
                                 role="button"
                                 aria-label={`Bulan ${item.label}: ${formatRupiah(item.nominal)}`}
+                                onClick={() => setHoveredBulan((prev) => (prev === item.bulan ? null : item.bulan))}
                                 onMouseEnter={() => setHoveredBulan(item.bulan)}
                                 onMouseLeave={() => setHoveredBulan(null)}
                                 onFocus={() => setHoveredBulan(item.bulan)}
@@ -435,7 +468,7 @@ function PublicMonthlyChart({
                                     fill="currentColor"
                                     className={cn(
                                         'transition-opacity duration-200',
-                                        isHovered ? 'text-[#8BE6DC]/15 opacity-100' : 'opacity-0',
+                                        isHovered ? 'text-emerald-400/15 opacity-100' : 'opacity-0',
                                     )}
                                 />
                                 <rect
@@ -461,7 +494,7 @@ function PublicMonthlyChart({
                                         fontSize="10.5"
                                         fontWeight="700"
                                         fill="currentColor"
-                                        className="text-[#14535E] dark:text-[#8BE6DC]"
+                                        className="text-emerald-700 dark:text-lime-300"
                                     >
                                         {formatCompactRupiah(item.nominal).replace('Rp ', '')}
                                     </text>
@@ -475,8 +508,8 @@ function PublicMonthlyChart({
                                     fill="currentColor"
                                     className={
                                         isHovered
-                                            ? 'text-[#14535E] dark:text-[#8BE6DC]'
-                                            : 'text-[#4A6670] dark:text-[#94B8C2]'
+                                            ? 'text-emerald-700 dark:text-lime-300'
+                                            : 'text-slate-500 dark:text-slate-400'
                                     }
                                 >
                                     {item.label}

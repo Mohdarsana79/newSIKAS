@@ -8,11 +8,15 @@ use App\Models\RefBarang;
 use App\Models\RefSatuan;
 use App\Models\RekeningBelanja;
 use App\Models\Rkas;
+use App\Models\RkasPergeseran;
 use App\Models\RkasPerubahan;
 use App\Services\ArkasEngineService;
 use App\Services\ArkasRkasSyncService;
+use App\Services\PenganggaranApprovalService;
 use App\Services\ReferensiKodeService;
-use App\Support\PdfPaperHelper; // Added Log
+use App\Services\RkasPergeseranService;
+use App\Services\SmartNotificationService; // Added Log
+use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -62,7 +66,10 @@ class RkasPerubahanController extends Controller
 
     public function index(Request $request, $id)
     {
-        $penganggaran = ($this->Penganggaran)::with('persetujuanUser:id,name,role')->findOrFail($id);
+        $penganggaran = ($this->Penganggaran)::with([
+            'persetujuanPerubahanUser:id,name,role',
+            'diajukanPerubahanUser:id,name,role',
+        ])->findOrFail($id);
         $penganggaran->setAttribute('sumber_dana', VariantConfig::title($this->variant));
 
         $tahunAnggaran = (int) $penganggaran->tahun_anggaran;
@@ -137,14 +144,19 @@ class RkasPerubahanController extends Controller
         }
 
         $reviewableType = $this->RkasPerubahan;
+        $pergeseranService = app(RkasPergeseranService::class);
 
         // Transform items for frontend
-        $items = $itemsRaw->map(function ($item) use ($reviewableType) {
+        $items = $itemsRaw->map(function ($item) use ($reviewableType, $pergeseranService) {
+            $kodeRekening = $item->rekeningBelanja?->kode_rekening ?? '';
+
             return [
                 'id' => $item->id,
                 'program' => $item->kodeKegiatan->program ?? '-',
                 'kegiatan' => $item->kodeKegiatan->sub_program ?? '-',
                 'rekening' => $item->rekeningBelanja ? ($item->rekeningBelanja->kode_rekening.' - '.$item->rekeningBelanja->rincian_objek) : '-',
+                'kode_rekening' => $kodeRekening,
+                'pergeseran_category' => $pergeseranService->classifyRekening($kodeRekening, $item->rekeningBelanja?->kategori),
                 'uraian' => $item->uraian,
                 'uraian_arkas' => $item->uraian_arkas,
                 'id_barang_arkas' => $item->id_barang_arkas,
@@ -154,6 +166,7 @@ class RkasPerubahanController extends Controller
                 'harga' => number_format($item->harga_satuan, 0, ',', '.'),
                 'harga_satuan_raw' => $item->harga_satuan, // Added for frontend edit
                 'total' => number_format($item->jumlah * $item->harga_satuan, 0, ',', '.'),
+                'total_raw' => round(((int) $item->jumlah) * ((float) $item->harga_satuan), 2),
                 'bulan' => $item->bulan,
                 'kode_id' => $item->kode_id, // For Edit
                 'kode_rekening_id' => $item->kode_rekening_id, // For Edit
@@ -191,15 +204,13 @@ class RkasPerubahanController extends Controller
                 'referensi_prev_year' => $referensiPrevYear,
                 'tahun' => (string) $penganggaran->tahun_anggaran,
                 'pagu_total' => number_format($paguAnggaran, 0, ',', '.'),
+                'pagu_total_raw' => (float) $paguAnggaran,
                 'sumber_dana' => VariantConfig::title($this->variant).' (Perubahan)',
                 'status' => 'Aktif',
-                'status_persetujuan' => $penganggaran->status_persetujuan ?? 'draft',
-                'persetujuan_user' => $penganggaran->persetujuanUser ? [
-                    'id' => $penganggaran->persetujuanUser->id,
-                    'name' => $penganggaran->persetujuanUser->name,
-                ] : null,
-                'tanggal_persetujuan' => $penganggaran->tanggal_persetujuan?->format('d/m/Y H:i'),
-                'catatan_persetujuan' => $penganggaran->catatan_persetujuan,
+                ...app(PenganggaranApprovalService::class)->buildBannerPayload(
+                    $penganggaran,
+                    PenganggaranApprovalService::SCOPE_RKAS_PERUBAHAN,
+                ),
                 'tahap_1' => [
                     'periode' => 'Januari - Juni',
                     'persen' => $paguAnggaran > 0 ? number_format(($totalTahap1 / $paguAnggaran) * 100, 2).'%' : '0.00%',
@@ -227,6 +238,22 @@ class RkasPerubahanController extends Controller
                 'kategori' => $r->kategori,
             ]),
             'satuanOptions' => RefSatuan::activeOptions(),
+            'activePergeseran' => $pergeseranService->getActivePayload(
+                $this->variant,
+                RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+                (int) $penganggaran->id,
+            ),
+            'pendingPergeseran' => $pergeseranService->getPendingPayload(
+                $this->variant,
+                RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+                (int) $penganggaran->id,
+            ),
+            'hasKepalaSekolahApprover' => $pergeseranService->hasKepalaSekolahApprover($request->user()?->id),
+            'pergeseranHistoryCount' => $pergeseranService->getHistoryCount(
+                $this->variant,
+                RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+                (int) $penganggaran->id,
+            ),
         ]);
     }
 
@@ -237,6 +264,16 @@ class RkasPerubahanController extends Controller
         ]);
 
         $penganggaranId = $request->penganggaran_id;
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS,
+            (int) $penganggaranId,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            (int) $penganggaranId,
+            PenganggaranApprovalService::SCOPE_RKAS,
+        );
 
         // Cek jika sudah ada data perubahan
         $count = ($this->RkasPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)->count();
@@ -290,6 +327,16 @@ class RkasPerubahanController extends Controller
 
         // We need `penganggaran_id`. Let's find it using tahun_anggaran
         $penganggaran = ($this->Penganggaran)::where('tahun_anggaran', $request->tahun_anggaran)->firstOrFail();
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+            (int) $penganggaran->id,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            (int) $penganggaran->id,
+            PenganggaranApprovalService::SCOPE_RKAS_PERUBAHAN,
+        );
         $tahunAnggaran = (int) $penganggaran->tahun_anggaran;
 
         $validated = $request->validate([
@@ -456,6 +503,17 @@ class RkasPerubahanController extends Controller
         $target = ($this->RkasPerubahan)::findOrFail($id);
 
         $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+        $penganggaranId = (int) $target->{$penganggaranFk};
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+            $penganggaranId,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            $penganggaranId,
+            PenganggaranApprovalService::SCOPE_RKAS_PERUBAHAN,
+        );
         $penganggaran = ($this->Penganggaran)::find($target->{$penganggaranFk});
         $tahunAnggaran = (int) ($penganggaran->tahun_anggaran ?? $request->input('tahun_anggaran', date('Y')));
 
@@ -609,6 +667,16 @@ class RkasPerubahanController extends Controller
     public function destroyPenganggaran($id)
     {
         // $id is penganggaran_id
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+            (int) $id,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            (int) $id,
+            PenganggaranApprovalService::SCOPE_RKAS_PERUBAHAN,
+        );
 
         // Validasi BKU (Khusus Tahap 2 / Juli - Desember)
         $hasBkuPerubahan = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $id)
@@ -622,12 +690,42 @@ class RkasPerubahanController extends Controller
         ($this->RkasPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $id)->delete();
         ($this->RekamanPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $id)->delete(); // Also clean logs? Optional but good for clean start.
 
+        $penganggaran = ($this->Penganggaran)::find($id);
+        if ($penganggaran) {
+            $penganggaran->update([
+                'status_persetujuan_perubahan' => PenganggaranApprovalService::STATUS_DRAFT,
+                'diajukan_perubahan_oleh' => null,
+                'tanggal_pengajuan_perubahan' => null,
+                'catatan_pengajuan_perubahan' => null,
+                'disahkan_otomatis_perubahan' => false,
+                'persetujuan_perubahan_oleh' => null,
+                'tanggal_persetujuan_perubahan' => null,
+                'catatan_persetujuan_perubahan' => null,
+            ]);
+            app(SmartNotificationService::class)->clearNotificationsForPenganggaranSubmission(
+                $this->variant,
+                (int) $id,
+                PenganggaranApprovalService::SCOPE_RKAS_PERUBAHAN,
+            );
+        }
+
         return redirect()->back()->with('success', 'Semua data RKAS Perubahan berhasil dihapus');
     }
 
     public function deleteAll($id)
     {
         $target = ($this->RkasPerubahan)::findOrFail($id);
+        $penganggaranId = (int) $target->{VariantConfig::penganggaranFk($this->variant)};
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+            $penganggaranId,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            $penganggaranId,
+            PenganggaranApprovalService::SCOPE_RKAS_PERUBAHAN,
+        );
 
         // Validasi BKU
         $bkuSpentVolume = $this->getBkuSpentVolume($target);
@@ -3066,6 +3164,16 @@ class RkasPerubahanController extends Controller
      */
     public function pullArkasRkasPerubahan(Request $request, $id, ArkasRkasSyncService $syncService)
     {
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS_PERUBAHAN,
+            (int) $id,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            (int) $id,
+            PenganggaranApprovalService::SCOPE_RKAS_PERUBAHAN,
+        );
         if (! $this->RkasPerubahan || ! class_exists($this->RkasPerubahan)) {
             return redirect()->back()->withErrors([
                 'message' => 'Fitur RKAS Perubahan tidak tersedia untuk varian ini.',

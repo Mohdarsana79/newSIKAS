@@ -14,6 +14,7 @@ import PillTabs from '@/Components/ui/PillTabs';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import EmptyState from '@/Components/ui/EmptyState';
+import MobileSekolahProfileView from '@/Components/Mobile/MobileSekolahProfileView';
 
 interface Sekolah {
     id: number;
@@ -135,7 +136,20 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
         <AuthenticatedLayout>
             <Head title="Profil Sekolah" />
 
-            <div className="space-y-4">
+            <div className="space-y-3 md:space-y-4">
+                <MobileSekolahProfileView
+                    sekolah={sekolah}
+                    activeTab={activeTab}
+                    onChangeTab={setActiveTab}
+                    kopImageError={kopImageError}
+                    onKopImageError={() => setKopImageError(true)}
+                    onOpenEditModal={() => setIsModalOpen(true)}
+                    onOpenPreviewKop={() => setIsPreviewOpen(true)}
+                    onOpenUploadKop={() => setIsUploadOpen(true)}
+                    onDeleteKop={handleDeleteKop}
+                />
+
+                <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -428,8 +442,9 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                         </div>
                     </div>
                 )}
+                </div>
 
-                {/* TAB 2: PENGATURAN KOP SURAT (TIPTAP BUILDER) */}
+                {/* TAB 2: PENGATURAN KOP SURAT (TIPTAP BUILDER - SATU INSTANCE MOBILE & DESKTOP) */}
                 {activeTab === 'kop' && (
                     <div className="animate-rise">
                         {sekolah ? (

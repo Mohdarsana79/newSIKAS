@@ -8,8 +8,10 @@ import TextInput from '@/Components/TextInput';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
+import { TAP_CARD } from '@/lib/mobileMotion';
 import type { ModulePermissionLevel, PermissionMatrixData } from '@/types';
 import { router, useForm } from '@inertiajs/react';
+import { motion } from 'framer-motion';
 import {
     AlertTriangle,
     CheckCircle2,
@@ -127,8 +129,136 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
 
     return (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            {/* Daftar Kartu Role di Kiri */}
-            <div className="lg:col-span-4">
+            {/* Mobile Horizontal Role Selector Strip (< lg) */}
+            <div className="space-y-2.5 lg:hidden">
+                <div className="flex items-center justify-between gap-2 px-1">
+                    <div>
+                        <h2 className="text-[13px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            Pilih Role ({roles.length})
+                        </h2>
+                        <p className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                            Geser dan ketuk role untuk menyunting izinnya
+                        </p>
+                    </div>
+                    <PrimaryButton
+                        type="button"
+                        onClick={() => {
+                            createRoleForm.clearErrors();
+                            setShowCreateRoleModal(true);
+                        }}
+                        className="min-h-[42px] shrink-0 !px-3.5 !py-2 !text-[11px]"
+                    >
+                        <Plus className="mr-1 h-3.5 w-3.5" />
+                        Role Baru
+                    </PrimaryButton>
+                </div>
+
+                <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1.5">
+                    {roles.map((role) => {
+                        const selected = activeRole?.id === role.id;
+                        const writeMods = Object.values(role.permissions.modules).filter(
+                            (lvl) => lvl === 'write',
+                        ).length;
+                        const readMods = Object.values(role.permissions.modules).filter(
+                            (lvl) => lvl === 'read',
+                        ).length;
+                        const writePct = Math.round((writeMods / totalMods) * 100);
+                        const readPct = Math.round((readMods / totalMods) * 100);
+
+                        const tileTone =
+                            role.slug === 'bendahara'
+                                ? 'violet'
+                                : role.slug === 'kepala_sekolah'
+                                  ? 'mint'
+                                  : 'sky';
+
+                        return (
+                            <motion.div
+                                key={role.id}
+                                whileTap={TAP_CARD}
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => setSelectedRoleId(role.id)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                        e.preventDefault();
+                                        setSelectedRoleId(role.id);
+                                    }
+                                }}
+                                className={`flex w-[228px] shrink-0 cursor-pointer flex-col justify-between gap-2.5 rounded-[22px] border p-3.5 transition-all ${
+                                    selected
+                                        ? 'border-lime-400 bg-gradient-to-br from-lime-100/80 via-white to-pastel-lavender/45 shadow-card ring-2 ring-lime-300/60 dark:border-lime-400/60 dark:from-lime-400/15 dark:via-[#191726] dark:to-brand-500/10'
+                                        : 'border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#1b182a]'
+                                }`}
+                            >
+                                <div className="flex items-start justify-between gap-2">
+                                    <div className="flex min-w-0 items-center gap-2.5">
+                                        <IconTile tone={selected ? 'lime' : tileTone} size="sm">
+                                            <Shield />
+                                        </IconTile>
+                                        <div className="min-w-0">
+                                            <p className="truncate text-[12.5px] font-extrabold text-slate-900 dark:text-white">
+                                                {role.name}
+                                            </p>
+                                            <code className="block truncate text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                                                {role.slug}
+                                            </code>
+                                        </div>
+                                    </div>
+
+                                    {!role.is_system && role.users_count === 0 ? (
+                                        <button
+                                            type="button"
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setRoleToDelete(role);
+                                            }}
+                                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-rose-200/80 bg-rose-50 text-rose-500 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300"
+                                            title="Hapus Role"
+                                            aria-label={`Hapus role ${role.name}`}
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                        </button>
+                                    ) : (
+                                        <span className="sikas-num inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                                            {role.is_system ? <Lock className="h-2.5 w-2.5" /> : <Users className="h-2.5 w-2.5" />}
+                                            {role.users_count}
+                                        </span>
+                                    )}
+                                </div>
+
+                                <div className="space-y-1">
+                                    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-white/10">
+                                        {writePct > 0 && (
+                                            <div
+                                                className="h-full bg-gradient-to-r from-lime-400 to-lime-500"
+                                                style={{ width: `${writePct}%` }}
+                                            />
+                                        )}
+                                        {readPct > 0 && (
+                                            <div
+                                                className="h-full bg-gradient-to-r from-sky-400 to-sky-500"
+                                                style={{ width: `${readPct}%` }}
+                                            />
+                                        )}
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10px] font-bold text-slate-500 dark:text-slate-400">
+                                        <span className="sikas-num">
+                                            {writeMods} kelola · {readMods} lihat
+                                        </span>
+                                        <span className="sikas-num">
+                                            {writeMods + readMods}/{catalog.modules.length}
+                                        </span>
+                                    </div>
+                                </div>
+                            </motion.div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* Daftar Kartu Role di Kiri (Desktop >= lg) */}
+            <div className="hidden lg:col-span-4 lg:block">
                 <Surface
                     title="Daftar Role"
                     subtitle="Pilih role di bawah untuk mengatur izin fitur."
@@ -273,7 +403,11 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                 </IconTile>
                             }
                             actions={
-                                <PrimaryButton type="submit" disabled={savingRole}>
+                                <PrimaryButton
+                                    type="submit"
+                                    disabled={savingRole}
+                                    className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                >
                                     <Save className="mr-1.5 h-4 w-4" />
                                     {savingRole ? 'Menyimpan...' : 'Simpan Pengaturan Role'}
                                 </PrimaryButton>
@@ -281,50 +415,50 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                         >
                             <div className="space-y-4">
                                 {/* 3 Kartu Mini Ringkasan Akses Role */}
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                    <div className="flex items-center gap-3 rounded-2xl border border-lime-300/70 bg-lime-50/60 p-3 dark:border-lime-400/25 dark:bg-lime-400/[0.06]">
+                                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+                                    <div className="flex items-center gap-2.5 rounded-2xl border border-lime-300/70 bg-lime-50/60 p-3 dark:border-lime-400/25 dark:bg-lime-400/[0.06]">
                                         <IconTile tone="lime" size="sm">
                                             <CheckCircle2 />
                                         </IconTile>
-                                        <div>
-                                            <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-slate-500 sm:text-[10px] dark:text-slate-400">
                                                 KELOLA PENUH
                                             </p>
-                                            <p className="sikas-num text-[16px] font-extrabold text-slate-900 dark:text-white">
+                                            <p className="sikas-num text-[15px] font-extrabold text-slate-900 sm:text-[16px] dark:text-white">
                                                 {activeWriteCount}{' '}
-                                                <span className="text-[11px] font-semibold text-slate-500">
-                                                    / {catalog.modules.length} modul
+                                                <span className="text-[10.5px] font-semibold text-slate-500">
+                                                    / {catalog.modules.length}
                                                 </span>
                                             </p>
                                         </div>
                                     </div>
 
-                                    <div className="flex items-center gap-3 rounded-2xl border border-sky/25 bg-pastel-sky/40 p-3 dark:border-sky/25 dark:bg-sky/[0.06]">
+                                    <div className="flex items-center gap-2.5 rounded-2xl border border-sky/25 bg-pastel-sky/40 p-3 dark:border-sky/25 dark:bg-sky/[0.06]">
                                         <IconTile tone="sky" size="sm">
                                             <Eye />
                                         </IconTile>
-                                        <div>
-                                            <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
-                                                LIHAT SAJA (READ)
+                                        <div className="min-w-0">
+                                            <p className="truncate text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-slate-500 sm:text-[10px] dark:text-slate-400">
+                                                LIHAT SAJA
                                             </p>
-                                            <p className="sikas-num text-[16px] font-extrabold text-slate-900 dark:text-white">
+                                            <p className="sikas-num text-[15px] font-extrabold text-slate-900 sm:text-[16px] dark:text-white">
                                                 {activeReadCount}{' '}
-                                                <span className="text-[11px] font-semibold text-slate-500">
-                                                    / {catalog.modules.length} modul
+                                                <span className="text-[10.5px] font-semibold text-slate-500">
+                                                    / {catalog.modules.length}
                                                 </span>
                                             </p>
                                         </div>
                                     </div>
 
-                                    <div className="flex items-center gap-3 rounded-2xl border border-brand-200/70 bg-pastel-lavender/40 p-3 dark:border-brand-400/25 dark:bg-brand-500/[0.06]">
+                                    <div className="col-span-2 flex items-center gap-3 rounded-2xl border border-brand-200/70 bg-pastel-lavender/40 p-3 sm:col-span-1 dark:border-brand-400/25 dark:bg-brand-500/[0.06]">
                                         <IconTile tone="violet" size="sm">
                                             <ShieldCheck />
                                         </IconTile>
-                                        <div>
-                                            <p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
                                                 KEWENANGAN RKAS
                                             </p>
-                                            <p className="sikas-num text-[16px] font-extrabold text-slate-900 dark:text-white">
+                                            <p className="sikas-num text-[15px] font-extrabold text-slate-900 sm:text-[16px] dark:text-white">
                                                 {activeAbilitiesCount}{' '}
                                                 <span className="text-[11px] font-semibold text-slate-500">
                                                     / {catalog.abilities.length} aktif
@@ -342,7 +476,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                             id="active_role_name"
                                             value={roleName}
                                             onChange={(e) => setRoleName(e.target.value)}
-                                            className="mt-1 block w-full"
+                                            className="mt-1 block min-h-[44px] w-full sm:min-h-0"
                                             required
                                         />
                                     </div>
@@ -352,7 +486,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                             id="active_role_desc"
                                             value={roleDesc}
                                             onChange={(e) => setRoleDesc(e.target.value)}
-                                            className="mt-1 block w-full"
+                                            className="mt-1 block min-h-[44px] w-full sm:min-h-0"
                                             placeholder="Tugas atau ruang lingkup role ini"
                                         />
                                     </div>
@@ -365,6 +499,17 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                     lockAdminModule={activeRole.slug === 'bendahara'}
                                     disabled={savingRole}
                                 />
+
+                                <div className="pt-1 lg:hidden">
+                                    <PrimaryButton
+                                        type="submit"
+                                        disabled={savingRole}
+                                        className="min-h-[44px] w-full justify-center"
+                                    >
+                                        <Save className="mr-1.5 h-4 w-4" />
+                                        {savingRole ? 'Menyimpan...' : 'Simpan Pengaturan Role'}
+                                    </PrimaryButton>
+                                </div>
                             </div>
                         </Surface>
                     </form>
@@ -379,14 +524,14 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
             >
                 <form
                     onSubmit={handleCreateRole}
-                    className="relative flex max-h-[90vh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
+                    className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
                 >
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-12 -top-16 h-40 w-40 rounded-full bg-lime-400/20 blur-3xl" />
                         <div className="absolute -bottom-16 -left-12 h-40 w-40 rounded-full bg-brand-500/15 blur-3xl" />
                     </div>
 
-                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-5 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-4 sm:px-6 sm:py-5 dark:border-white/5">
                         <div className="flex min-w-0 items-start gap-3">
                             <IconTile tone="lime" size="lg">
                                 <Shield />
@@ -403,21 +548,21 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                         <button
                             type="button"
                             onClick={() => !createRoleForm.processing && setShowCreateRoleModal(false)}
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 sm:h-7 sm:w-7 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
                             aria-label="Tutup"
                         >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </button>
                     </div>
 
-                    <div className="relative space-y-4 px-6 py-5">
+                    <div className="sikas-scroll relative min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <div>
                             <InputLabel htmlFor="new_role_name" value="Nama Role" />
                             <TextInput
                                 id="new_role_name"
                                 value={createRoleForm.data.name}
                                 onChange={(e) => createRoleForm.setData('name', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="Contoh: Operator Tata Usaha"
                                 required
                             />
@@ -430,7 +575,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                 id="new_role_slug"
                                 value={createRoleForm.data.slug}
                                 onChange={(e) => createRoleForm.setData('slug', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="Otomatis dari nama jika dikosongkan (mis. operator_tu)"
                             />
                             <InputError message={createRoleForm.errors.slug} className="mt-1" />
@@ -442,21 +587,25 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                 id="new_role_desc"
                                 value={createRoleForm.data.description}
                                 onChange={(e) => createRoleForm.setData('description', e.target.value)}
-                                className="mt-1 block w-full"
+                                className="mt-1 block min-h-[44px] w-full"
                                 placeholder="Ringkasan kewenangan role ini"
                             />
                             <InputError message={createRoleForm.errors.description} className="mt-1" />
                         </div>
                     </div>
 
-                    <div className="relative flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
                         <SecondaryButton
                             onClick={() => setShowCreateRoleModal(false)}
                             disabled={createRoleForm.processing}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
                         >
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton disabled={createRoleForm.processing}>
+                        <PrimaryButton
+                            disabled={createRoleForm.processing}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
                             {createRoleForm.processing ? 'Membuat...' : 'Buat Role'}
                         </PrimaryButton>
                     </div>
@@ -465,12 +614,12 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
 
             {/* Modal Hapus Role Custom */}
             <Modal show={Boolean(roleToDelete)} onClose={() => !deletingRole && setRoleToDelete(null)} maxWidth="sm">
-                <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+                <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-12 -top-16 h-36 w-36 rounded-full bg-rose-500/20 blur-3xl" />
                     </div>
 
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                         <div className="flex items-center gap-3">
                             <IconTile tone="rose" size="md">
                                 <AlertTriangle />
@@ -484,19 +633,35 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                 </p>
                             </div>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => !deletingRole && setRoleToDelete(null)}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 sm:h-7 sm:w-7 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
+                            aria-label="Tutup"
+                        >
+                            <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                        </button>
                     </div>
-                    <div className="relative space-y-4 px-6 py-5">
+                    <div className="sikas-scroll relative min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <p className="text-[12px] font-medium text-slate-600 dark:text-slate-300">
                             Yakin ingin menghapus role <strong className="font-extrabold">{roleToDelete?.name}</strong>?
                         </p>
-                        <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
-                            <SecondaryButton onClick={() => setRoleToDelete(null)} disabled={deletingRole}>
-                                Batal
-                            </SecondaryButton>
-                            <DangerButton onClick={confirmDeleteRole} disabled={deletingRole}>
-                                {deletingRole ? 'Menghapus...' : 'Ya, Hapus Role'}
-                            </DangerButton>
-                        </div>
+                    </div>
+                    <div className="relative flex shrink-0 items-center justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                        <SecondaryButton
+                            onClick={() => setRoleToDelete(null)}
+                            disabled={deletingRole}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
+                            Batal
+                        </SecondaryButton>
+                        <DangerButton
+                            onClick={confirmDeleteRole}
+                            disabled={deletingRole}
+                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                        >
+                            {deletingRole ? 'Menghapus...' : 'Ya, Hapus Role'}
+                        </DangerButton>
                     </div>
                 </div>
             </Modal>

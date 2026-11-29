@@ -1,7 +1,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head } from '@inertiajs/react';
 import axios from 'axios';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import IconTile from '@/Components/ui/IconTile';
@@ -11,6 +11,8 @@ import PrimaryButton from '@/Components/PrimaryButton';
 import SecondaryButton from '@/Components/SecondaryButton';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
+import MobileNetworkSettingsView, { type NetworkFeedbackState } from '@/Components/Mobile/MobileNetworkSettingsView';
+import { extractAxiosErrorData, extractAxiosErrorMessage } from '@/lib/axiosError';
 
 export interface NetworkAccessInfo {
     port: number;
@@ -74,20 +76,59 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
     const [forceHttpsInput, setForceHttpsInput] = useState(Boolean(networkAccess.force_https));
     const [savingNetwork, setSavingNetwork] = useState(false);
     const [openingFirewall, setOpeningFirewall] = useState(false);
-    const [networkFeedback, setNetworkFeedback] = useState<{
-        tone: 'success' | 'error';
-        text: string;
-        cmd?: string | null;
-    } | null>(null);
+    const [networkFeedback, setNetworkFeedback] = useState<NetworkFeedbackState | null>(null);
+    const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+        return () => {
+            if (copyTimerRef.current) {
+                clearTimeout(copyTimerRef.current);
+            }
+        };
+    }, []);
+
+    const markCopied = (valueToCopy: string) => {
+        setCopiedValue(valueToCopy);
+        if (copyTimerRef.current) {
+            clearTimeout(copyTimerRef.current);
+        }
+        copyTimerRef.current = setTimeout(() => {
+            setCopiedValue((prev) => (prev === valueToCopy ? null : prev));
+        }, 2000);
+    };
 
     const handleCopy = async (valueToCopy: string) => {
         try {
-            await navigator.clipboard.writeText(valueToCopy);
-            setCopiedValue(valueToCopy);
-            setTimeout(() => setCopiedValue((prev) => (prev === valueToCopy ? null : prev)), 2000);
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(valueToCopy);
+                markCopied(valueToCopy);
+                return;
+            }
         } catch {
-            window.prompt('Salin teks berikut:', valueToCopy);
+            // Lanjut ke fallback execCommand (berguna di Android lewat HTTP LAN non-HTTPS)
         }
+
+        try {
+            const textarea = document.createElement('textarea');
+            textarea.value = valueToCopy;
+            textarea.setAttribute('readonly', '');
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            textarea.style.pointerEvents = 'none';
+            document.body.appendChild(textarea);
+            textarea.select();
+            textarea.setSelectionRange(0, valueToCopy.length);
+            const copied = document.execCommand('copy');
+            document.body.removeChild(textarea);
+            if (copied) {
+                markCopied(valueToCopy);
+                return;
+            }
+        } catch {
+            // Fallback terakhir ke prompt manual
+        }
+
+        window.prompt('Salin teks berikut:', valueToCopy);
     };
 
     const handleSaveNetworkSettings = async (e: React.FormEvent) => {
@@ -111,10 +152,10 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
                 text: res.data?.message || 'Pengaturan akses jaringan berhasil disimpan.',
             });
         } catch (err: unknown) {
-            const msg = axios.isAxiosError(err)
-                ? (err.response?.data as { message?: string } | undefined)?.message || 'Gagal menyimpan pengaturan jaringan.'
-                : 'Gagal menyimpan pengaturan jaringan.';
-            setNetworkFeedback({ tone: 'error', text: msg });
+            setNetworkFeedback({
+                tone: 'error',
+                text: extractAxiosErrorMessage(err, 'Gagal menyimpan pengaturan jaringan.'),
+            });
         } finally {
             setSavingNetwork(false);
         }
@@ -134,19 +175,17 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
                 text: res.data?.message || 'Port firewall berhasil dibuka.',
             });
         } catch (err: unknown) {
-            const data = axios.isAxiosError(err)
-                ? (err.response?.data as {
-                      message?: string;
-                      manual_command?: string;
-                      firewall?: NetworkAccessInfo['firewall'];
-                  } | undefined)
-                : undefined;
+            const data = extractAxiosErrorData<{
+                message?: string;
+                manual_command?: string;
+                firewall?: NetworkAccessInfo['firewall'];
+            }>(err);
             if (data?.firewall) {
                 setNetState((prev) => ({ ...prev, firewall: data.firewall! }));
             }
             setNetworkFeedback({
                 tone: 'error',
-                text: data?.message || 'Gagal membuka port firewall otomatis.',
+                text: extractAxiosErrorMessage(err, 'Gagal membuka port firewall otomatis.'),
                 cmd: data?.manual_command || null,
             });
         } finally {
@@ -168,7 +207,24 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
         <AuthenticatedLayout>
             <Head title="Pengaturan Jaringan" />
 
-            <div className="space-y-5">
+            <MobileNetworkSettingsView
+                netState={netState}
+                copiedValue={copiedValue}
+                publicUrlInput={publicUrlInput}
+                onPublicUrlChange={setPublicUrlInput}
+                forceHttpsInput={forceHttpsInput}
+                onForceHttpsChange={setForceHttpsInput}
+                savingNetwork={savingNetwork}
+                openingFirewall={openingFirewall}
+                networkFeedback={networkFeedback}
+                firewallLabel={firewallLabel}
+                hasCustomDomain={hasCustomDomain}
+                onCopy={handleCopy}
+                onOpenFirewall={handleOpenFirewall}
+                onSaveNetworkSettings={handleSaveNetworkSettings}
+            />
+
+            <div className="hidden space-y-5 md:block">
                 <PageHeader
                     title="Pengaturan Jaringan"
                     subtitle="Kelola alamat akses jaringan lokal (WiFi/LAN sekolah), izin Windows Firewall, serta domain publik / HTTPS untuk akses jarak jauh."

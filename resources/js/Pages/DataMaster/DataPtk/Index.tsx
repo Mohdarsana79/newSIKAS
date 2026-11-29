@@ -12,11 +12,13 @@ import { useEffect, useMemo, useState } from 'react';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
+import { MobileCardList, MobileListItem } from '@/Components/Mobile/MobileCardList';
 import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import ArkasYearSelect from '@/Components/Arkas/ArkasYearSelect';
 import CopyYearModal from '@/Components/DataMaster/CopyYearModal';
+import MobileDataMasterView, { MobileDataMasterCardItem } from '@/Components/Mobile/MobileDataMasterView';
 import { Copy, Edit2, Plus, RefreshCw, Search, Trash2, Users, X } from 'lucide-react';
 
 interface PtkItem {
@@ -240,11 +242,92 @@ export default function Index({
         });
     };
 
+    const mobileItems: MobileDataMasterCardItem[] = filteredData.map((item) => ({
+        id: item.id,
+        code: item.nuptk ? `NUPTK ${item.nuptk}` : item.jenis_label,
+        title: item.nama,
+        subtitle: item.formatted_uraian_arkas || item.jenis_label,
+        badgeLabel: item.is_active ? 'Aktif' : 'Nonaktif',
+        badgeTone: item.is_active ? 'mint' : 'rose',
+        extraBadges: [
+            {
+                label: item.jenis_label,
+                tone: item.jenis_ptk_arkas === 10 ? 'sky' : item.jenis_ptk_arkas === 11 ? 'amber' : 'neutral',
+            },
+            {
+                label: item.sumber === 'arkas' ? 'ARKAS' : 'Manual',
+                tone: item.sumber === 'arkas' ? 'mint' : 'violet',
+            },
+        ],
+        sheetSubtitle: `PTK Tahun ${item.tahun} • ${item.sumber === 'arkas' ? 'Sinkron ARKAS' : 'Input Manual'}`,
+        details: [
+            { label: 'NUPTK', value: item.nuptk || '-' },
+            { label: 'Kategori', value: item.jenis_label },
+            { label: 'Format Uraian RKAS', value: item.formatted_uraian_arkas || '-', fullWidth: true },
+            { label: 'Status', value: item.is_active ? 'Aktif (Tampil di RKAS)' : 'Nonaktif' },
+            { label: 'Jenis Kelamin', value: item.jenis_kelamin === 'L' ? 'Laki-laki' : item.jenis_kelamin === 'P' ? 'Perempuan' : '-' },
+        ],
+        onEdit: canWrite ? () => openEditModal(item) : undefined,
+        onDelete: canWrite ? () => setDeleteTarget(item) : undefined,
+    }));
+
     return (
         <AuthenticatedLayout>
             <Head title={`Data PTK (Guru & Tendik) ${selectedYear}`} />
 
-            <div className="space-y-5">
+            <MobileDataMasterView
+                moduleLabel="Data PTK"
+                heroSubtitle={`Guru & Tendik Honor BOSP Tahun ${selectedYear}`}
+                tone="violet"
+                selectedYear={selectedYear}
+                resolvedYears={resolvedYears}
+                countPerYear={countPerYear}
+                onYearChange={handleYearChange}
+                totalCount={currentYearStats.active_honorer}
+                totalLabel="Honorer Aktif"
+                heroMetrics={[
+                    { label: 'Guru (10)', value: currentYearStats.guru, sublabel: 'Pendidik aktif' },
+                    { label: 'Tendik (11)', value: currentYearStats.tendik, sublabel: `Total ${currentYearStats.total} PTK` },
+                ]}
+                search={search}
+                searchPlaceholder="Cari Nama, NUPTK, atau Jenis..."
+                onSearchChange={setSearch}
+                filterTabs={[
+                    { key: 'honorer', label: `Honorer (${currentYearStats.active_honorer})` },
+                    { key: 'guru', label: `Guru (${currentYearStats.guru})` },
+                    { key: 'tendik', label: `Tendik (${currentYearStats.tendik})` },
+                    { key: 'all', label: `Semua (${currentYearStats.total})` },
+                ]}
+                activeFilterTab={categoryFilter}
+                onFilterTabChange={(key) => setCategoryFilter(key as CategoryFilter)}
+                infoBanner={
+                    <div className="rounded-2xl border border-sky-200/80 bg-pastel-sky/50 px-3.5 py-2.5 text-[10.5px] font-semibold leading-relaxed text-slate-700 dark:border-sky/20 dark:bg-sky/10 dark:text-slate-200">
+                        PTK kategori <strong>Guru (10)</strong> berstatus <strong>Aktif</strong> tampil di dropdown Uraian RKAS honor (<span className="font-mono">07.12.01</span>).
+                    </div>
+                }
+                items={mobileItems}
+                filteredCount={filteredData.length}
+                currentPage={1}
+                totalPages={1}
+                onPageChange={() => {}}
+                canWrite={canWrite}
+                addLabel="Tambah PTK"
+                secondaryAction={{
+                    label: isSyncing ? 'Sync...' : 'Sync ARKAS',
+                    icon: <RefreshCw className={`h-4 w-4 ${isSyncing ? 'animate-spin' : ''}`} />,
+                    onClick: handleSyncArkas,
+                    disabled: isSyncing,
+                }}
+                onOpenCopyYear={() => {
+                    clearCopyErrors();
+                    setCopyData('target_year', String(selectedYear));
+                    setIsCopyYearModalOpen(true);
+                }}
+                onOpenAdd={openAddModal}
+                emptyTitle={`Belum ada data PTK (${selectedYear})`}
+            />
+
+            <div className="hidden space-y-5 md:block">
                 <PageHeader
                     breadcrumb={[{ label: 'Data Master' }, { label: 'Data PTK' }]}
                     title={`Data PTK (Guru & Tendik) — ${selectedYear}`}
@@ -352,6 +435,60 @@ export default function Index({
                         </IconTile>
                     }
                     contentClassName="bento-table-wrapper mx-3 mb-3"
+                    mobileCards={
+                        filteredData.length === 0 ? (
+                            <EmptyState
+                                icon={<Users className="h-6 w-6" />}
+                                title={`Belum ada data PTK (${selectedYear})`}
+                            />
+                        ) : (
+                            <MobileCardList>
+                                {filteredData.map((item, idx) => (
+                                    <MobileListItem
+                                        key={item.id}
+                                        index={idx}
+                                        tone={item.is_active ? 'mint' : 'slate'}
+                                        icon={<Users className="h-5 w-5" />}
+                                        title={item.nama}
+                                        subtitle={item.nuptk ? `NUPTK: ${item.nuptk}` : item.formatted_uraian_arkas}
+                                        badge={
+                                            <>
+                                                <StatusBadge tone={item.jenis_ptk_arkas === 10 ? 'info' : item.jenis_ptk_arkas === 11 ? 'warning' : 'neutral'} dot={false}>
+                                                    {item.jenis_label}
+                                                </StatusBadge>
+                                                <StatusBadge tone={item.sumber === 'arkas' ? 'success' : 'info'} dot={false}>
+                                                    {item.sumber === 'arkas' ? 'ARKAS' : 'Manual'}
+                                                </StatusBadge>
+                                                <StatusBadge tone={item.is_active ? 'success' : 'danger'} dot>
+                                                    {item.is_active ? 'Aktif' : 'Nonaktif'}
+                                                </StatusBadge>
+                                            </>
+                                        }
+                                        footer={
+                                            canWrite ? (
+                                                <div className="flex items-center gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => openEditModal(item)}
+                                                        className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-slate-100 px-3 py-1.5 text-[11.5px] font-extrabold text-slate-700 dark:bg-white/10 dark:text-slate-200"
+                                                    >
+                                                        <Edit2 className="h-3.5 w-3.5" /> Edit
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setDeleteTarget(item)}
+                                                        className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1 rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" /> Hapus
+                                                    </button>
+                                                </div>
+                                            ) : undefined
+                                        }
+                                    />
+                                ))}
+                            </MobileCardList>
+                        )
+                    }
                 >
                     {filteredData.length === 0 ? (
                         <div className="p-8">
@@ -454,17 +591,17 @@ export default function Index({
 
             {/* Modal Tambah / Edit PTK */}
             <Modal show={isFormModalOpen} onClose={() => !processing && closeFormModal()} maxWidth="md">
-                <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
-                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/10">
+                <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+                    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
                         <div className="flex items-center gap-3">
                             <IconTile tone="violet" size="md">
                                 <Users className="h-4 w-4" />
                             </IconTile>
-                            <div>
-                                <h2 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            <div className="min-w-0">
+                                <h2 className="text-[14.5px] sm:text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                     {editingItem ? 'Edit Data PTK' : `Tambah PTK Manual (${selectedYear})`}
                                 </h2>
-                                <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                <p className="mt-0.5 text-[10.5px] sm:text-[11px] font-medium text-slate-500 dark:text-slate-400">
                                     Data PTK aktif akan muncul di dropdown Uraian Arkas Honor RKAS Tahun {data.tahun}.
                                 </p>
                             </div>
@@ -472,14 +609,15 @@ export default function Index({
                         <button
                             type="button"
                             onClick={closeFormModal}
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white"
+                            aria-label="Tutup modal PTK"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-white/10 dark:hover:text-white"
                         >
                             <X className="h-4 w-4" />
                         </button>
                     </div>
 
-                    <form onSubmit={submitForm}>
-                        <div className="space-y-4 px-6 py-5">
+                    <form onSubmit={submitForm} className="flex min-h-0 flex-1 flex-col">
+                        <div className="sikas-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                             <div>
                                 <InputLabel htmlFor="ptk-nama" value="Nama Lengkap PTK" required />
                                 <TextInput
@@ -554,11 +692,11 @@ export default function Index({
                             </div>
                         </div>
 
-                        <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-4 dark:border-white/5 dark:bg-white/[0.02]">
-                            <SecondaryButton type="button" onClick={closeFormModal} disabled={processing}>
+                        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                            <SecondaryButton type="button" onClick={closeFormModal} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                                 Batal
                             </SecondaryButton>
-                            <PrimaryButton type="submit" disabled={processing}>
+                            <PrimaryButton type="submit" disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                                 {processing ? 'Menyimpan...' : editingItem ? 'Simpan Perubahan' : 'Simpan PTK'}
                             </PrimaryButton>
                         </div>
@@ -587,18 +725,45 @@ export default function Index({
 
             {/* Modal Konfirmasi Hapus */}
             <Modal show={Boolean(deleteTarget)} onClose={() => !processing && setDeleteTarget(null)} maxWidth="sm">
-                <div className="p-6">
-                    <h3 className="text-[15px] font-extrabold text-slate-900 dark:text-white">
-                        Hapus Data PTK?
-                    </h3>
-                    <p className="mt-2 text-[12px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
-                        Anda akan menghapus <strong className="text-slate-800 dark:text-white">{deleteTarget?.nama}</strong> dari daftar PTK Tahun {deleteTarget?.tahun}. Data RKAS yang sudah tersimpan sebelumnya tidak akan berubah.
-                    </p>
-                    <div className="mt-5 flex justify-end gap-2">
-                        <SecondaryButton type="button" onClick={() => setDeleteTarget(null)} disabled={processing}>
+                <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
+                        <div className="flex items-center gap-3">
+                            <IconTile tone="rose" size="md">
+                                <Trash2 className="h-4 w-4" />
+                            </IconTile>
+                            <div>
+                                <h3 className="text-[14.5px] font-extrabold text-slate-900 dark:text-white">
+                                    Hapus Data PTK?
+                                </h3>
+                                <p className="mt-0.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                    Konfirmasi penghapusan PTK Tahun {deleteTarget?.tahun}
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setDeleteTarget(null)}
+                            disabled={processing}
+                            aria-label="Tutup modal hapus"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10"
+                        >
+                            <X className="h-4 w-4" />
+                        </button>
+                    </div>
+
+                    <div className="px-4 py-4 sm:px-6 sm:py-5">
+                        <div className="rounded-2xl border border-rose-200/80 bg-pastel-rose/70 p-3.5 dark:border-rose-400/20 dark:bg-rose-500/10">
+                            <p className="text-[12px] font-medium leading-relaxed text-slate-700 dark:text-slate-200">
+                                Anda akan menghapus <strong className="font-extrabold text-slate-900 dark:text-white">{deleteTarget?.nama}</strong> dari daftar PTK Tahun {deleteTarget?.tahun}. Data RKAS yang sudah tersimpan sebelumnya tidak akan berubah.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5 dark:bg-white/[0.02]">
+                        <SecondaryButton type="button" onClick={() => setDeleteTarget(null)} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
-                        <DangerButton type="button" onClick={confirmDelete} disabled={processing}>
+                        <DangerButton type="button" onClick={confirmDelete} disabled={processing} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             {processing ? 'Menghapus...' : 'Ya, Hapus'}
                         </DangerButton>
                     </div>

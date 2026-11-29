@@ -36,6 +36,7 @@ use App\Http\Controllers\RekapitulasiRealisasiController;
 use App\Http\Controllers\RekeningBelanjaController;
 use App\Http\Controllers\RkasAiReviewController;
 use App\Http\Controllers\RkasController;
+use App\Http\Controllers\RkasPergeseranController;
 use App\Http\Controllers\RkasPerubahanController;
 use App\Http\Controllers\RkasReviewController;
 use App\Http\Controllers\SekolahProfileController;
@@ -53,7 +54,11 @@ Route::get('/penganggaran/check-arkas', [PenganggaranController::class, 'checkAr
 Route::resource('penganggaran', PenganggaranController::class);
 Route::patch('/penganggaran/{id}/update-tanggal-perubahan', [PenganggaranController::class, 'updateTanggalPerubahan'])->name('penganggaran.update-tanggal-perubahan');
 Route::patch('/penganggaran/{id}/update-tanggal-cetak', [PenganggaranController::class, 'updateTanggalCetak'])->name('penganggaran.update-tanggal-cetak');
+Route::post('/penganggaran/{id}/submit', [PenganggaranApprovalController::class, 'submit'])->name('penganggaran.submit');
+Route::post('/penganggaran/{id}/withdraw', [PenganggaranApprovalController::class, 'withdraw'])->name('penganggaran.withdraw');
+Route::post('/penganggaran/{id}/reopen', [PenganggaranApprovalController::class, 'reopen'])->name('penganggaran.reopen');
 Route::post('/penganggaran/{id}/approve', [PenganggaranApprovalController::class, 'approve'])->name('penganggaran.approve');
+Route::post('/penganggaran/{id}/revise', [PenganggaranApprovalController::class, 'revise'])->name('penganggaran.revise');
 Route::post('/penganggaran/{id}/unapprove', [PenganggaranApprovalController::class, 'unapprove'])->name('penganggaran.unapprove');
 Route::post('/rkas/{id}/ai-executive-review', [RkasAiReviewController::class, 'review'])->name('rkas.ai-executive-review');
 Route::post('/rkas-review/item', [RkasReviewController::class, 'store'])->name('rkas-review.store');
@@ -67,6 +72,13 @@ Route::post('/rkas/copy-previous-perubahan', [RkasController::class, 'copyPrevio
 Route::delete('/rkas/delete-group', [RkasController::class, 'destroyGroup'])->name('rkas.destroyGroup');
 
 Route::get('/rkas/{id}', [RkasController::class, 'index'])->name('rkas.index');
+Route::post('/rkas/{id}/pergeseran/start', [RkasPergeseranController::class, 'startRkas'])->name('rkas.pergeseran.start');
+Route::post('/rkas/{id}/pergeseran/submit', [RkasPergeseranController::class, 'submitRkas'])->name('rkas.pergeseran.submit');
+Route::post('/rkas/{id}/pergeseran/cancel', [RkasPergeseranController::class, 'cancelRkas'])->name('rkas.pergeseran.cancel');
+Route::post('/rkas/{id}/pergeseran/withdraw', [RkasPergeseranController::class, 'withdrawRkas'])->name('rkas.pergeseran.withdraw');
+Route::post('/rkas/{id}/pergeseran/approve', [RkasPergeseranController::class, 'approveRkas'])->name('rkas.pergeseran.approve');
+Route::post('/rkas/{id}/pergeseran/revise', [RkasPergeseranController::class, 'reviseRkas'])->name('rkas.pergeseran.revise');
+Route::get('/rkas/{id}/pergeseran/history', [RkasPergeseranController::class, 'historyRkas'])->name('rkas.pergeseran.history');
 Route::post('/rkas/{id}', [RkasController::class, 'store'])->name('rkas.store');
 Route::get('/rkas/{id}/check-arkas', [RkasController::class, 'checkArkasRkas'])->name('rkas.check-arkas');
 Route::post('/rkas/{id}/pull-arkas', [RkasController::class, 'pullArkasRkas'])->name('rkas.pull-arkas');
@@ -96,6 +108,13 @@ Route::get('/rkas/{id}/export-rp-excel', [RkasController::class, 'exportRpExcel'
 
 // RKAS Perubahan
 Route::get('/rkas-perubahan/{id}', [RkasPerubahanController::class, 'index'])->name('rkas-perubahan.index');
+Route::post('/rkas-perubahan/{id}/pergeseran/start', [RkasPergeseranController::class, 'startRkasPerubahan'])->name('rkas-perubahan.pergeseran.start');
+Route::post('/rkas-perubahan/{id}/pergeseran/submit', [RkasPergeseranController::class, 'submitRkasPerubahan'])->name('rkas-perubahan.pergeseran.submit');
+Route::post('/rkas-perubahan/{id}/pergeseran/cancel', [RkasPergeseranController::class, 'cancelRkasPerubahan'])->name('rkas-perubahan.pergeseran.cancel');
+Route::post('/rkas-perubahan/{id}/pergeseran/withdraw', [RkasPergeseranController::class, 'withdrawRkasPerubahan'])->name('rkas-perubahan.pergeseran.withdraw');
+Route::post('/rkas-perubahan/{id}/pergeseran/approve', [RkasPergeseranController::class, 'approveRkasPerubahan'])->name('rkas-perubahan.pergeseran.approve');
+Route::post('/rkas-perubahan/{id}/pergeseran/revise', [RkasPergeseranController::class, 'reviseRkasPerubahan'])->name('rkas-perubahan.pergeseran.revise');
+Route::get('/rkas-perubahan/{id}/pergeseran/history', [RkasPergeseranController::class, 'historyRkasPerubahan'])->name('rkas-perubahan.pergeseran.history');
 Route::get('/rkas-perubahan/{id}/check-arkas', [RkasPerubahanController::class, 'checkArkasRkasPerubahan'])->name('rkas-perubahan.check-arkas');
 Route::post('/rkas-perubahan/{id}/pull-arkas', [RkasPerubahanController::class, 'pullArkasRkasPerubahan'])->name('rkas-perubahan.pull-arkas');
 Route::post('/rkas-perubahan/salin', [RkasPerubahanController::class, 'salinDariRkas'])->name('rkas-perubahan.salin');

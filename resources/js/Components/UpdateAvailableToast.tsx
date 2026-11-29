@@ -113,7 +113,7 @@ export default function UpdateAvailableToast({ sidebarOpen = true }: UpdateAvail
 
     return (
         <div
-            className={`pointer-events-none fixed inset-x-3 bottom-4 z-[55] flex justify-center transition-[padding] duration-300 ease-out ${
+            className={`pointer-events-none fixed inset-x-3 bottom-[84px] lg:bottom-4 z-[55] flex justify-center transition-[padding] duration-300 ease-out ${
                 sidebarOpen ? 'lg:pl-[276px]' : 'lg:pl-[98px]'
             }`}
         >

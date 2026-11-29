@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { format } from 'date-fns';
+import { Briefcase, Building2, Coins, Cpu } from 'lucide-react';
 import { usePage } from '@inertiajs/react';
 import axios from 'axios';
 import DatePicker from '@/Components/DatePicker';
@@ -20,6 +21,7 @@ import {
     useSpjCustomTemplates,
 } from '@/Components/SpjCustomTemplate/types';
 import LaporanCustomVariablesSection from './LaporanCustomVariablesSection';
+import MobileLaporanListView, { MobileLaporanCardItem } from '@/Components/Mobile/MobileLaporanListView';
 import {
     LaporanCalculateButton,
     LaporanDeleteModal,
@@ -313,8 +315,115 @@ export default function LphTab() {
         return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(val);
     };
 
+    const handlePreviewLph = (item: LphData) => {
+        if (activeCustomTemplateId !== null) {
+            if (!libreOfficeAvailable) {
+                showToast('Preview PDF kustom memerlukan LibreOffice. Gunakan tombol DOCX.', 'error');
+                return;
+            }
+            setPreviewTitle(`Preview LPH (${activeCustomTemplate?.nama ?? 'Template Kustom'})`);
+            setSelectedPdfUrl(vroute('laporan.lph.custom.preview', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDownloadUrl(vroute('laporan.lph.custom.pdf', { id: item.id, template: activeCustomTemplateId }));
+            setPreviewCustomDocxUrl(vroute('laporan.lph.custom.docx', { id: item.id, template: activeCustomTemplateId }));
+            setIsPreviewModalOpen(true);
+            return;
+        }
+        setPreviewTitle('Preview LPH (Lampiran Hibah)');
+        setPreviewCustomDownloadUrl(null);
+        setPreviewCustomDocxUrl(null);
+        setSelectedPdfUrl(vroute('laporan.lph.pdf', item.id));
+        setIsPreviewModalOpen(true);
+    };
+
+    const mobileItems: MobileLaporanCardItem[] = data.map((item) => {
+        const semesterLabel = item.semester === '1' ? 'Semester Ganjil' : 'Semester Genap';
+        const tanggalFormatted = item.tanggal_lph
+            ? new Date(item.tanggal_lph).toLocaleDateString('id-ID')
+            : '-';
+        const totalRealisasi =
+            Number(item.belanja_operasi_realisasi || 0) +
+            Number(item.belanja_modal_peralatan_realisasi || 0) +
+            Number(item.belanja_modal_aset_realisasi || 0);
+
+        return {
+            id: item.id,
+            title: `LPH ${semesterLabel}`,
+            subtitle: `Tahun Anggaran ${item.penganggaran?.tahun_anggaran ?? '-'} • ${tanggalFormatted}`,
+            badgeLabel: item.semester === '1' ? 'Ganjil' : 'Genap',
+            badgeTone: 'violet',
+            primaryAmountLabel: 'Realisasi Belanja',
+            primaryAmount: formatCurrency(totalRealisasi),
+            metaRight: tanggalFormatted,
+            sheetSubtitle: 'Laporan Penggunaan Hibah (BOSP)',
+            sheetHeroAmount: formatCurrency(totalRealisasi),
+            sheetHeroBadge: semesterLabel,
+            details: [
+                { label: 'Tahun Anggaran', value: item.penganggaran?.tahun_anggaran || '-' },
+                { label: 'Tanggal Lapor', value: tanggalFormatted },
+                { label: 'Penerimaan Realisasi', value: formatCurrency(Number(item.penerimaan_realisasi || 0)) },
+                { label: 'Belanja Operasi', value: formatCurrency(Number(item.belanja_operasi_realisasi || 0)) },
+            ],
+            onPreviewPdf: () => handlePreviewLph(item),
+            onDownloadDocx:
+                activeCustomTemplateId !== null
+                    ? () =>
+                          window.open(
+                              vroute('laporan.lph.custom.docx', { id: item.id, template: activeCustomTemplateId }),
+                              '_blank',
+                              'noopener,noreferrer',
+                          )
+                    : undefined,
+            onEdit: () => openEdit(item),
+            onDelete: () => handleDelete(item.id),
+        };
+    });
+
+    const sumRealisasiLph = data.reduce(
+        (sum, item) =>
+            sum +
+            Number(item.belanja_operasi_realisasi || 0) +
+            Number(item.belanja_modal_peralatan_realisasi || 0) +
+            Number(item.belanja_modal_aset_realisasi || 0),
+        0,
+    );
+    const sumPenerimaanLph = data.reduce((sum, item) => sum + Number(item.penerimaan_realisasi || 0), 0);
+
     return (
         <div className="space-y-4">
+            <MobileLaporanListView
+                docCode="LPH"
+                docTitle="Daftar LPH"
+                docSubtitle="Laporan Penggunaan Hibah (BOSP) per semester"
+                tone="violet"
+                heroPrimaryValue={formatCurrency(sumRealisasiLph)}
+                heroPrimaryLabel="Total Realisasi Belanja (Halaman Ini)"
+                heroMetrics={[
+                    { label: 'Penerimaan Realisasi', value: formatCurrency(sumPenerimaanLph), sublabel: `${data.length} LPH` },
+                    { label: 'Halaman Aktif', value: `Hal ${page} / ${lastPage}`, sublabel: 'Semester Ganjil/Genap' },
+                ]}
+                search={search}
+                searchPlaceholder="Cari LPH..."
+                onSearchChange={setSearch}
+                loading={loading}
+                items={mobileItems}
+                totalCount={data.length}
+                page={page}
+                lastPage={lastPage}
+                onPageChange={setPage}
+                onOpenCreate={() => {
+                    resetForm();
+                    setIsAddModalOpen(true);
+                }}
+                createButtonLabel="Tambah LPH"
+                customTemplates={customTemplates}
+                selectedFormat={selectedFormat}
+                onChangeFormat={setSelectedFormat}
+                onOpenTemplateModal={() => setShowTemplateModal(true)}
+                canManageTemplates={canManageTemplates}
+                libreOfficeAvailable={libreOfficeAvailable}
+            />
+
+            <div className="hidden space-y-4 md:block">
             {/* Filter & aksi */}
             <div className="animate-rise" style={{ animationDelay: '60ms' }}>
                 <Surface padding="sm">
@@ -488,13 +597,14 @@ export default function LphTab() {
                     </table>
                 </DataTable>
             </div>
+            </div>
 
             {/* Add/Edit Modal */}
             <LaporanFormModal
                 show={isAddModalOpen}
                 onClose={() => setIsAddModalOpen(false)}
-                maxWidth="7xl"
-                tall
+                maxWidth="6xl"
+                isEditing={Boolean(formData.id)}
                 title={formData.id ? 'Edit LPH' : 'Tambah LPH'}
                 subtitle="Kelola Laporan Penggunaan Hibah (BOSP)"
                 submitLabel="Simpan LPH"
@@ -576,7 +686,7 @@ export default function LphTab() {
                                 <div className="rounded-2xl border border-mint/15 bg-pastel-mint/50 p-4 dark:border-mint/20 dark:bg-mint/[0.06]">
                                     <div className="mb-3 flex items-center gap-2.5">
                                         <IconTile tone="mint" size="sm">
-                                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                            <Coins />
                                         </IconTile>
                                         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-mint dark:text-mint">PENERIMAAN</p>
                                     </div>
@@ -600,7 +710,7 @@ export default function LphTab() {
                                 <div className="rounded-2xl border border-sky/10 bg-pastel-sky/40 p-4 dark:border-sky/20 dark:bg-sky/[0.06]">
                                     <div className="mb-3 flex items-center gap-2.5">
                                         <IconTile tone="sky" size="sm">
-                                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
+                                            <Briefcase />
                                         </IconTile>
                                         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-sky dark:text-sky">BELANJA OPERASI</p>
                                     </div>
@@ -624,7 +734,7 @@ export default function LphTab() {
                                 <div className="rounded-2xl border border-amber-500/15 bg-pastel-amber/60 p-4 dark:border-amber-400/20 dark:bg-amber-400/[0.06]">
                                     <div className="mb-3 flex items-center gap-2.5">
                                         <IconTile tone="amber" size="sm">
-                                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 3v2m6-2v2M9 19v2m6-2v2M5 9H3m2 6H3m18-6h-2m2 6h-2M7 19h10a2 2 0 002-2V7a2 2 0 00-2-2H7a2 2 0 00-2 2v10a2 2 0 002 2zM9 9h6v6H9V9z"></path></svg>
+                                            <Cpu />
                                         </IconTile>
                                         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-amber-600 dark:text-amber-300">BM PERALATAN &amp; MESIN</p>
                                     </div>
@@ -648,7 +758,7 @@ export default function LphTab() {
                                 <div className="rounded-2xl border border-rose-500/10 bg-pastel-rose/40 p-4 dark:border-rose-400/20 dark:bg-rose-500/[0.06]">
                                     <div className="mb-3 flex items-center gap-2.5">
                                         <IconTile tone="rose" size="sm">
-                                            <svg fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                                            <Building2 />
                                         </IconTile>
                                         <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-rose-600 dark:text-rose-300">BM ASET TETAP LAINNYA</p>
                                     </div>
@@ -669,12 +779,57 @@ export default function LphTab() {
                                 </div>
                             </div>
 
-                            {/* Section 3: Items Table */}
+                            {/* Section 3: Items Table (Mobile Cards + Desktop Table) */}
                             <div>
                                 <div className="mb-3 flex items-center justify-between gap-3">
                                     <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">Rincian Penggunaan Dana Per Rekening</p>
+                                    {(formData.rekap_per_rekening || []).length > 0 && (
+                                        <span className="rounded-full bg-brand-50 px-2 py-0.5 font-mono text-[10px] font-extrabold text-brand-700 md:hidden dark:bg-brand-500/15 dark:text-brand-300">
+                                            {formData.rekap_per_rekening.length} rekening
+                                        </span>
+                                    )}
                                 </div>
-                                <div className="bento-table-wrapper overflow-x-auto">
+
+                                {/* Mobile Stacked Cards */}
+                                <div className="space-y-2 md:hidden">
+                                    {(formData.rekap_per_rekening || []).length === 0 ? (
+                                        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-[11.5px] font-medium italic text-slate-400 dark:border-white/10 dark:bg-white/[0.02] dark:text-slate-500">
+                                            Klik tombol &ldquo;Tarik Data Realisasi&rdquo; untuk memuat rincian.
+                                        </div>
+                                    ) : (
+                                        <>
+                                            {formData.rekap_per_rekening.map((item, idx) => (
+                                                <div
+                                                    key={idx}
+                                                    className="rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-white/[0.03]"
+                                                >
+                                                    <div className="flex items-center justify-between gap-2">
+                                                        <span className="rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[10.5px] font-extrabold text-slate-700 text-sikas-num dark:bg-white/10 dark:text-slate-200">
+                                                            {item.kode_rekening}
+                                                        </span>
+                                                        <span className="font-mono text-[12px] font-extrabold text-emerald-700 text-sikas-num dark:text-lime-300">
+                                                            {formatCurrency(Number(item.total_realisasi))}
+                                                        </span>
+                                                    </div>
+                                                    <p className="mt-1.5 text-[11.5px] font-semibold leading-snug text-slate-700 dark:text-slate-200">
+                                                        {item.uraian}
+                                                    </p>
+                                                </div>
+                                            ))}
+                                            <div className="flex items-center justify-between rounded-2xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 dark:border-emerald-400/20 dark:bg-emerald-500/10">
+                                                <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-200">
+                                                    Total Penggunaan
+                                                </span>
+                                                <span className="font-mono text-[13px] font-extrabold text-emerald-800 text-sikas-num dark:text-lime-300">
+                                                    {formatCurrency(formData.rekap_per_rekening.reduce((sum, item) => sum + Number(item.total_realisasi), 0))}
+                                                </span>
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+
+                                {/* Desktop Table */}
+                                <div className="bento-table-wrapper hidden overflow-x-auto md:block">
                                     <table className="min-w-full">
                                         <thead>
                                             <tr>

@@ -147,7 +147,7 @@ export default function FolderModal({ show, onClose, folder }: Props) {
                 <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/[0.08]" />
 
                 {/* Header */}
-                <div className="relative flex items-center gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                <div className="relative flex items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                     <IconTile tone="violet" size="lg">
                         {isEditing ? <Pencil className="w-4 h-4" /> : <FolderPlus className="w-4 h-4" />}
                     </IconTile>
@@ -161,7 +161,7 @@ export default function FolderModal({ show, onClose, folder }: Props) {
                     </div>
                 </div>
 
-                <div className="relative space-y-4 px-6 py-5">
+                <div className="relative max-h-[72dvh] overflow-y-auto space-y-4 px-4 py-4 sm:px-6 sm:py-5">
                     {errorMsg && (
                         <div className="flex items-center gap-2 rounded-2xl border border-rose-200 bg-pastel-rose p-3 text-[11px] font-semibold text-rose-700 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300">
                             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -206,7 +206,7 @@ export default function FolderModal({ show, onClose, folder }: Props) {
                                     type="button"
                                     onClick={() => handleSelectPreset(c.value, c.hex)}
                                     style={{ backgroundColor: c.hex }}
-                                    className={`h-7 w-7 rounded-full transition-all duration-200 ${
+                                    className={`h-8 w-8 sm:h-7 sm:w-7 rounded-full transition-all duration-200 ${
                                         warna === c.value
                                             ? 'scale-110 shadow-lg ring-4 ring-lime-400/40 dark:ring-lime-300/30'
                                             : 'opacity-70 hover:opacity-100'
@@ -269,11 +269,11 @@ export default function FolderModal({ show, onClose, folder }: Props) {
                 </div>
 
                 {/* Footer */}
-                <div className="relative flex justify-end gap-2 border-t border-slate-100 px-6 py-4 dark:border-white/5">
-                    <SecondaryButton type="button" onClick={onClose} disabled={loading}>
+                <div className="relative flex flex-wrap justify-end gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                    <SecondaryButton type="button" onClick={onClose} disabled={loading} className="min-h-[44px] flex-1 sm:flex-none justify-center">
                         Batal
                     </SecondaryButton>
-                    <PrimaryButton type="submit" disabled={loading}>
+                    <PrimaryButton type="submit" disabled={loading} className="min-h-[44px] flex-1 sm:flex-none justify-center">
                         {loading ? 'Menyimpan...' : isEditing ? 'Simpan Perubahan' : 'Buat Folder'}
                     </PrimaryButton>
                 </div>

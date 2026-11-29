@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react';
-
 import { cn } from '@/lib/utils';
 import {
     type ChangeStatus,
@@ -11,6 +10,7 @@ import {
     type RkaJenis,
     type RkaTahapFilter,
     type RkaViewMode,
+    formatCompactRupiah,
     formatRupiah,
     formatVolume,
 } from '../types';
@@ -240,45 +240,46 @@ export default function RkaTahapanExplorer({
     const totalBaseForShare = Math.max(rkaData?.totals.jumlah ?? 0, 1);
 
     return (
-        <section id="rka-tahapan" className="relative border-t border-[#DCEBEB] bg-[#F1F8F8]/70 py-16 dark:border-white/10 dark:bg-[#071A22]/80 print:hidden">
-            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <section id="rka-tahapan" className="relative border-t border-slate-200/80 bg-slate-100/70 py-12 sm:py-16 dark:border-white/10 dark:bg-[#100E18] print:hidden">
+            <div className="mx-auto max-w-7xl px-3.5 sm:px-6 lg:px-8">
                 {/* Header Section */}
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                     <div>
-                        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#14535E] dark:text-[#8BE6DC]">
+                        <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-emerald-700 dark:text-lime-300">
                             Rincian Rencana Kegiatan &amp; Anggaran
                         </p>
-                        <h2 className="mt-1.5 font-sans text-2xl font-extrabold tracking-[-0.025em] text-[#08222B] dark:text-white sm:text-3xl">
-                            Penjelajah RKA Tahapan (RKAS Awal &amp; RKAS Perubahan)
+                        <h2 className="mt-1.5 font-sans text-xl font-extrabold tracking-[-0.025em] text-slate-900 dark:text-white sm:text-3xl">
+                            Penjelajah RKA Tahapan (RKAS Awal &amp; Perubahan)
                         </h2>
-                        <p className="mt-1.5 max-w-2xl text-sm text-[#4A6670] dark:text-[#94B8C2]">
+                        <p className="mt-1.5 max-w-2xl text-sm text-slate-500 dark:text-slate-400">
                             Telusuri rincian alokasi belanja per program sekolah, pembagian Tahap 1 (Jan–Jun) dan Tahap
                             2 (Jul–Des), serta perbandingan perubahan anggaran secara terbuka.
                         </p>
                     </div>
 
                     {/* Switch Mode Tampilan */}
-                    <div className="inline-flex self-start rounded-2xl border border-[#CBE0E0] bg-white p-1 shadow-sm dark:border-[#8BE6DC]/20 dark:bg-[#0B222C]">
+                    <div className="grid w-full grid-cols-2 rounded-2xl border border-slate-200/90 bg-white p-1 shadow-sm sm:inline-flex sm:w-auto sm:self-start dark:border-white/10 dark:bg-[#15131F]">
                         <button
                             type="button"
                             onClick={() => onChangeViewMode('friendly')}
                             className={cn(
-                                'rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
+                                'min-h-[40px] rounded-xl px-3 py-2 text-xs font-extrabold transition-all sm:min-h-0 sm:px-3.5',
                                 rkaViewMode === 'friendly'
-                                    ? 'bg-[#08222B] text-[#8BE6DC] shadow-sm dark:bg-[#8BE6DC] dark:text-[#06222B]'
-                                    : 'text-[#4A6670] hover:text-[#08222B] dark:text-[#94B8C2] dark:hover:text-white',
+                                    ? 'bg-gradient-to-r from-[#064e3b] to-[#047857] text-white shadow-sm dark:from-lime-400 dark:to-lime-300 dark:text-slate-950'
+                                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
                             )}
                         >
-                            Ringkas (Ramah Masyarakat)
+                            <span className="sm:hidden">Mode Ringkas</span>
+                            <span className="hidden sm:inline">Ringkas (Ramah Masyarakat)</span>
                         </button>
                         <button
                             type="button"
                             onClick={() => onChangeViewMode('official')}
                             className={cn(
-                                'rounded-xl px-3.5 py-2 text-xs font-bold transition-all',
+                                'min-h-[40px] rounded-xl px-3 py-2 text-xs font-extrabold transition-all sm:min-h-0 sm:px-3.5',
                                 rkaViewMode === 'official'
-                                    ? 'bg-[#08222B] text-[#8BE6DC] shadow-sm dark:bg-[#8BE6DC] dark:text-[#06222B]'
-                                    : 'text-[#4A6670] hover:text-[#08222B] dark:text-[#94B8C2] dark:hover:text-white',
+                                    ? 'bg-gradient-to-r from-[#064e3b] to-[#047857] text-white shadow-sm dark:from-lime-400 dark:to-lime-300 dark:text-slate-950'
+                                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
                             )}
                         >
                             Kertas Kerja Resmi
@@ -287,24 +288,24 @@ export default function RkaTahapanExplorer({
                 </div>
 
                 {/* Tab RKAS Awal vs RKAS Perubahan */}
-                <div className="mt-8 flex flex-wrap items-center gap-3">
+                <div className="mt-6 grid grid-cols-1 gap-2.5 sm:mt-8 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
                     <button
                         type="button"
                         onClick={() => onChangeJenis('awal')}
                         className={cn(
-                            'inline-flex items-center gap-2.5 rounded-2xl border px-5 py-3 text-sm font-extrabold transition-all',
+                            'inline-flex min-h-[48px] items-center justify-between gap-2.5 rounded-2xl border px-4 py-3 text-xs font-extrabold transition-all sm:min-h-0 sm:justify-start sm:px-5 sm:text-sm',
                             rkaJenis === 'awal'
-                                ? 'border-[#14535E] bg-[#14535E] text-white shadow-md dark:border-[#8BE6DC] dark:bg-[#8BE6DC] dark:text-[#06222B]'
-                                : 'border-[#CBE0E0] bg-white text-[#08222B] hover:border-[#14535E]/50 dark:border-white/15 dark:bg-[#0B222C] dark:text-white',
+                                ? 'border-emerald-700 bg-gradient-to-r from-[#064e3b] to-[#047857] text-white shadow-md dark:border-lime-400 dark:from-lime-400 dark:to-lime-300 dark:text-slate-950'
+                                : 'border-slate-200/90 bg-white text-slate-900 hover:border-emerald-500/50 dark:border-white/10 dark:bg-[#15131F] dark:text-white',
                         )}
                     >
                         <span>RKA Tahapan — RKAS Awal</span>
                         <span
                             className={cn(
-                                'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold',
                                 hasRkasAwal
                                     ? rkaJenis === 'awal'
-                                        ? 'bg-white/20 text-white dark:bg-[#06222B]/15 dark:text-[#06222B]'
+                                        ? 'bg-white/20 text-white dark:bg-slate-950/15 dark:text-slate-950'
                                         : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200'
                                     : 'bg-slate-200/80 text-slate-500 dark:bg-white/10 dark:text-slate-400',
                             )}
@@ -317,21 +318,21 @@ export default function RkaTahapanExplorer({
                         type="button"
                         onClick={() => onChangeJenis('perubahan')}
                         className={cn(
-                            'inline-flex items-center gap-2.5 rounded-2xl border px-5 py-3 text-sm font-extrabold transition-all',
+                            'inline-flex min-h-[48px] items-center justify-between gap-2.5 rounded-2xl border px-4 py-3 text-xs font-extrabold transition-all sm:min-h-0 sm:justify-start sm:px-5 sm:text-sm',
                             rkaJenis === 'perubahan'
-                                ? 'border-[#14535E] bg-[#14535E] text-white shadow-md dark:border-[#8BE6DC] dark:bg-[#8BE6DC] dark:text-[#06222B]'
-                                : 'border-[#CBE0E0] bg-white text-[#08222B] hover:border-[#14535E]/50 dark:border-white/15 dark:bg-[#0B222C] dark:text-white',
+                                ? 'border-emerald-700 bg-gradient-to-r from-[#064e3b] to-[#047857] text-white shadow-md dark:border-lime-400 dark:from-lime-400 dark:to-lime-300 dark:text-slate-950'
+                                : 'border-slate-200/90 bg-white text-slate-900 hover:border-emerald-500/50 dark:border-white/10 dark:bg-[#15131F] dark:text-white',
                         )}
                     >
                         <span>RKA Tahapan — RKAS Perubahan</span>
                         <span
                             className={cn(
-                                'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                                'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold',
                                 !supportsPerubahan
                                     ? 'bg-slate-200/80 text-slate-600 dark:bg-white/10 dark:text-slate-400'
                                     : hasRkasPerubahan
                                       ? rkaJenis === 'perubahan'
-                                          ? 'bg-white/20 text-white dark:bg-[#06222B]/15 dark:text-[#06222B]'
+                                          ? 'bg-white/20 text-white dark:bg-slate-950/15 dark:text-slate-950'
                                           : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
                                       : 'bg-slate-200/80 text-slate-500 dark:bg-white/10 dark:text-slate-400',
                             )}
@@ -349,86 +350,112 @@ export default function RkaTahapanExplorer({
 
                 {/* Loading / Error / Empty / Data */}
                 {isLoading ? (
-                    <div className="mt-6 space-y-3 rounded-3xl border border-[#DCEBEB] bg-white p-8 dark:border-white/10 dark:bg-[#0B222C]">
-                        <div className="flex items-center gap-3 text-sm font-bold text-[#14535E] dark:text-[#8BE6DC]">
+                    <div className="mt-6 space-y-3 rounded-[26px] border border-slate-200/85 bg-white p-6 sm:p-8 dark:border-white/10 dark:bg-[#15131F]">
+                        <div className="flex items-center gap-3 text-sm font-bold text-emerald-700 dark:text-lime-300">
                             <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
                             Memuat rincian RKA Tahapan...
                         </div>
-                        <div className="h-14 animate-pulse rounded-2xl bg-[#EAF4F4] dark:bg-white/[0.06]" />
-                        <div className="h-14 animate-pulse rounded-2xl bg-[#EAF4F4] dark:bg-white/[0.06]" />
-                        <div className="h-14 animate-pulse rounded-2xl bg-[#EAF4F4] dark:bg-white/[0.06]" />
+                        <div className="h-14 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.06]" />
+                        <div className="h-14 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.06]" />
+                        <div className="h-14 animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.06]" />
                     </div>
                 ) : error ? (
-                    <div className="mt-6 rounded-3xl border border-rose-200 bg-rose-50 p-8 text-center dark:border-rose-400/30 dark:bg-rose-500/10">
+                    <div className="mt-6 rounded-[26px] border border-rose-200 bg-rose-50 p-6 text-center sm:p-8 dark:border-rose-400/30 dark:bg-rose-500/10">
                         <p className="text-sm font-bold text-rose-800 dark:text-rose-200">{error}</p>
                         <button
                             type="button"
                             onClick={onRetry}
-                            className="mt-4 rounded-full bg-rose-600 px-5 py-2 text-xs font-bold text-white transition hover:bg-rose-700"
+                            className="mt-4 min-h-[44px] rounded-full bg-rose-600 px-5 py-2 text-xs font-bold text-white transition hover:bg-rose-700"
                         >
                             Muat Ulang RKA Tahapan
                         </button>
                     </div>
                 ) : !rkaData || !rkaData.meta.has_data ? (
-                    <div className="mt-6 rounded-3xl border border-dashed border-[#C7DFDF] bg-white/90 p-10 text-center dark:border-white/15 dark:bg-[#0B222C]">
-                        <p className="text-base font-bold text-[#08222B] dark:text-white">
+                    <div className="mt-6 rounded-[26px] border border-dashed border-slate-300 bg-white/90 p-8 text-center sm:p-10 dark:border-white/15 dark:bg-[#15131F]">
+                        <p className="text-base font-extrabold text-slate-900 dark:text-white">
                             {rkaData?.meta.message || 'Rincian RKA Tahapan belum tersedia.'}
                         </p>
                         {isPerubahan && hasRkasAwal && (
                             <button
                                 type="button"
                                 onClick={() => onChangeJenis('awal')}
-                                className="mt-4 rounded-full bg-[#14535E] px-5 py-2.5 text-xs font-bold text-white transition hover:bg-[#0E3F48] dark:bg-[#8BE6DC] dark:text-[#06222B]"
+                                className="mt-4 min-h-[44px] rounded-full bg-gradient-to-r from-[#064e3b] to-[#047857] px-5 py-2.5 text-xs font-extrabold text-white transition hover:brightness-110 dark:from-lime-400 dark:to-lime-300 dark:text-slate-950"
                             >
                                 Lihat RKA Tahapan RKAS Awal
                             </button>
                         )}
                     </div>
                 ) : (
-                    <div className="mt-6 space-y-5">
+                    <div className="mt-6 space-y-4 sm:space-y-5">
                         {/* Kartu Ringkasan RKA Tahapan */}
                         {isPerubahan ? (
-                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                                <SummaryMiniCard label="Total RKAS Awal" value={formatRupiah(rkaData.totals.jumlah_murni)} />
-                                <SummaryMiniCard label="Total RKAS Perubahan" value={formatRupiah(rkaData.totals.jumlah)} accent="teal" />
+                            <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
                                 <SummaryMiniCard
-                                    label="Total Bertambah (+)"
+                                    label="Total RKAS Awal"
+                                    value={formatRupiah(rkaData.totals.jumlah_murni)}
+                                    compactValue={formatCompactRupiah(rkaData.totals.jumlah_murni)}
+                                />
+                                <SummaryMiniCard
+                                    label="Total RKAS Perubahan"
+                                    value={formatRupiah(rkaData.totals.jumlah)}
+                                    compactValue={formatCompactRupiah(rkaData.totals.jumlah)}
+                                    accent="teal"
+                                />
+                                <SummaryMiniCard
+                                    label="Bertambah (+)"
                                     value={`+${formatRupiah(rkaData.totals.bertambah)}`}
+                                    compactValue={`+${formatCompactRupiah(rkaData.totals.bertambah)}`}
                                     accent="emerald"
                                 />
                                 <SummaryMiniCard
-                                    label="Total Berkurang (-)"
+                                    label="Berkurang (-)"
                                     value={`-${formatRupiah(rkaData.totals.berkurang)}`}
+                                    compactValue={`-${formatCompactRupiah(rkaData.totals.berkurang)}`}
                                     accent="rose"
                                 />
                             </div>
                         ) : (
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                <SummaryMiniCard label="Total Anggaran RKA Awal" value={formatRupiah(rkaData.totals.jumlah)} accent="teal" />
-                                <SummaryMiniCard label="Alokasi Tahap 1 (Jan–Jun)" value={formatRupiah(rkaData.totals.tahap1)} />
-                                <SummaryMiniCard label="Alokasi Tahap 2 (Jul–Des)" value={formatRupiah(rkaData.totals.tahap2)} />
+                            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+                                <div className="col-span-2 sm:col-span-1">
+                                    <SummaryMiniCard
+                                        label="Total Anggaran RKA Awal"
+                                        value={formatRupiah(rkaData.totals.jumlah)}
+                                        compactValue={formatCompactRupiah(rkaData.totals.jumlah)}
+                                        accent="teal"
+                                    />
+                                </div>
+                                <SummaryMiniCard
+                                    label="Alokasi Tahap 1"
+                                    value={formatRupiah(rkaData.totals.tahap1)}
+                                    compactValue={formatCompactRupiah(rkaData.totals.tahap1)}
+                                />
+                                <SummaryMiniCard
+                                    label="Alokasi Tahap 2"
+                                    value={formatRupiah(rkaData.totals.tahap2)}
+                                    compactValue={formatCompactRupiah(rkaData.totals.tahap2)}
+                                />
                             </div>
                         )}
 
                         {/* Toolbar Filter */}
-                        <div className="flex flex-col gap-3 rounded-2xl border border-[#DCEBEB] bg-white p-4 shadow-sm dark:border-[#8BE6DC]/15 dark:bg-[#0B222C] lg:flex-row lg:items-center lg:justify-between">
-                            <div className="flex flex-1 flex-wrap items-center gap-3">
-                                <div className="relative min-w-[220px] flex-1">
+                        <div className="flex flex-col gap-3 rounded-[24px] border border-slate-200/85 bg-white p-3.5 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.1)] sm:p-4 lg:flex-row lg:items-center lg:justify-between dark:border-white/10 dark:bg-[#15131F]">
+                            <div className="flex flex-1 flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
+                                <div className="relative min-w-0 flex-1 sm:min-w-[220px]">
                                     <input
                                         type="search"
                                         value={searchQuery}
                                         onChange={(e) => setSearchQuery(e.target.value)}
                                         placeholder="Cari uraian barang/kegiatan atau kode rekening..."
-                                        className="w-full rounded-xl border border-[#CBE0E0] bg-[#F8FBFB] py-2 pl-3.5 pr-3 text-xs font-medium text-[#08222B] placeholder:text-[#6B8790] focus:border-[#14535E] focus:ring-[#14535E] dark:border-white/15 dark:bg-white/[0.05] dark:text-white dark:placeholder:text-white/45"
+                                        className="min-h-[44px] w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-3.5 pr-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-emerald-600 focus:bg-white focus:ring-emerald-500/20 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.05] dark:text-white dark:placeholder:text-white/45"
                                     />
                                 </div>
 
-                                <div className="inline-flex rounded-xl border border-[#CBE0E0] bg-[#F4FAFA] p-0.5 dark:border-white/15 dark:bg-white/[0.04]">
+                                <div className="grid grid-cols-3 rounded-xl border border-slate-200/90 bg-slate-100/80 p-1 sm:inline-flex dark:border-white/10 dark:bg-white/[0.04]">
                                     {(
                                         [
-                                            { key: 'all', label: 'Semua Tahap' },
-                                            { key: 'tahap1', label: 'Tahap 1' },
-                                            { key: 'tahap2', label: 'Tahap 2' },
+                                            { key: 'all', label: 'Semua Tahap', short: 'Semua' },
+                                            { key: 'tahap1', label: 'Tahap 1', short: 'Tahap 1' },
+                                            { key: 'tahap2', label: 'Tahap 2', short: 'Tahap 2' },
                                         ] as const
                                     ).map((opt) => (
                                         <button
@@ -436,13 +463,14 @@ export default function RkaTahapanExplorer({
                                             type="button"
                                             onClick={() => setTahapFilter(opt.key)}
                                             className={cn(
-                                                'rounded-lg px-3 py-1.5 text-xs font-bold transition',
+                                                'min-h-[38px] rounded-lg px-2.5 py-1.5 text-center text-xs font-bold transition sm:min-h-0 sm:px-3',
                                                 tahapFilter === opt.key
-                                                    ? 'bg-[#14535E] text-white dark:bg-[#8BE6DC] dark:text-[#06222B]'
-                                                    : 'text-[#4A6670] hover:text-[#08222B] dark:text-[#94B8C2] dark:hover:text-white',
+                                                    ? 'bg-gradient-to-r from-[#064e3b] to-[#047857] text-white shadow-sm dark:from-lime-400 dark:to-lime-300 dark:text-slate-950'
+                                                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white',
                                             )}
                                         >
-                                            {opt.label}
+                                            <span className="sm:hidden">{opt.short}</span>
+                                            <span className="hidden sm:inline">{opt.label}</span>
                                         </button>
                                     ))}
                                 </div>
@@ -452,10 +480,10 @@ export default function RkaTahapanExplorer({
                                         type="button"
                                         onClick={() => setOnlyChanged((prev) => !prev)}
                                         className={cn(
-                                            'inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition',
+                                            'inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition sm:min-h-0',
                                             onlyChanged
                                                 ? 'border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-400/50 dark:bg-amber-500/20 dark:text-amber-200'
-                                                : 'border-[#CBE0E0] bg-white text-[#4A6670] hover:border-amber-400/60 dark:border-white/15 dark:bg-white/[0.04] dark:text-[#94B8C2]',
+                                                : 'border-slate-200 bg-white text-slate-600 hover:border-amber-400/60 dark:border-white/15 dark:bg-white/[0.04] dark:text-slate-300',
                                         )}
                                     >
                                         <span>Hanya yang Berubah</span>
@@ -466,24 +494,24 @@ export default function RkaTahapanExplorer({
                                 )}
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-[#4A6670] dark:text-[#94B8C2]">
+                            <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs text-slate-500 dark:text-slate-400">
                                 <span>
-                                    Menampilkan <strong className="text-[#08222B] dark:text-white">{filteredItemCount}</strong> dari{' '}
-                                    <strong className="text-[#08222B] dark:text-white">{rkaData.totals.total_items}</strong> rincian
+                                    Menampilkan <strong className="text-slate-900 dark:text-white">{filteredItemCount}</strong> dari{' '}
+                                    <strong className="text-slate-900 dark:text-white">{rkaData.totals.total_items}</strong> rincian
                                 </span>
                                 {rkaViewMode === 'friendly' && (
                                     <div className="flex items-center gap-1.5">
                                         <button
                                             type="button"
                                             onClick={expandAll}
-                                            className="rounded-lg border border-[#CBE0E0] px-2.5 py-1 font-bold text-[#14535E] hover:bg-[#EAF4F4] dark:border-white/15 dark:text-[#8BE6DC] dark:hover:bg-white/10"
+                                            className="min-h-[36px] rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 font-bold text-emerald-700 hover:bg-emerald-50 sm:min-h-0 dark:border-white/15 dark:bg-white/5 dark:text-lime-300 dark:hover:bg-white/10"
                                         >
                                             Buka Semua
                                         </button>
                                         <button
                                             type="button"
                                             onClick={collapseAll}
-                                            className="rounded-lg border border-[#CBE0E0] px-2.5 py-1 font-bold text-[#4A6670] hover:bg-[#EAF4F4] dark:border-white/15 dark:text-[#94B8C2] dark:hover:bg-white/10"
+                                            className="min-h-[36px] rounded-xl border border-slate-200 bg-white px-3 py-1 font-bold text-slate-600 hover:bg-slate-100 sm:min-h-0 dark:border-white/15 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10"
                                         >
                                             Tutup Semua
                                         </button>
@@ -493,7 +521,7 @@ export default function RkaTahapanExplorer({
                         </div>
 
                         {filteredPrograms.length === 0 ? (
-                            <div className="rounded-2xl border border-dashed border-[#CBE0E0] bg-white p-8 text-center text-sm text-[#4A6670] dark:border-white/15 dark:bg-[#0B222C] dark:text-[#94B8C2]">
+                            <div className="rounded-[24px] border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 dark:border-white/15 dark:bg-[#15131F] dark:text-slate-400">
                                 Tidak ada rincian RKA yang cocok dengan pencarian atau filter Anda.
                             </div>
                         ) : rkaViewMode === 'official' ? (
@@ -514,37 +542,37 @@ export default function RkaTahapanExplorer({
                                     return (
                                         <div
                                             key={program.kode}
-                                            className="overflow-hidden rounded-2xl border border-[#DCEBEB] bg-white shadow-sm dark:border-[#8BE6DC]/15 dark:bg-[#0B222C]"
+                                            className="overflow-hidden rounded-[24px] border border-slate-200/85 bg-white shadow-[0_8px_24px_-12px_rgba(15,23,42,0.1)] dark:border-white/10 dark:bg-[#15131F]"
                                         >
                                             <button
                                                 type="button"
                                                 onClick={() => toggleProgram(program.kode, expanded)}
                                                 aria-expanded={expanded}
-                                                className="flex w-full flex-col gap-3 p-4 text-left transition-colors hover:bg-[#F4FAFA] dark:hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                                                className="flex w-full flex-col gap-3 p-4 text-left transition-colors hover:bg-slate-50/80 dark:hover:bg-white/[0.03] sm:flex-row sm:items-center sm:justify-between sm:p-5"
                                             >
                                                 <div className="min-w-0 flex-1">
                                                     <div className="flex flex-wrap items-center gap-2">
-                                                        <span className="rounded-lg bg-[#14535E]/10 px-2 py-0.5 font-mono text-xs font-extrabold text-[#14535E] dark:bg-[#8BE6DC]/15 dark:text-[#8BE6DC]">
+                                                        <span className="rounded-lg bg-emerald-50 px-2 py-0.5 font-mono text-xs font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-lime-300">
                                                             Program {program.kode}
                                                         </span>
-                                                        <span className="text-[11px] font-semibold text-[#4A6670] dark:text-[#94B8C2]">
-                                                            {sharePct.toFixed(1).replace('.', ',')}% dari total anggaran
+                                                        <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                                            {sharePct.toFixed(1).replace('.', ',')}% dari total
                                                         </span>
                                                     </div>
-                                                    <h3 className="mt-1.5 text-sm font-extrabold text-[#08222B] dark:text-white sm:text-base">
+                                                    <h3 className="mt-1.5 text-sm font-extrabold text-slate-900 dark:text-white sm:text-base">
                                                         {program.uraian}
                                                     </h3>
                                                 </div>
 
                                                 <div className="flex items-center justify-between gap-4 sm:justify-end">
                                                     <div className="text-left sm:text-right">
-                                                        <p className="text-sm font-extrabold text-[#08222B] tabular-nums dark:text-white sm:text-base">
+                                                        <p className="text-sm font-extrabold text-slate-900 tabular-nums dark:text-white sm:text-base">
                                                             {formatRupiah(program.jumlah)}
                                                         </p>
-                                                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[#4A6670] tabular-nums dark:text-[#94B8C2] sm:justify-end">
-                                                            <span>T1: {formatRupiah(program.tahap1)}</span>
+                                                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500 tabular-nums dark:text-slate-400 sm:justify-end">
+                                                            <span>T1: {formatCompactRupiah(program.tahap1)}</span>
                                                             <span>·</span>
-                                                            <span>T2: {formatRupiah(program.tahap2)}</span>
+                                                            <span>T2: {formatCompactRupiah(program.tahap2)}</span>
                                                             {isPerubahan && diffNet !== 0 && (
                                                                 <span
                                                                     className={cn(
@@ -562,7 +590,7 @@ export default function RkaTahapanExplorer({
                                                     </div>
                                                     <span
                                                         className={cn(
-                                                            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#CBE0E0] text-[#14535E] transition-transform duration-200 dark:border-white/15 dark:text-[#8BE6DC]',
+                                                            'flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200 text-emerald-700 transition-transform duration-200 dark:border-white/15 dark:text-lime-300',
                                                             expanded && 'rotate-180',
                                                         )}
                                                     >
@@ -574,24 +602,24 @@ export default function RkaTahapanExplorer({
                                             </button>
 
                                             {expanded && (
-                                                <div className="space-y-4 border-t border-[#E6F1F1] bg-[#FAFCFC] p-4 dark:border-white/10 dark:bg-[#081A22]/70 sm:p-5">
+                                                <div className="space-y-3 border-t border-slate-100 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-[#100E18]/70 sm:space-y-4 sm:p-5">
                                                     {program.sub_programs.map((sub) => {
                                                         const subOpen = isSubExpanded(sub.kode);
                                                         return (
-                                                            <div key={sub.kode} className="space-y-2.5">
+                                                            <div key={sub.kode} className="space-y-2">
                                                                 <button
                                                                     type="button"
                                                                     onClick={() => toggleSub(sub.kode, subOpen)}
                                                                     aria-expanded={subOpen}
-                                                                    className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border-l-4 border-[#14535E] bg-white/70 px-3 py-2 text-left transition hover:bg-white dark:border-[#8BE6DC] dark:bg-white/[0.03] dark:hover:bg-white/[0.06]"
+                                                                    className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 rounded-xl border-l-4 border-emerald-600 bg-white px-3 py-2 text-left shadow-sm transition hover:bg-slate-50 dark:border-lime-300 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]"
                                                                 >
-                                                                    <p className="text-xs font-extrabold text-[#08222B] dark:text-white sm:text-sm">
-                                                                        <span className="mr-1.5 font-mono text-[#14535E] dark:text-[#8BE6DC]">
+                                                                    <p className="text-xs font-extrabold text-slate-900 dark:text-white sm:text-sm">
+                                                                        <span className="mr-1.5 font-mono text-emerald-700 dark:text-lime-300">
                                                                             {sub.kode}
                                                                         </span>
                                                                         {sub.uraian}
                                                                     </p>
-                                                                    <span className="inline-flex items-center gap-2 text-xs font-bold text-[#14535E] tabular-nums dark:text-[#8BE6DC]">
+                                                                    <span className="inline-flex items-center gap-2 text-xs font-bold text-emerald-700 tabular-nums dark:text-lime-300">
                                                                         <span>{formatRupiah(sub.jumlah)}</span>
                                                                         <svg
                                                                             className={cn(
@@ -614,23 +642,23 @@ export default function RkaTahapanExplorer({
                                                                         return (
                                                                             <div
                                                                                 key={ur.kode}
-                                                                                className="ml-2 overflow-hidden rounded-xl border border-[#E2EFEF] bg-white dark:border-white/10 dark:bg-[#0B222C] sm:ml-4"
+                                                                                className="ml-0 overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-[#15131F] sm:ml-4"
                                                                             >
                                                                                 <button
                                                                                     type="button"
                                                                                     onClick={() => toggleUraian(ur.kode, urOpen)}
                                                                                     aria-expanded={urOpen}
-                                                                                    className="flex w-full flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-[#F4FAFA] dark:hover:bg-white/[0.04]"
+                                                                                    className="flex min-h-[44px] w-full flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-slate-50 sm:px-3.5 dark:hover:bg-white/[0.04]"
                                                                                 >
-                                                                                    <p className="text-xs font-bold text-[#14535E] dark:text-[#8BE6DC]">
+                                                                                    <p className="text-xs font-bold text-emerald-700 dark:text-lime-300">
                                                                                         <span className="mr-1.5 font-mono">{ur.kode}</span>
                                                                                         {ur.uraian}
                                                                                     </p>
-                                                                                    <span className="inline-flex items-center gap-2 text-xs font-extrabold text-[#08222B] tabular-nums dark:text-white">
+                                                                                    <span className="inline-flex items-center gap-2 text-xs font-extrabold text-slate-900 tabular-nums dark:text-white">
                                                                                         <span>{formatRupiah(ur.jumlah)}</span>
                                                                                         <svg
                                                                                             className={cn(
-                                                                                                'h-3.5 w-3.5 text-[#4A6670] transition-transform duration-200 dark:text-[#94B8C2]',
+                                                                                                'h-3.5 w-3.5 text-slate-400 transition-transform duration-200 dark:text-slate-500',
                                                                                                 urOpen && 'rotate-180',
                                                                                             )}
                                                                                             fill="none"
@@ -644,7 +672,7 @@ export default function RkaTahapanExplorer({
                                                                                 </button>
 
                                                                                 {urOpen && (
-                                                                                    <div className="divide-y divide-[#F0F7F7] border-t border-[#EEF6F6] px-3.5 py-2 dark:divide-white/[0.07] dark:border-white/10">
+                                                                                    <div className="divide-y divide-slate-100 border-t border-slate-100 px-3 py-2 sm:px-3.5 dark:divide-white/[0.07] dark:border-white/10">
                                                                                         {ur.items.map((item, iIdx) => (
                                                                                             <div
                                                                                                 key={`${ur.kode}-${item.kode_rekening}-${iIdx}`}
@@ -652,7 +680,7 @@ export default function RkaTahapanExplorer({
                                                                                             >
                                                                                                 <div className="min-w-0 flex-1">
                                                                                                     <div className="flex flex-wrap items-center gap-2">
-                                                                                                        <p className="text-xs font-bold text-[#08222B] dark:text-white sm:text-[13px]">
+                                                                                                        <p className="text-xs font-bold text-slate-900 dark:text-white sm:text-[13px]">
                                                                                                             {item.uraian}
                                                                                                         </p>
                                                                                                         {isPerubahan && (
@@ -663,26 +691,26 @@ export default function RkaTahapanExplorer({
                                                                                                             />
                                                                                                         )}
                                                                                                     </div>
-                                                                                                    <p className="mt-0.5 text-[11px] text-[#4A6670] dark:text-[#94B8C2]">
+                                                                                                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                                                                                                         <span className="font-mono">{item.kode_rekening}</span>
                                                                                                         {' · '}
                                                                                                         {item.volume > 0
                                                                                                             ? `${formatVolume(item.volume)} ${item.satuan} × ${formatRupiah(item.tarif)}`
                                                                                                             : 'Dihapus pada perubahan'}
                                                                                                         {isPerubahan && item.jumlah_murni > 0 && item.jumlah_murni !== item.jumlah && (
-                                                                                                            <span className="ml-1.5 text-[#6B8790]">
+                                                                                                            <span className="ml-1.5 text-slate-400">
                                                                                                                 (Awal: {formatVolume(item.volume_murni)} {item.satuan} · {formatRupiah(item.jumlah_murni)})
                                                                                                             </span>
                                                                                                         )}
                                                                                                     </p>
                                                                                                 </div>
 
-                                                                                                <div className="flex shrink-0 flex-wrap items-center gap-3 text-right tabular-nums sm:flex-col sm:items-end sm:gap-0.5">
-                                                                                                    <span className="text-xs font-extrabold text-[#08222B] dark:text-white sm:text-sm">
+                                                                                                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-right tabular-nums sm:flex-col sm:items-end sm:gap-0.5">
+                                                                                                    <span className="text-xs font-extrabold text-slate-900 dark:text-white sm:text-sm">
                                                                                                         {formatRupiah(item.jumlah)}
                                                                                                     </span>
-                                                                                                    <span className="text-[11px] font-medium text-[#4A6670] dark:text-[#94B8C2]">
-                                                                                                        T1: {formatRupiah(item.tahap1)} · T2: {formatRupiah(item.tahap2)}
+                                                                                                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                                                                                        T1: {formatCompactRupiah(item.tahap1)} · T2: {formatCompactRupiah(item.tahap2)}
                                                                                                     </span>
                                                                                                 </div>
                                                                                             </div>
@@ -712,25 +740,30 @@ export default function RkaTahapanExplorer({
 function SummaryMiniCard({
     label,
     value,
+    compactValue,
     accent = 'default',
 }: {
     label: string;
     value: string;
+    compactValue: string;
     accent?: 'default' | 'teal' | 'emerald' | 'rose';
 }) {
     const valueClass = {
-        default: 'text-[#08222B] dark:text-white',
-        teal: 'text-[#14535E] dark:text-[#8BE6DC]',
+        default: 'text-slate-900 dark:text-white',
+        teal: 'text-emerald-700 dark:text-lime-300',
         emerald: 'text-emerald-700 dark:text-emerald-300',
         rose: 'text-rose-700 dark:text-rose-300',
     }[accent];
 
     return (
-        <div className="rounded-2xl border border-[#DCEBEB] bg-white px-4 py-3.5 shadow-sm dark:border-[#8BE6DC]/15 dark:bg-[#0B222C]">
-            <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#4A6670] dark:text-[#94B8C2]">
+        <div className="rounded-[22px] border border-slate-200/85 bg-white px-4 py-3.5 shadow-[0_6px_18px_-10px_rgba(15,23,42,0.1)] dark:border-white/10 dark:bg-[#15131F]">
+            <p className="truncate text-[10px] font-extrabold uppercase tracking-[0.12em] text-slate-400 sm:text-[10.5px] dark:text-slate-500">
                 {label}
             </p>
-            <p className={cn('mt-1 truncate text-base font-extrabold tabular-nums sm:text-lg', valueClass)} title={value}>
+            <p className={cn('mt-1 truncate text-[15px] font-extrabold tabular-nums sm:hidden', valueClass)} title={value}>
+                {compactValue}
+            </p>
+            <p className={cn('mt-1 hidden truncate text-lg font-extrabold tabular-nums sm:block', valueClass)} title={value}>
                 {value}
             </p>
         </div>

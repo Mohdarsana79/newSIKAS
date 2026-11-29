@@ -78,9 +78,21 @@ trait HasPenganggaranBehavior
             'tanggal_trk_saldo_awal',
             'jumlah_trk_saldo_awal',
             'status_persetujuan',
+            'diajukan_oleh',
+            'tanggal_pengajuan',
+            'catatan_pengajuan',
+            'disahkan_otomatis',
             'persetujuan_oleh',
             'tanggal_persetujuan',
             'catatan_persetujuan',
+            'status_persetujuan_perubahan',
+            'diajukan_perubahan_oleh',
+            'tanggal_pengajuan_perubahan',
+            'catatan_pengajuan_perubahan',
+            'disahkan_otomatis_perubahan',
+            'persetujuan_perubahan_oleh',
+            'tanggal_persetujuan_perubahan',
+            'catatan_persetujuan_perubahan',
         ]));
 
         $this->casts = array_merge($this->casts ?? [], [
@@ -91,7 +103,12 @@ trait HasPenganggaranBehavior
             'is_trk_saldo_awal' => 'boolean',
             'tanggal_trk_saldo_awal' => 'date',
             'jumlah_trk_saldo_awal' => 'decimal:2',
+            'tanggal_pengajuan' => 'datetime',
+            'disahkan_otomatis' => 'boolean',
             'tanggal_persetujuan' => 'datetime',
+            'tanggal_pengajuan_perubahan' => 'datetime',
+            'disahkan_otomatis_perubahan' => 'boolean',
+            'tanggal_persetujuan_perubahan' => 'datetime',
         ]);
     }
 
@@ -105,6 +122,21 @@ trait HasPenganggaranBehavior
     public function persetujuanUser()
     {
         return $this->belongsTo(User::class, 'persetujuan_oleh');
+    }
+
+    public function diajukanUser()
+    {
+        return $this->belongsTo(User::class, 'diajukan_oleh');
+    }
+
+    public function persetujuanPerubahanUser()
+    {
+        return $this->belongsTo(User::class, 'persetujuan_perubahan_oleh');
+    }
+
+    public function diajukanPerubahanUser()
+    {
+        return $this->belongsTo(User::class, 'diajukan_perubahan_oleh');
     }
 
     public function rkas()

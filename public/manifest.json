@@ -1,0 +1,25 @@
+{
+    "name": "newSIKAS — Sistem Informasi Keuangan Sekolah",
+    "short_name": "newSIKAS",
+    "description": "Aplikasi pengelolaan dana BOSP (RKAS, BKU, Penatausahaan, SPJ, dan Pelaporan Keuangan Sekolah).",
+    "start_url": "/dashboard",
+    "display": "standalone",
+    "orientation": "portrait-primary",
+    "theme_color": "#064E3B",
+    "background_color": "#F6F8FA",
+    "lang": "id-ID",
+    "icons": [
+        {
+            "src": "/images/landing/large.ico",
+            "sizes": "64x64 128x128 256x256",
+            "type": "image/x-icon",
+            "purpose": "any"
+        },
+        {
+            "src": "/img/small.ico",
+            "sizes": "32x32 48x48",
+            "type": "image/x-icon",
+            "purpose": "any"
+        }
+    ]
+}

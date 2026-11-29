@@ -24,6 +24,7 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use Throwable;
 use ZipArchive;
 
 class DatabaseController extends Controller
@@ -340,7 +341,7 @@ class DatabaseController extends Controller
         @ini_set('memory_limit', '1024M');
 
         $tempDir = storage_path('app/temp/backup_'.uniqid());
-        $sqlTempFile = $tempDir.'/database.sql';
+        $sqlTempFile = $tempDir.DIRECTORY_SEPARATOR.'database.sql';
 
         try {
             $dbConfig = Config::get('database.connections.pgsql');
@@ -361,7 +362,7 @@ class DatabaseController extends Controller
                 mkdir($tempDir, 0755, true);
             }
 
-            $fullPath = $backupPath.'/'.$fileName;
+            $fullPath = $backupPath.DIRECTORY_SEPARATOR.$fileName;
 
             // Gunakan executable pg_dump
             $pgDumpPath = $this->getPostgresBinaryPath('pg_dump');
@@ -466,7 +467,18 @@ class DatabaseController extends Controller
             ];
             $zip->addFromString('manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
-            $zip->close();
+            if ($zip->close() !== true) {
+                if (file_exists($fullPath)) {
+                    @unlink($fullPath);
+                }
+
+                Log::error('Backup Failed during ZipArchive::close:', ['file' => $fileName]);
+
+                return [
+                    'success' => false,
+                    'message' => 'Gagal menyelesaikan penulisan berkas arsip backup: '.$fileName.'. Periksa ruang disk server.',
+                ];
+            }
 
             Log::info("Backup successful: {$fileName} (DB + {$totalFilesCount} storage files)");
 
@@ -476,7 +488,7 @@ class DatabaseController extends Controller
                 'full_path' => $fullPath,
                 'message' => "Backup database & berkas berhasil dibuat: {$fileName} (Database + {$totalFilesCount} berkas unggahan)",
             ];
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             Log::error('Backup Exception:', ['error' => $e->getMessage()]);
 
             return [
@@ -662,7 +674,7 @@ class DatabaseController extends Controller
                 if (! file_exists(public_path('storage'))) {
                     try {
                         Artisan::call('storage:link');
-                    } catch (\Throwable $linkError) {
+                    } catch (Throwable $linkError) {
                         Log::warning('Storage link error: '.$linkError->getMessage());
                     }
                 }
@@ -682,7 +694,7 @@ class DatabaseController extends Controller
                 // SAFEGUARD: Jika restore gagal dan tabel hilang, jalankan migrasi agar sessions & users kembali ada!
                 try {
                     Artisan::call('migrate', ['--force' => true]);
-                } catch (\Throwable $migError) {
+                } catch (Throwable $migError) {
                     Log::error('Emergency migration failed: '.$migError->getMessage());
                 }
 
@@ -861,14 +873,16 @@ class DatabaseController extends Controller
     protected function getPostgresBinaryPath(string $binary = 'psql'): string
     {
         $dbConfig = Config::get('database.connections.pgsql');
-        $configuredPath = $dbConfig['dump']['dump_binary_path'] ?? '';
+        $configuredPath = trim((string) ($dbConfig['dump']['dump_binary_path'] ?? ''));
 
         $ext = PHP_OS_FAMILY === 'Windows' ? '.exe' : '';
         $binaryWithExt = $binary.$ext;
+        $bundledDir = dirname(base_path()).DIRECTORY_SEPARATOR.'pgsql'.DIRECTORY_SEPARATOR.'bin';
 
         $candidateDirs = [
             $configuredPath,
-            dirname(base_path()).DIRECTORY_SEPARATOR.'pgsql'.DIRECTORY_SEPARATOR.'bin',
+            $bundledDir,
+            'C:\\newSIKAS\\pgsql\\bin\\',
             'C:\\laragon\\bin\\postgresql\\pgsql\\bin\\',
             'C:\\laragon\\www\\newSIKAS2\\pgsql\\bin\\',
             'C:\\Program Files\\PostgreSQL\\18\\bin\\',
@@ -896,7 +910,9 @@ class DatabaseController extends Controller
             }
         }
 
-        return ! empty($configuredPath) ? rtrim($configuredPath, '\\/').DIRECTORY_SEPARATOR.$binaryWithExt : $binaryWithExt;
+        return $configuredPath !== ''
+            ? rtrim($configuredPath, '\\/').DIRECTORY_SEPARATOR.$binaryWithExt
+            : $bundledDir.DIRECTORY_SEPARATOR.$binaryWithExt;
     }
 
     /**
@@ -1213,12 +1229,12 @@ class DatabaseController extends Controller
         $storedRefreshToken = '';
         try {
             $storedSecret = (string) ($stored->gdrive_client_secret ?? '');
-        } catch (\Throwable) {
+        } catch (Throwable) {
             $storedSecret = '';
         }
         try {
             $storedRefreshToken = (string) ($stored->gdrive_refresh_token ?? '');
-        } catch (\Throwable) {
+        } catch (Throwable) {
             $storedRefreshToken = '';
         }
 

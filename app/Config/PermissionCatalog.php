@@ -372,7 +372,15 @@ class PermissionCatalog
         if ($normalizedName === 'rkas-review.resubmit') {
             return ['module' => 'penganggaran', 'level' => self::LEVEL_WRITE];
         }
-        if (in_array($normalizedName, ['penganggaran.approve', 'penganggaran.unapprove'], true)) {
+        if (in_array($normalizedName, [
+            'penganggaran.approve',
+            'penganggaran.unapprove',
+            'penganggaran.revise',
+            'rkas.pergeseran.approve',
+            'rkas.pergeseran.revise',
+            'rkas-perubahan.pergeseran.approve',
+            'rkas-perubahan.pergeseran.revise',
+        ], true)) {
             return ['ability' => 'rkas_approve'];
         }
         if ($normalizedName === 'rkas.ai-executive-review') {

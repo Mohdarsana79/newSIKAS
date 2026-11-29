@@ -13,15 +13,20 @@ import {
     AlertCircle,
     BookOpen,
     CheckCircle2,
+    ChevronDown,
     Clock,
+    Eye,
+    EyeOff,
     FileCheck2,
     FileStack,
     Layers,
     Loader2,
     Maximize2,
     Palette,
+    Paperclip,
     Printer,
     Save,
+    SlidersHorizontal,
     Sparkles,
     X,
 } from 'lucide-react';
@@ -207,8 +212,17 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
 
     const [manifest, setManifest] = useState<SpjManifest>(initialManifest);
     const [activeTab, setActiveTab] = useState<'bundle' | 'cover'>('bundle');
+    const [mobileTab, setMobileTab] = useState<'bundle' | 'attachments' | 'cover'>('bundle');
+    const [isMobileFilterOpen, setIsMobileFilterOpen] = useState(false);
+    const [isMobileStructureOpen, setIsMobileStructureOpen] = useState(false);
+    const [isMobilePreviewExpanded, setIsMobilePreviewExpanded] = useState(true);
     const [previewTab, setPreviewTab] = useState<'cover' | 'divider' | 'toc'>('cover');
     const [previewDividerKey, setPreviewDividerKey] = useState<string>('penganggaran');
+
+    const switchWorkspaceTab = useCallback((next: 'bundle' | 'attachments' | 'cover') => {
+        setMobileTab(next);
+        setActiveTab(next === 'cover' ? 'cover' : 'bundle');
+    }, []);
 
     // Global filter state
     const [tahun, setTahun] = useState<number>(initialManifest.meta.tahun);
@@ -241,6 +255,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
     // Live preview scale & interactive zoom
     const previewContainerRef = useRef<HTMLDivElement>(null);
     const [autoPreviewScale, setAutoPreviewScale] = useState<number>(0.65);
+    const [fullscreenScale, setFullscreenScale] = useState<number>(0.85);
     const [zoomOverride, setZoomOverride] = useState<'auto' | number>('auto');
     const [isFullscreenPreview, setIsFullscreenPreview] = useState<boolean>(false);
     const previewScale = zoomOverride === 'auto' ? autoPreviewScale : zoomOverride;
@@ -281,22 +296,35 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
         setFeedback(null);
     }, [initialManifest]);
 
-    // Scale live preview responsively
+    // Scale live preview & fullscreen preview responsively
     useEffect(() => {
-        const el = previewContainerRef.current;
-        if (!el) return;
         const spec = SPJ_PAPER_SPECS[paperSize];
+        const updateFullscreen = () => {
+            if (typeof window === 'undefined') return;
+            const vwAvail = Math.max(240, window.innerWidth - 40);
+            setFullscreenScale(Math.min(0.85, Math.max(0.28, vwAvail / spec.designWidth)));
+        };
+        updateFullscreen();
+        window.addEventListener('resize', updateFullscreen);
+
+        const el = previewContainerRef.current;
+        if (!el) {
+            return () => window.removeEventListener('resize', updateFullscreen);
+        }
         const update = () => {
             const avail = el.clientWidth - 28;
             if (avail > 0) {
-                setAutoPreviewScale(Math.min(0.86, Math.max(0.35, avail / spec.designWidth)));
+                setAutoPreviewScale(Math.min(0.86, Math.max(0.24, avail / spec.designWidth)));
             }
         };
         update();
         const obs = new ResizeObserver(update);
         obs.observe(el);
-        return () => obs.disconnect();
-    }, [paperSize, activeTab, previewTab]);
+        return () => {
+            obs.disconnect();
+            window.removeEventListener('resize', updateFullscreen);
+        };
+    }, [paperSize, activeTab, previewTab, isMobilePreviewExpanded]);
 
     // Chapters ordered by bundleConfig.chapter_order
     const orderedChapters = useMemo<SpjChapterManifest[]>(() => {
@@ -868,58 +896,233 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
             : 'umum';
 
     const filterSelectClass =
-        'w-full rounded-xl border border-slate-200/90 bg-slate-50/90 px-3 py-2 text-xs font-bold text-slate-800 transition focus:border-brand-500 focus:ring-brand-500/30 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
+        'min-h-[44px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 px-3 py-2 text-xs font-bold text-slate-800 transition focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-0 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20';
     const filterLabelClass =
         'mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400';
+
+    const BUNDLE_STRUCTURE_ITEMS: Array<{
+        key: 'include_cover' | 'include_toc' | 'include_dividers' | 'include_page_numbers';
+        label: string;
+        shortLabel: string;
+    }> = [
+        { key: 'include_cover', label: 'Cover LPJ Modern (300 DPI)', shortLabel: 'Cover LPJ' },
+        { key: 'include_toc', label: 'Daftar Isi Bernomor Halaman', shortLabel: 'Daftar Isi' },
+        { key: 'include_dividers', label: 'Halaman Pembatas Bab', shortLabel: 'Pembatas Bab' },
+        { key: 'include_page_numbers', label: 'Stempel Nomor Halaman', shortLabel: 'Stempel Hal.' },
+    ];
+    const enabledStructureCount = BUNDLE_STRUCTURE_ITEMS.filter((it) => bundleConfig[it.key]).length;
 
     return (
         <AuthenticatedLayout>
             <Head title={`Cetak SPJ Terpadu — ${manifest.meta.variant_label}`} />
 
             <div className="space-y-4 pb-10">
-                <PageHeader
-                    breadcrumb={[{ label: 'Fitur Pelengkap' }, { label: 'Cetak SPJ Terpadu' }]}
-                    icon={
-                        <IconTile tone="lime" size="lg">
-                            <Printer />
-                        </IconTile>
-                    }
-                    title="Cetak SPJ Terpadu & Cover LPJ Modern"
-                    subtitle={`Susun, pratinjau cover modern, dan cetak seluruh bendel SPJ ${manifest.meta.variant_label} (${manifest.meta.periode_label}) dalam satu klik.`}
-                    badge={
-                        <StatusBadge tone="lime" dot={false}>
-                            {manifest.meta.variant_label}
-                        </StatusBadge>
-                    }
-                    actions={
-                        <div className="flex flex-wrap items-center gap-2">
-                            {canWrite && (
+                {/* Desktop Page Header */}
+                <div className="hidden md:block">
+                    <PageHeader
+                        breadcrumb={[{ label: 'Fitur Pelengkap' }, { label: 'Cetak SPJ Terpadu' }]}
+                        icon={
+                            <IconTile tone="lime" size="lg">
+                                <Printer />
+                            </IconTile>
+                        }
+                        title="Cetak SPJ Terpadu & Cover LPJ Modern"
+                        subtitle={`Susun, pratinjau cover modern, dan cetak seluruh bendel SPJ ${manifest.meta.variant_label} (${manifest.meta.periode_label}) dalam satu klik.`}
+                        badge={
+                            <StatusBadge tone="lime" dot={false}>
+                                {manifest.meta.variant_label}
+                            </StatusBadge>
+                        }
+                        actions={
+                            <div className="flex flex-wrap items-center gap-2">
+                                {canWrite && (
+                                    <button
+                                        type="button"
+                                        disabled={isSavingPreset}
+                                        onClick={handleSavePreset}
+                                        className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.1]"
+                                    >
+                                        <Save className="h-3.5 w-3.5" />
+                                        <span>{isSavingPreset ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
+                                    </button>
+                                )}
                                 <button
                                     type="button"
-                                    disabled={isSavingPreset}
-                                    onClick={handleSavePreset}
-                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.1]"
+                                    disabled={isFetchingManifest}
+                                    onClick={() => void startAssembly()}
+                                    className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-5 py-2.5 text-xs font-extrabold text-lime-300 shadow-md transition hover:bg-slate-800 disabled:opacity-50 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
                                 >
-                                    <Save className="h-3.5 w-3.5" />
-                                    <span>{isSavingPreset ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
+                                    <Printer className="h-4 w-4" />
+                                    <span>Rakit &amp; Cetak SPJ ({activeTasks.length} file)</span>
                                 </button>
-                            )}
+                            </div>
+                        }
+                    />
+                </div>
+
+                {/* Android Neo-Bento Dark Emerald Hero */}
+                <div className="relative overflow-hidden rounded-[26px] border border-emerald-950/80 bg-gradient-to-br from-[#06241B] via-[#072B21] to-[#0B3B2D] p-4 text-white shadow-xl md:hidden dark:border-emerald-400/20">
+                    <div className="pointer-events-none -right-10 -top-10 absolute h-36 w-36 rounded-full bg-lime-400/15 blur-3xl" />
+                    <div className="pointer-events-none -bottom-12 -left-10 absolute h-32 w-32 rounded-full bg-emerald-400/10 blur-3xl" />
+
+                    <div className="relative flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                            <div className="inline-flex items-center gap-1.5 rounded-full bg-lime-400/15 px-2.5 py-1 text-[10px] font-extrabold tracking-wide text-lime-300 ring-1 ring-lime-400/25">
+                                <Sparkles className="h-3 w-3" />
+                                <span>{manifest.meta.variant_label}</span>
+                            </div>
+                            <h1 className="mt-2 text-lg font-black tracking-tight text-white">
+                                Cetak SPJ Terpadu
+                            </h1>
+                            <p className="mt-0.5 text-[11px] font-medium text-emerald-100/75">
+                                {manifest.meta.periode_label} · Kertas {paperSize}
+                            </p>
+                        </div>
+
+                        {isFetchingManifest && (
+                            <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-lime-300">
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                <span>Scan</span>
+                            </span>
+                        )}
+                    </div>
+
+                    {/* Horizontal Variant Switcher */}
+                    <div className="relative mt-3 flex items-center gap-1.5 overflow-x-auto pb-1">
+                        {VARIANT_SWITCHER.map((v) => {
+                            const isCurrent = v.key === variant;
+                            return (
+                                <button
+                                    key={v.key}
+                                    type="button"
+                                    onClick={() => {
+                                        if (!isCurrent) {
+                                            router.visit(route(v.routeName));
+                                        }
+                                    }}
+                                    className={`min-h-[36px] shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
+                                        isCurrent
+                                            ? 'bg-lime-400 text-slate-950 shadow-sm'
+                                            : 'border border-white/15 bg-white/[0.06] text-emerald-50/85 hover:bg-white/[0.12]'
+                                    }`}
+                                >
+                                    {v.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    {/* Compact Bento Stats */}
+                    <div className="relative mt-3 grid grid-cols-3 gap-2">
+                        <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-2.5 py-2">
+                            <div className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-200/75">
+                                Siap Cetak
+                            </div>
+                            <div className="sikas-num mt-0.5 text-base font-black text-white">
+                                {manifest.readiness_summary.ready}
+                            </div>
+                        </div>
+                        <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-2.5 py-2">
+                            <div className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-200/75">
+                                Antrean
+                            </div>
+                            <div className="sikas-num mt-0.5 text-base font-black text-lime-300">
+                                {activeTasks.length} <span className="text-[10px] font-bold">pdf</span>
+                            </div>
+                        </div>
+                        <div className="rounded-2xl border border-white/10 bg-white/[0.06] px-2.5 py-2">
+                            <div className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-200/75">
+                                Lampiran
+                            </div>
+                            <div className="sikas-num mt-0.5 text-base font-black text-white">
+                                {manifest.external_attachments.length}{' '}
+                                <span className="text-[10px] font-bold">file</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Inline Hero Actions */}
+                    <div className="relative mt-3 flex flex-wrap items-center gap-2">
+                        <button
+                            type="button"
+                            disabled={isFetchingManifest}
+                            onClick={() => void startAssembly()}
+                            className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-2xl bg-lime-400 px-4 py-2.5 text-xs font-black text-slate-950 shadow-md transition hover:bg-lime-300 disabled:opacity-50"
+                        >
+                            <Printer className="h-4 w-4" />
+                            <span>Rakit &amp; Cetak ({activeTasks.length} file)</span>
+                        </button>
+                        {canWrite && (
                             <button
                                 type="button"
-                                disabled={isFetchingManifest}
-                                onClick={() => void startAssembly()}
-                                className="inline-flex items-center gap-2 rounded-2xl bg-slate-900 px-5 py-2.5 text-xs font-extrabold text-lime-300 shadow-md transition hover:bg-slate-800 disabled:opacity-50 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                                disabled={isSavingPreset}
+                                onClick={handleSavePreset}
+                                className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border border-white/20 bg-white/[0.08] px-3.5 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/[0.14] disabled:opacity-50"
+                                title="Simpan Pengaturan Preset"
                             >
-                                <Printer className="h-4 w-4" />
-                                <span>Rakit &amp; Cetak SPJ ({activeTasks.length} file)</span>
+                                <Save className="h-4 w-4 text-lime-300" />
+                                <span>{isSavingPreset ? '...' : 'Simpan'}</span>
                             </button>
-                        </div>
-                    }
-                />
+                        )}
+                    </div>
+                </div>
+
+                {/* Android 3-Way Segmented Navigation Tabs */}
+                <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200/80 bg-white p-1.5 shadow-sm md:hidden dark:border-white/10 dark:bg-[#15131f]">
+                    {[
+                        {
+                            key: 'bundle' as const,
+                            label: 'Susun Bendel',
+                            icon: <FileStack className="h-3.5 w-3.5" />,
+                            badge: selectedItemCount,
+                        },
+                        {
+                            key: 'attachments' as const,
+                            label: 'Lampiran',
+                            icon: <Paperclip className="h-3.5 w-3.5" />,
+                            badge: manifest.external_attachments.length,
+                        },
+                        {
+                            key: 'cover' as const,
+                            label: 'Studio Cover',
+                            icon: <Palette className="h-3.5 w-3.5" />,
+                            badge: null,
+                        },
+                    ].map((t) => {
+                        const active = mobileTab === t.key;
+                        return (
+                            <button
+                                key={t.key}
+                                type="button"
+                                onClick={() => switchWorkspaceTab(t.key)}
+                                className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-[11px] font-extrabold transition ${
+                                    active
+                                        ? 'bg-slate-900 text-lime-300 shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                        : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/[0.06]'
+                                }`}
+                            >
+                                {t.icon}
+                                <span className="truncate">{t.label}</span>
+                                {t.badge !== null && (
+                                    <span
+                                        className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-black leading-none ${
+                                            active
+                                                ? 'bg-white/15 text-lime-200 dark:bg-slate-950/15 dark:text-slate-950'
+                                                : 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                                        }`}
+                                    >
+                                        {t.badge}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
+                </div>
 
                 {/* Unified Neo-Bento Command Bar: Variant Switcher + Page Mode + Filters */}
                 <Surface padding="md" bodyClassName="space-y-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 dark:border-white/[0.07]">
+                    {/* Desktop Command Header */}
+                    <div className="hidden flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3 md:flex dark:border-white/[0.07]">
                         <PillTabs
                             variant="solid"
                             ariaLabel="Pilih varian sumber dana BOSP"
@@ -947,7 +1150,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                 variant="soft"
                                 ariaLabel="Pilih tampilan Cetak SPJ"
                                 value={activeTab}
-                                onChange={(k) => setActiveTab(k as 'bundle' | 'cover')}
+                                onChange={(k) => switchWorkspaceTab(k as 'bundle' | 'cover')}
                                 items={[
                                     {
                                         key: 'bundle',
@@ -967,8 +1170,41 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                         </div>
                     </div>
 
-                    {/* Filter Grid */}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                    {/* Mobile Collapsible Filter Toggle */}
+                    <button
+                        type="button"
+                        aria-expanded={isMobileFilterOpen}
+                        onClick={() => setIsMobileFilterOpen((p) => !p)}
+                        className="flex min-h-[42px] w-full items-center justify-between gap-2 text-left md:hidden"
+                    >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                            <IconTile tone="lime" size="sm">
+                                <SlidersHorizontal />
+                            </IconTile>
+                            <div className="min-w-0">
+                                <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                                    Filter Periode &amp; Kertas
+                                </div>
+                                <div className="truncate text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                                    {tahun} · {manifest.meta.periode_label} · {paperSize}
+                                </div>
+                            </div>
+                        </div>
+                        <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300">
+                            <ChevronDown
+                                className={`h-4 w-4 transition-transform duration-200 ${
+                                    isMobileFilterOpen ? 'rotate-180' : ''
+                                }`}
+                            />
+                        </span>
+                    </button>
+
+                    {/* Shared Filter Grid */}
+                    <div
+                        className={`${
+                            isMobileFilterOpen ? 'grid' : 'hidden'
+                        } grid-cols-1 gap-3 pt-1 sm:grid-cols-2 md:grid md:pt-0 lg:grid-cols-5`}
+                    >
                         {/* Tahun */}
                         <div>
                             <label className={filterLabelClass}>Tahun Anggaran</label>
@@ -1065,7 +1301,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                         ) : (
                             <div>
                                 <label className={filterLabelClass}>Cakupan Bulan</label>
-                                <div className="flex h-[34px] items-center rounded-xl border border-slate-200/70 bg-slate-100/70 px-3 text-xs font-semibold text-slate-600 dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-300">
+                                <div className="flex min-h-[44px] items-center rounded-xl border border-slate-200/70 bg-slate-100/70 px-3 text-xs font-semibold text-slate-600 sm:min-h-0 sm:h-[34px] dark:border-white/[0.08] dark:bg-white/[0.03] dark:text-slate-300">
                                     <span className="truncate">{manifest.meta.periode_label}</span>
                                 </div>
                             </div>
@@ -1122,10 +1358,10 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                         <button
                             type="button"
                             onClick={() => setFeedback(null)}
-                            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg opacity-75 transition hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl opacity-75 transition hover:bg-black/5 hover:opacity-100 sm:h-6 sm:w-6 sm:rounded-lg dark:hover:bg-white/10"
                             aria-label="Tutup notifikasi"
                         >
-                            <X className="h-3.5 w-3.5" />
+                            <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                         </button>
                     </div>
                 )}
@@ -1133,8 +1369,12 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                 {/* TAB 1: SUSUN BENDEL & KESIAPAN */}
                 {activeTab === 'bundle' && (
                     <div className="space-y-4">
-                        {/* 4 Neo-Bento KPI Cards */}
-                        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                        {/* 4 Neo-Bento KPI Cards (Desktop & Mobile Tab Susun Bendel) */}
+                        <div
+                            className={`${
+                                mobileTab === 'bundle' ? 'grid' : 'hidden md:grid'
+                            } grid-cols-2 gap-3 lg:grid-cols-4`}
+                        >
                             <Surface padding="sm" hover>
                                 <div className="flex items-center justify-between gap-3">
                                     <div>
@@ -1215,10 +1455,82 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                             </Surface>
                         </div>
 
+                        {/* Mobile Quick Struktur Bendel Card (replaces buried right dock on Android) */}
+                        {mobileTab === 'bundle' && (
+                            <Surface padding="sm" className="md:hidden">
+                                <button
+                                    type="button"
+                                    aria-expanded={isMobileStructureOpen}
+                                    onClick={() => setIsMobileStructureOpen((p) => !p)}
+                                    className="flex min-h-[40px] w-full items-center justify-between gap-2 text-left"
+                                >
+                                    <div className="flex min-w-0 items-center gap-2.5">
+                                        <IconTile tone="violet" size="sm">
+                                            <Layers />
+                                        </IconTile>
+                                        <div className="min-w-0">
+                                            <div className="text-xs font-extrabold text-slate-900 dark:text-white">
+                                                Struktur &amp; Pelengkap PDF
+                                            </div>
+                                            <div className="truncate text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                                                {enabledStructureCount}/4 aktif (Cover, Daftar Isi, Pembatas, Hal.)
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-slate-200/80 bg-slate-50 text-slate-600 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-300">
+                                        <ChevronDown
+                                            className={`h-4 w-4 transition-transform duration-200 ${
+                                                isMobileStructureOpen ? 'rotate-180' : ''
+                                            }`}
+                                        />
+                                    </span>
+                                </button>
+
+                                {isMobileStructureOpen && (
+                                    <div className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-white/[0.07]">
+                                        <div className="grid grid-cols-1 gap-2">
+                                            {BUNDLE_STRUCTURE_ITEMS.map((item) => (
+                                                <label
+                                                    key={item.key}
+                                                    className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-xs font-bold text-slate-700 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-200"
+                                                >
+                                                    <span>{item.label}</span>
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={bundleConfig[item.key]}
+                                                        onChange={(e) =>
+                                                            setBundleConfig((p) => ({
+                                                                ...p,
+                                                                [item.key]: e.target.checked,
+                                                            }))
+                                                        }
+                                                        className="h-4 w-4 rounded border-slate-300 bg-white text-brand-600 focus:ring-brand-500/40 dark:border-white/20 dark:bg-white/[0.06]"
+                                                    />
+                                                </label>
+                                            ))}
+                                        </div>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => switchWorkspaceTab('cover')}
+                                            className="inline-flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-extrabold text-brand-700 transition hover:bg-brand-100 dark:border-lime-400/25 dark:bg-lime-400/10 dark:text-lime-300"
+                                        >
+                                            <Palette className="h-3.5 w-3.5" />
+                                            <span>Buka Studio Cover Modern</span>
+                                        </button>
+                                    </div>
+                                )}
+                            </Surface>
+                        )}
+
                         {/* Main Asymmetric 8 / 4 Bento Grid */}
                         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
                             {/* Left 8 Columns: Collapsible Accordion Chapters */}
-                            <div className="lg:col-span-8">
+                            <div
+                                className={`${
+                                    mobileTab === 'bundle' ? 'block' : 'hidden md:block'
+                                } lg:col-span-8`}
+                            >
                                 <BundleChecklist
                                     key={variant}
                                     orderedChapters={orderedChapters}
@@ -1264,8 +1576,8 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
 
                             {/* Right 4 Columns: Sticky Neo-Bento Dock */}
                             <div className="space-y-4 lg:sticky lg:top-[84px] lg:col-span-4">
-                                {/* Card 1: Pusat Rakit + Mini Live Cover Preview */}
-                                <div className="relative overflow-hidden rounded-[26px] border border-slate-900/90 bg-gradient-to-br from-[#24223a] via-[#191729] to-[#110f1c] p-5 text-white shadow-xl dark:border-white/[0.1]">
+                                {/* Card 1: Pusat Rakit + Mini Live Cover Preview (Desktop/Tablet) */}
+                                <div className="relative hidden overflow-hidden rounded-[26px] border border-slate-900/90 bg-gradient-to-br from-[#24223a] via-[#191729] to-[#110f1c] p-5 text-white shadow-xl md:block dark:border-white/[0.1]">
                                     <div className="pointer-events-none absolute -right-12 -top-12 h-36 w-36 rounded-full bg-lime-400/10 blur-3xl" />
 
                                     <div className="relative flex items-center justify-between gap-2">
@@ -1282,7 +1594,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                     <div className="relative mt-4 flex items-start gap-3.5">
                                         <button
                                             type="button"
-                                            onClick={() => setActiveTab('cover')}
+                                            onClick={() => switchWorkspaceTab('cover')}
                                             className="group relative shrink-0 overflow-hidden rounded-lg bg-white text-left shadow-lg ring-1 ring-white/25 transition hover:ring-lime-300"
                                             style={{
                                                 width: `${miniCoverWidth}px`,
@@ -1332,70 +1644,27 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
 
                                     {/* 4 Bundle Structure Toggles */}
                                     <div className="relative mt-4 space-y-2 rounded-2xl border border-white/[0.07] bg-white/[0.04] p-3 text-xs">
-                                        <label className="flex cursor-pointer items-center justify-between gap-2">
-                                            <span className="font-medium text-white/85">
-                                                Cover LPJ Modern (300 DPI)
-                                            </span>
-                                            <input
-                                                type="checkbox"
-                                                checked={bundleConfig.include_cover}
-                                                onChange={(e) =>
-                                                    setBundleConfig((p) => ({
-                                                        ...p,
-                                                        include_cover: e.target.checked,
-                                                    }))
-                                                }
-                                                className="h-4 w-4 rounded border-white/30 bg-white/10 text-brand-500 focus:ring-brand-400 focus:ring-offset-0"
-                                            />
-                                        </label>
-                                        <label className="flex cursor-pointer items-center justify-between gap-2">
-                                            <span className="font-medium text-white/85">
-                                                Daftar Isi Bernomor Halaman
-                                            </span>
-                                            <input
-                                                type="checkbox"
-                                                checked={bundleConfig.include_toc}
-                                                onChange={(e) =>
-                                                    setBundleConfig((p) => ({
-                                                        ...p,
-                                                        include_toc: e.target.checked,
-                                                    }))
-                                                }
-                                                className="h-4 w-4 rounded border-white/30 bg-white/10 text-brand-500 focus:ring-brand-400 focus:ring-offset-0"
-                                            />
-                                        </label>
-                                        <label className="flex cursor-pointer items-center justify-between gap-2">
-                                            <span className="font-medium text-white/85">
-                                                Halaman Pembatas Bab
-                                            </span>
-                                            <input
-                                                type="checkbox"
-                                                checked={bundleConfig.include_dividers}
-                                                onChange={(e) =>
-                                                    setBundleConfig((p) => ({
-                                                        ...p,
-                                                        include_dividers: e.target.checked,
-                                                    }))
-                                                }
-                                                className="h-4 w-4 rounded border-white/30 bg-white/10 text-brand-500 focus:ring-brand-400 focus:ring-offset-0"
-                                            />
-                                        </label>
-                                        <label className="flex cursor-pointer items-center justify-between gap-2">
-                                            <span className="font-medium text-white/85">
-                                                Stempel Nomor Halaman
-                                            </span>
-                                            <input
-                                                type="checkbox"
-                                                checked={bundleConfig.include_page_numbers}
-                                                onChange={(e) =>
-                                                    setBundleConfig((p) => ({
-                                                        ...p,
-                                                        include_page_numbers: e.target.checked,
-                                                    }))
-                                                }
-                                                className="h-4 w-4 rounded border-white/30 bg-white/10 text-brand-500 focus:ring-brand-400 focus:ring-offset-0"
-                                            />
-                                        </label>
+                                        {BUNDLE_STRUCTURE_ITEMS.map((item) => (
+                                            <label
+                                                key={item.key}
+                                                className="flex cursor-pointer items-center justify-between gap-2"
+                                            >
+                                                <span className="font-medium text-white/85">
+                                                    {item.label}
+                                                </span>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={bundleConfig[item.key]}
+                                                    onChange={(e) =>
+                                                        setBundleConfig((p) => ({
+                                                            ...p,
+                                                            [item.key]: e.target.checked,
+                                                        }))
+                                                    }
+                                                    className="h-4 w-4 rounded border-white/30 bg-white/10 text-brand-500 focus:ring-brand-400 focus:ring-offset-0"
+                                                />
+                                            </label>
+                                        ))}
                                     </div>
 
                                     {/* CTA Buttons */}
@@ -1411,7 +1680,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                         </button>
                                         <button
                                             type="button"
-                                            onClick={() => setActiveTab('cover')}
+                                            onClick={() => switchWorkspaceTab('cover')}
                                             className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-white/[0.06] px-4 py-2.5 text-xs font-bold text-white transition hover:bg-white/[0.12]"
                                         >
                                             <Palette className="h-3.5 w-3.5 text-lime-300" />
@@ -1420,16 +1689,18 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                     </div>
                                 </div>
 
-                                {/* Card 2: External Attachments */}
-                                <ExternalAttachmentManager
-                                    attachments={manifest.external_attachments}
-                                    canWrite={canWrite}
-                                    defaultPeriodeTag={defaultAttachmentTag}
-                                    isUploading={isUploadingAttachment}
-                                    onUpload={handleUploadAttachment}
-                                    onUpdate={handleUpdateAttachment}
-                                    onDelete={handleDeleteAttachment}
-                                />
+                                {/* Card 2: External Attachments (visible on Mobile when mobileTab === 'attachments', always on Desktop) */}
+                                <div className={mobileTab === 'attachments' ? 'block' : 'hidden md:block'}>
+                                    <ExternalAttachmentManager
+                                        attachments={manifest.external_attachments}
+                                        canWrite={canWrite}
+                                        defaultPeriodeTag={defaultAttachmentTag}
+                                        isUploading={isUploadingAttachment}
+                                        onUpload={handleUploadAttachment}
+                                        onUpdate={handleUpdateAttachment}
+                                        onDelete={handleDeleteAttachment}
+                                    />
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1438,7 +1709,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                 {/* TAB 2: STUDIO COVER & PEMBATAS BAB */}
                 {activeTab === 'cover' && (
                     <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-                        <div className="lg:col-span-5">
+                        <div className="order-2 lg:order-1 lg:col-span-5">
                             <CoverControlPanel
                                 config={coverConfig}
                                 bundleConfig={bundleConfig}
@@ -1457,167 +1728,206 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                 onResetCover={() => setCoverConfig(createDefaultCoverConfig(manifest))}
                                 onDownloadCoverPdf={() => void handleDownloadCoverOnly('pdf')}
                                 onDownloadCoverPng={() => void handleDownloadCoverOnly('png')}
+                                onOpenPreview={() => setIsFullscreenPreview(true)}
                             />
                         </div>
 
-                        {/* Live Preview Kanan */}
-                        <div className="lg:sticky lg:top-[84px] lg:col-span-7">
+                        {/* Live Preview: Mengikuti scroll normal di atas pada Android, sticky kanan di Desktop */}
+                        <div className="order-1 lg:sticky lg:top-[84px] lg:order-2 lg:col-span-7">
                             <Surface padding="md">
-                                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-white/[0.07]">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                        {[
-                                            {
-                                                key: 'cover',
-                                                label: 'Preview Cover',
-                                                icon: <BookOpen className="h-3.5 w-3.5" />,
-                                            },
-                                            {
-                                                key: 'divider',
-                                                label: 'Pembatas Bab',
-                                                icon: <Layers className="h-3.5 w-3.5" />,
-                                            },
-                                            {
-                                                key: 'toc',
-                                                label: 'Struktur Daftar Isi',
-                                                icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-                                            },
-                                        ].map((t) => (
-                                            <button
-                                                key={t.key}
-                                                type="button"
-                                                onClick={() =>
-                                                    setPreviewTab(t.key as 'cover' | 'divider' | 'toc')
-                                                }
-                                                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                                                    previewTab === t.key
-                                                        ? 'bg-slate-900 text-lime-300 dark:bg-lime-400 dark:text-slate-950'
-                                                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1]'
-                                                }`}
-                                            >
-                                                {t.icon}
-                                                <span>{t.label}</span>
-                                            </button>
-                                        ))}
-                                    </div>
-
-                                    <div className="flex flex-wrap items-center gap-2">
-                                        {previewTab === 'divider' && (
-                                            <select
-                                                value={previewDividerChapter?.key ?? ''}
-                                                onChange={(e) => setPreviewDividerKey(e.target.value)}
-                                                className="rounded-xl border border-slate-200/90 bg-slate-50/90 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200"
-                                            >
-                                                {orderedChapters.map((c) => (
-                                                    <option key={c.key} value={c.key}>
-                                                        BAB {c.roman} — {c.title}
-                                                    </option>
-                                                ))}
-                                            </select>
+                                {/* Android Compact Sticky Header Bar */}
+                                <div className="mb-2.5 flex items-center justify-between gap-2 md:hidden">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsMobilePreviewExpanded((p) => !p)}
+                                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-extrabold text-slate-800 transition hover:bg-slate-200 dark:bg-white/[0.06] dark:text-slate-100"
+                                    >
+                                        {isMobilePreviewExpanded ? (
+                                            <EyeOff className="h-3.5 w-3.5 text-brand-600 dark:text-lime-300" />
+                                        ) : (
+                                            <Eye className="h-3.5 w-3.5 text-brand-600 dark:text-lime-300" />
                                         )}
+                                        <span>
+                                            {isMobilePreviewExpanded
+                                                ? 'Sembunyikan Pratinjau'
+                                                : `Lihat Pratinjau (${paperSize})`}
+                                        </span>
+                                        <ChevronDown
+                                            className={`h-3.5 w-3.5 transition-transform duration-200 ${
+                                                isMobilePreviewExpanded ? 'rotate-180' : ''
+                                            }`}
+                                        />
+                                    </button>
 
-                                        {previewTab !== 'toc' && (
-                                            <div className="flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/90 p-0.5 dark:border-white/10 dark:bg-white/[0.04]">
-                                                {[
-                                                    { key: 'auto' as const, label: 'Otomatis' },
-                                                    { key: 0.5 as const, label: '50%' },
-                                                    { key: 0.75 as const, label: '75%' },
-                                                    { key: 1 as const, label: '100%' },
-                                                ].map((z) => {
-                                                    const active = zoomOverride === z.key;
-                                                    return (
-                                                        <button
-                                                            key={String(z.key)}
-                                                            type="button"
-                                                            onClick={() => setZoomOverride(z.key)}
-                                                            className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition ${
-                                                                active
-                                                                    ? 'bg-slate-900 text-lime-300 dark:bg-lime-400 dark:text-slate-950'
-                                                                    : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-white/[0.08]'
-                                                            }`}
-                                                        >
-                                                            {z.label}
-                                                        </button>
-                                                    );
-                                                })}
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setIsFullscreenPreview(true)}
-                                                    title="Buka Pratinjau Layar Penuh"
-                                                    aria-label="Buka Pratinjau Layar Penuh"
-                                                    className="inline-flex items-center justify-center rounded-lg px-2 py-1 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
-                                                >
-                                                    <Maximize2 className="h-3.5 w-3.5" />
-                                                </button>
-                                            </div>
-                                        )}
-                                    </div>
+                                    {previewTab !== 'toc' && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setIsFullscreenPreview(true)}
+                                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-lime-300 shadow-sm dark:bg-lime-400 dark:text-slate-950"
+                                        >
+                                            <Maximize2 className="h-3.5 w-3.5" />
+                                            <span>Fullscreen</span>
+                                        </button>
+                                    )}
                                 </div>
 
-                                <div
-                                    ref={previewContainerRef}
-                                    className="flex justify-center overflow-auto rounded-2xl border border-slate-200/70 bg-slate-200/75 p-4 dark:border-white/[0.06] dark:bg-[#0d0c16]"
-                                >
-                                    {previewTab === 'toc' ? (
-                                        <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-6 shadow-md ring-1 ring-slate-900/5 dark:border-white/10">
-                                            <div className="border-b-2 border-slate-900 pb-3">
-                                                <div className="text-lg font-black text-slate-900">
-                                                    PRATINJAU STRUKTUR DAFTAR ISI
-                                                </div>
-                                                <div className="text-xs text-slate-500">
-                                                    Nomor halaman aktual dihitung otomatis saat bendel dirakit oleh pdf-lib.
-                                                </div>
-                                            </div>
-                                            <div className="mt-4 space-y-3 text-xs">
-                                                {orderedChapters.map((ch) => {
-                                                    const activeItems = getOrderedItemsForChapter(ch).filter(
-                                                        (it) =>
-                                                            bundleConfig.enabled_items[it.key] &&
-                                                            it.chunks.length > 0,
-                                                    );
-                                                    if (activeItems.length === 0) return null;
-                                                    return (
-                                                        <div key={ch.key}>
-                                                            <div className="rounded-lg bg-slate-100 px-2.5 py-1.5 font-extrabold text-slate-900">
-                                                                BAB {ch.roman} — {ch.title}
-                                                            </div>
-                                                            <ul className="mt-1 space-y-1 pl-4 text-slate-600">
-                                                                {activeItems.map((it) => (
-                                                                    <li
-                                                                        key={it.key}
-                                                                        className="flex justify-between"
-                                                                    >
-                                                                        <span>{it.label}</span>
-                                                                        <span className="font-mono text-[11px] text-slate-400">
-                                                                            otomatis
-                                                                        </span>
-                                                                    </li>
-                                                                ))}
-                                                            </ul>
-                                                        </div>
-                                                    );
-                                                })}
-                                            </div>
+                                <div className={isMobilePreviewExpanded ? 'block' : 'hidden md:block'}>
+                                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 dark:border-white/[0.07]">
+                                        <div className="flex max-w-full items-center gap-1.5 overflow-x-auto pb-1 sm:flex-wrap sm:pb-0">
+                                            {[
+                                                {
+                                                    key: 'cover',
+                                                    label: 'Preview Cover',
+                                                    icon: <BookOpen className="h-3.5 w-3.5" />,
+                                                },
+                                                {
+                                                    key: 'divider',
+                                                    label: 'Pembatas Bab',
+                                                    icon: <Layers className="h-3.5 w-3.5" />,
+                                                },
+                                                {
+                                                    key: 'toc',
+                                                    label: 'Daftar Isi',
+                                                    icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+                                                },
+                                            ].map((t) => (
+                                                <button
+                                                    key={t.key}
+                                                    type="button"
+                                                    onClick={() =>
+                                                        setPreviewTab(t.key as 'cover' | 'divider' | 'toc')
+                                                    }
+                                                    className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition sm:min-h-0 ${
+                                                        previewTab === t.key
+                                                            ? 'bg-slate-900 text-lime-300 dark:bg-lime-400 dark:text-slate-950'
+                                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/[0.05] dark:text-slate-300 dark:hover:bg-white/[0.1]'
+                                                    }`}
+                                                >
+                                                    {t.icon}
+                                                    <span>{t.label}</span>
+                                                </button>
+                                            ))}
                                         </div>
-                                    ) : (
-                                        <div
-                                            style={{
-                                                width: `${Math.round(activeSpec.designWidth * previewScale)}px`,
-                                                height: `${Math.round(activeSpec.designHeight * previewScale)}px`,
-                                                position: 'relative',
-                                            }}
-                                        >
+
+                                        <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
+                                            {previewTab === 'divider' && (
+                                                <select
+                                                    value={previewDividerChapter?.key ?? ''}
+                                                    onChange={(e) => setPreviewDividerKey(e.target.value)}
+                                                    className="min-h-[38px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 px-2.5 py-1.5 text-xs font-bold text-slate-700 sm:min-h-0 sm:w-auto dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200"
+                                                >
+                                                    {orderedChapters.map((c) => (
+                                                        <option key={c.key} value={c.key}>
+                                                            BAB {c.roman} — {c.title}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            )}
+
+                                            {previewTab !== 'toc' && (
+                                                <div className="hidden items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/90 p-0.5 sm:flex dark:border-white/10 dark:bg-white/[0.04]">
+                                                    {[
+                                                        { key: 'auto' as const, label: 'Otomatis' },
+                                                        { key: 0.5 as const, label: '50%' },
+                                                        { key: 0.75 as const, label: '75%' },
+                                                        { key: 1 as const, label: '100%' },
+                                                    ].map((z) => {
+                                                        const active = zoomOverride === z.key;
+                                                        return (
+                                                            <button
+                                                                key={String(z.key)}
+                                                                type="button"
+                                                                onClick={() => setZoomOverride(z.key)}
+                                                                className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition ${
+                                                                    active
+                                                                        ? 'bg-slate-900 text-lime-300 dark:bg-lime-400 dark:text-slate-950'
+                                                                        : 'text-slate-600 hover:bg-slate-200/70 dark:text-slate-300 dark:hover:bg-white/[0.08]'
+                                                                }`}
+                                                            >
+                                                                {z.label}
+                                                            </button>
+                                                        );
+                                                    })}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setIsFullscreenPreview(true)}
+                                                        title="Buka Pratinjau Layar Penuh"
+                                                        aria-label="Buka Pratinjau Layar Penuh"
+                                                        className="inline-flex items-center justify-center rounded-lg px-2 py-1 text-slate-600 transition hover:bg-slate-200/70 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+                                                    >
+                                                        <Maximize2 className="h-3.5 w-3.5" />
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div
+                                        ref={previewContainerRef}
+                                        className="flex max-h-[46dvh] justify-center overflow-auto rounded-2xl border border-slate-200/70 bg-slate-200/75 p-3 sm:max-h-none sm:p-4 dark:border-white/[0.06] dark:bg-[#0d0c16]"
+                                    >
+                                        {previewTab === 'toc' ? (
+                                            <div className="w-full max-w-xl rounded-2xl border border-slate-200 bg-white p-4 shadow-md ring-1 ring-slate-900/5 sm:p-6 dark:border-white/10">
+                                                <div className="border-b-2 border-slate-900 pb-3">
+                                                    <div className="text-base font-black text-slate-900 sm:text-lg">
+                                                        PRATINJAU STRUKTUR DAFTAR ISI
+                                                    </div>
+                                                    <div className="text-xs text-slate-500">
+                                                        Nomor halaman aktual dihitung otomatis saat bendel dirakit oleh pdf-lib.
+                                                    </div>
+                                                </div>
+                                                <div className="mt-4 space-y-3 text-xs">
+                                                    {orderedChapters.map((ch) => {
+                                                        const activeItems = getOrderedItemsForChapter(ch).filter(
+                                                            (it) =>
+                                                                bundleConfig.enabled_items[it.key] &&
+                                                                it.chunks.length > 0,
+                                                        );
+                                                        if (activeItems.length === 0) return null;
+                                                        return (
+                                                            <div key={ch.key}>
+                                                                <div className="rounded-lg bg-slate-100 px-2.5 py-1.5 font-extrabold text-slate-900">
+                                                                    BAB {ch.roman} — {ch.title}
+                                                                </div>
+                                                                <ul className="mt-1 space-y-1 pl-4 text-slate-600">
+                                                                    {activeItems.map((it) => (
+                                                                        <li
+                                                                            key={it.key}
+                                                                            className="flex justify-between gap-2"
+                                                                        >
+                                                                            <span className="truncate">{it.label}</span>
+                                                                            <span className="shrink-0 font-mono text-[11px] text-slate-400">
+                                                                                otomatis
+                                                                            </span>
+                                                                        </li>
+                                                                    ))}
+                                                                </ul>
+                                                            </div>
+                                                        );
+                                                    })}
+                                                </div>
+                                            </div>
+                                        ) : (
                                             <div
-                                                className="origin-top-left overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-900/10 dark:ring-white/10"
                                                 style={{
-                                                    width: `${activeSpec.designWidth}px`,
-                                                    height: `${activeSpec.designHeight}px`,
-                                                    transform: `scale(${previewScale})`,
+                                                    width: `${Math.round(activeSpec.designWidth * previewScale)}px`,
+                                                    height: `${Math.round(activeSpec.designHeight * previewScale)}px`,
+                                                    position: 'relative',
                                                 }}
                                             >
-                                                {renderActivePreviewCanvas()}
+                                                <div
+                                                    className="origin-top-left overflow-hidden rounded-lg shadow-2xl ring-1 ring-slate-900/10 dark:ring-white/10"
+                                                    style={{
+                                                        width: `${activeSpec.designWidth}px`,
+                                                        height: `${activeSpec.designHeight}px`,
+                                                        transform: `scale(${previewScale})`,
+                                                    }}
+                                                >
+                                                    {renderActivePreviewCanvas()}
+                                                </div>
                                             </div>
-                                        </div>
-                                    )}
+                                        )}
+                                    </div>
                                 </div>
                             </Surface>
                         </div>
@@ -1630,10 +1940,10 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                     role="dialog"
                     aria-modal="true"
                     aria-label="Pratinjau Layar Penuh Cover SPJ"
-                    className="fixed inset-0 z-50 flex flex-col bg-slate-950/85 p-4 backdrop-blur-sm sm:p-6"
+                    className="fixed inset-0 z-50 flex flex-col bg-slate-950/90 p-3 pb-safe backdrop-blur-sm sm:p-6"
                 >
-                    <div className="mx-auto mb-3 flex w-full max-w-5xl items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-900/95 px-4 py-2.5 text-white shadow-xl">
-                        <div className="text-xs font-extrabold">
+                    <div className="mx-auto mb-3 flex w-full max-w-5xl items-center justify-between gap-3 rounded-2xl border border-white/15 bg-slate-900/95 px-3.5 py-2.5 text-white shadow-xl sm:px-4">
+                        <div className="min-w-0 truncate text-xs font-extrabold">
                             Pratinjau Resolusi Tinggi ({paperSize}) —{' '}
                             {previewTab === 'cover'
                                 ? COVER_LAYOUT_LIST.find((l) => l.key === coverConfig.layout)?.label
@@ -1642,18 +1952,18 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                         <button
                             type="button"
                             onClick={() => setIsFullscreenPreview(false)}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-lime-400 px-3 py-1.5 text-xs font-black text-slate-950 transition hover:bg-lime-300"
+                            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl bg-lime-400 px-3.5 py-1.5 text-xs font-black text-slate-950 transition hover:bg-lime-300 sm:min-h-0 sm:px-3"
                         >
                             <X className="h-3.5 w-3.5" />
                             <span>Tutup</span>
                         </button>
                     </div>
-                    <div className="flex flex-1 justify-center overflow-auto py-2">
+                    <div className="flex flex-1 items-start justify-center overflow-auto py-2">
                         <div
                             className="shrink-0 overflow-hidden rounded-xl shadow-2xl ring-1 ring-white/20"
                             style={{
-                                width: `${Math.round(activeSpec.designWidth * 0.85)}px`,
-                                height: `${Math.round(activeSpec.designHeight * 0.85)}px`,
+                                width: `${Math.round(activeSpec.designWidth * fullscreenScale)}px`,
+                                height: `${Math.round(activeSpec.designHeight * fullscreenScale)}px`,
                             }}
                         >
                             <div
@@ -1661,7 +1971,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                 style={{
                                     width: `${activeSpec.designWidth}px`,
                                     height: `${activeSpec.designHeight}px`,
-                                    transform: 'scale(0.85)',
+                                    transform: `scale(${fullscreenScale})`,
                                 }}
                             >
                                 {renderActivePreviewCanvas()}

@@ -20,7 +20,7 @@ export default function KwitansiIndex({ auth }: { auth: any }) {
 
             <div className="space-y-4">
                 <PageHeader
-                    className="animate-rise"
+                    className="hidden animate-rise md:flex"
                     breadcrumb={[
                         { label: 'Dashboard' },
                         { label: 'Dokumen SPJ' },
@@ -35,7 +35,7 @@ export default function KwitansiIndex({ auth }: { auth: any }) {
                     subtitle="Kelola dan pantau semua dokumen kwitansi dalam satu tempat yang terintegrasi"
                 />
 
-                <div className="animate-rise" style={{ animationDelay: '60ms' }}>
+                <div className="hidden animate-rise md:block" style={{ animationDelay: '60ms' }}>
                     <Surface padding="sm">
                         <PillTabs
                             ariaLabel="Varian BOSP Kwitansi"

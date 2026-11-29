@@ -511,6 +511,62 @@ class SkSuratTest extends TestCase
         }
     }
 
+    public function test_build_file_uri_encodes_spaces_and_special_characters_preserving_windows_drive_letter(): void
+    {
+        $service = app(SkSuratService::class);
+
+        $this->assertSame(
+            'file:///C:/Program%20Files/newSIKAS/wwwroot/storage/app/temp/libreoffice_profile',
+            $service->buildFileUri('C:\\Program Files\\newSIKAS\\wwwroot\\storage\\app\\temp\\libreoffice_profile')
+        );
+
+        $this->assertSame(
+            'file:///C:/Users/Sekolah%20%231/100%25%20BOS%20%26%20BOSP/profile',
+            $service->buildFileUri('C:\\Users\\Sekolah #1\\100% BOS & BOSP\\profile')
+        );
+
+        $this->assertSame(
+            'file:///var/www/my%20app/storage/app/temp/lo%20profile',
+            $service->buildFileUri('/var/www/my app/storage/app/temp/lo profile')
+        );
+    }
+
+    public function test_libreoffice_convert_succeeds_with_profile_directory_containing_spaces(): void
+    {
+        $service = new class extends SkSuratService
+        {
+            public function runConvertForTest(string $sofficePath, string $docxPath, string $outputDir, string $profileDir): array
+            {
+                return $this->runLibreOfficeConvert($sofficePath, $docxPath, $outputDir, $profileDir);
+            }
+        };
+
+        $sofficePath = $service->resolveLibreOfficePath();
+        if (! $sofficePath) {
+            $this->markTestSkipped('Portable LibreOffice tidak tersedia di environment ini.');
+        }
+
+        $docxPath = $this->createSampleDocxFile();
+        $spaceRoot = storage_path('app/temp/Program Files Test '.uniqid());
+        $profileDir = $spaceRoot.DIRECTORY_SEPARATOR.'libreoffice profile #1';
+        $outputDir = $spaceRoot.DIRECTORY_SEPARATOR.'pdf out';
+        File::makeDirectory($outputDir, 0755, true);
+
+        try {
+            $result = $service->runConvertForTest($sofficePath, $docxPath, $outputDir, $profileDir);
+            $expectedPdf = $outputDir.DIRECTORY_SEPARATOR.pathinfo($docxPath, PATHINFO_FILENAME).'.pdf';
+
+            $this->assertSame(0, $result['exitCode'], 'LibreOffice gagal: '.$result['output']);
+            $this->assertFalse($result['timedOut']);
+            $this->assertStringContainsString('Program%20Files%20Test%20', $result['profileUri']);
+            $this->assertFileExists($expectedPdf);
+            $this->assertGreaterThan(0, filesize($expectedPdf));
+        } finally {
+            @unlink($docxPath);
+            File::deleteDirectory($spaceRoot);
+        }
+    }
+
     public function test_extract_and_generate_support_parenthesized_and_unclosed_variable_tags(): void
     {
         $extraBodyXml = '<w:p><w:r><w:t xml:space="preserve">Sebesar Rp. ${pagu_tahap} (${nominal_valid}) dan </w:t></w:r><w:r><w:t xml:space="preserve">(</w:t></w:r><w:r><w:t>${terbilang</w:t></w:r><w:r><w:t>)</w:t></w:r></w:p><w:p><w:r><w:t xml:space="preserve">Serta (${split_</w:t></w:r><w:r><w:t>unclosed</w:t></w:r><w:r><w:t>) oleh ${nama kepsek}</w:t></w:r></w:p>';

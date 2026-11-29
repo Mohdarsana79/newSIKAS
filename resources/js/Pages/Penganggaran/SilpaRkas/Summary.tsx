@@ -15,6 +15,8 @@ import TabRincian from './Partials/TabRincian';
 import TabGrafik from './Partials/TabGrafik';
 import TabAlurKas from './Partials/TabAlurKas';
 import TabRincianPencairan from '../Rkas/Partials/TabRincianPencairan';
+import MobileRkasSummaryView from '@/Components/Mobile/MobileRkasSummaryView';
+import RkasDateModal from '@/Components/Rkas/RkasDateModal';
 
 interface SummaryProps extends Record<string, unknown> {
     anggaran: {
@@ -189,6 +191,7 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
         orientation: 'portrait',
         fontSize: '12pt'
     });
+    const [showMobilePaperPreview, setShowMobilePaperPreview] = useState<boolean>(false);
 
     const handlePrint = (monthOverride?: string) => {
         let routeName = 'silpa-rkas.export-pdf';
@@ -392,10 +395,43 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
 
             <Head title="Summary RKAS" />
 
-            <div className="space-y-4">
+            {/* Tampilan Interaktif Android (< md) */}
+            <MobileRkasSummaryView
+                mode="silpa"
+                anggaran={anggaran}
+                tabs={tabs}
+                activeTab={activeTab}
+                onTabChange={setActiveTab}
+                totalBelanja={totalBelanja}
+                tahapanData={tahapanData}
+                rkaBulananData={rkaBulananData}
+                rekapData={rekapData}
+                perTahapData={perTahapData}
+                lembarData={lembarData}
+                rincianData={rincianData}
+                grafikData={grafikData}
+                groupedData={groupedData}
+                selectedMonth={selectedMonth}
+                months={months}
+                isLoadingMonth={isLoading}
+                onMonthChange={handleMonthChange}
+                dateLabel="Tanggal Cetak"
+                dateFormatted={formatDateSafe(anggaran.tanggal_cetak)}
+                onOpenDateModal={() => setShowDateModal(true)}
+                onOpenPrintModal={(target) => {
+                    setPrintTarget(target as any);
+                    setShowPrintModal(true);
+                }}
+                onExportExcel={(target) => handleExportExcel(target)}
+                showPaperPreview={showMobilePaperPreview}
+                onTogglePaperPreview={() => setShowMobilePaperPreview((prev) => !prev)}
+                isDarkMode={isDarkMode}
+            />
 
-                {/* Header Section */}
-                <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4 mb-4">
+            <div className={showMobilePaperPreview ? 'space-y-4 pb-20 md:pb-0' : 'hidden space-y-4 md:block'}>
+
+                {/* Header Section (Desktop >= md) */}
+                <div className="mb-4 hidden flex-col items-start justify-between gap-4 md:flex md:flex-row md:items-end">
                     <div>
                         <Link href={route('silpa-rkas.index', anggaran.id)} className="mb-1 inline-flex items-center text-[10.5px] font-semibold text-slate-400 transition hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-200">
                             <svg className="w-4 h-4 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -425,8 +461,8 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
                 {/* Tabs & Content Container */}
                 <div className="sikas-card min-h-[600px]">
 
-                    {/* Tabs Navigation */}
-                    <div className="border-b border-slate-100 px-4 py-3 dark:border-white/5">
+                    {/* Tabs Navigation (Desktop >= md) */}
+                    <div className="hidden border-b border-slate-100 px-4 py-3 md:block dark:border-white/5">
                         <nav className="flex flex-wrap gap-2" aria-label="Tabs">
                             {tabs.map((tab) => (
                                 <button
@@ -483,58 +519,18 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
                     </div>
                 </div >
             </div >
-            {/* Modal Tanggal Cetak */}
-            {showDateModal && (
-                <div className="fixed inset-0 z-50 overflow-y-auto" aria-labelledby="modal-title" role="dialog" aria-modal="true">
-                    <div className="flex items-end justify-center min-h-screen pt-4 px-4 pb-20 text-center sm:block sm:p-0">
-                        <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-sm transition-opacity" aria-hidden="true" onClick={() => setShowDateModal(false)}></div>
-                        <span className="hidden sm:inline-block sm:align-middle sm:h-screen" aria-hidden="true">&#8203;</span>
-                        <div className="inline-block transform overflow-visible rounded-[26px] border border-white/70 bg-white text-left align-bottom shadow-float transition-all dark:border-white/10 dark:bg-[#15131F] sm:my-8 sm:align-middle sm:max-w-lg sm:w-full">
-                            <form onSubmit={handleSaveTanggalCetak}>
-                                <div className="px-4 pt-5 pb-4 sm:p-6 sm:pb-4">
-                                    <div className="sm:flex sm:items-start">
-                                        <div className="mt-3 text-center sm:mt-0 sm:ml-4 sm:text-left w-full">
-                                            <h3 className="text-[14px] font-extrabold leading-6 text-slate-900 dark:text-white" id="modal-title">
-                                                Atur Tanggal Cetak
-                                            </h3>
-                                            <div className="mt-4">
-                                                <label htmlFor="tanggal_cetak" className="mb-1.5 block text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
-                                                    Tanggal Cetak
-                                                </label>
-                                                <DatePicker
-                                                    value={dateData.tanggal_cetak}
-                                                    onChange={(date) => setDateData('tanggal_cetak', date ? format(date, 'yyyy-MM-dd') : '')}
-                                                    className="mt-1"
-                                                    placeholder="Pilih Tanggal Cetak"
-                                                />
-                                                {errors.tanggal_cetak && (
-                                                    <p className="mt-2 text-[10px] font-semibold text-rose-500">{errors.tanggal_cetak}</p>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div className="flex flex-col-reverse gap-2 border-t border-slate-100 bg-white px-4 py-3 dark:border-white/5 dark:bg-[#15131F] sm:flex-row-reverse sm:px-6">
-                                    <button
-                                        type="submit"
-                                        disabled={processing}
-                                        className="inline-flex w-full justify-center rounded-2xl bg-lime-400 px-4 py-2.5 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition hover:bg-lime-300 disabled:opacity-50 sm:ml-3 sm:w-auto"
-                                    >
-                                        {processing ? 'Menyimpan...' : 'Simpan'}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowDateModal(false)}
-                                        className="mt-3 inline-flex w-full justify-center rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11.5px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10 sm:mt-0 sm:ml-3 sm:w-auto"
-                                    >
-                                        Batal
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-                </div>
-            )}
+            {/* Modal Tanggal Cetak (Neo-Bento Desktop & Bottom Sheet Android) */}
+            <RkasDateModal
+                show={showDateModal}
+                onClose={() => setShowDateModal(false)}
+                onSubmit={handleSaveTanggalCetak}
+                value={dateData.tanggal_cetak}
+                onChange={(ymd) => setDateData('tanggal_cetak', ymd)}
+                error={errors.tanggal_cetak}
+                processing={processing}
+                mode="cetak"
+                tahunAnggaran={anggaran.tahun_anggaran}
+            />
         </AuthenticatedLayout >
     );
 }

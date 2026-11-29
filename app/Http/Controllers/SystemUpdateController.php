@@ -9,6 +9,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class SystemUpdateController extends Controller
 {
@@ -104,6 +105,8 @@ class SystemUpdateController extends Controller
 
                 return response()->json([
                     'success' => false,
+                    'phase' => 'error',
+                    'failed_step' => 2,
                     'message' => $msg,
                 ], 422);
             }
@@ -121,6 +124,8 @@ class SystemUpdateController extends Controller
                 if (! $backupResult['success']) {
                     return response()->json([
                         'success' => false,
+                        'phase' => 'error',
+                        'failed_step' => 1,
                         'message' => $backupResult['message'],
                     ], 500);
                 }
@@ -183,7 +188,7 @@ class SystemUpdateController extends Controller
             $currentStep = 3;
 
             return $this->finalizeAndLaunchInstaller($updateId, $destinationPath, $currentVersion, $targetVersion, $backupFileName);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             return $this->handleUpdateException($updateId, $e, 'Pembaharuan gagal', $backupFileName, $currentStep);
         }
     }
@@ -238,6 +243,8 @@ class SystemUpdateController extends Controller
             if (! $backupResult['success']) {
                 return response()->json([
                     'success' => false,
+                    'phase' => 'error',
+                    'failed_step' => 1,
                     'message' => $backupResult['message'],
                 ], 500);
             }
@@ -267,7 +274,7 @@ class SystemUpdateController extends Controller
             $currentStep = 3;
 
             return $this->finalizeAndLaunchInstaller($updateId, $storedPath, $currentVersion, $targetVersion, $backupFileName);
-        } catch (Exception $e) {
+        } catch (Throwable $e) {
             return $this->handleUpdateException($updateId, $e, 'Pembaharuan manual gagal', $backupFileName, $currentStep);
         }
     }
@@ -421,7 +428,7 @@ class SystemUpdateController extends Controller
 
     protected function handleUpdateException(
         string $updateId,
-        Exception $e,
+        Throwable $e,
         string $prefix,
         ?string $backupFileName = null,
         int $failedStep = 2

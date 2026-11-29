@@ -9,6 +9,8 @@ import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import MobileSystemUpdateView from '@/Components/Mobile/MobileSystemUpdateView';
+import { extractAxiosErrorData, extractAxiosErrorMessage } from '@/lib/axiosError';
 
 interface ReleaseAsset {
     name: string;
@@ -18,7 +20,7 @@ interface ReleaseAsset {
     download_url: string;
 }
 
-interface UpdateInfo {
+export interface UpdateInfo {
     status: 'ok' | 'error';
     error_message: string | null;
     current_version: string;
@@ -32,7 +34,7 @@ interface UpdateInfo {
     checked_at: string | null;
 }
 
-interface BackupSummary {
+export interface BackupSummary {
     count: number;
     latest_name: string | null;
     latest_date: string;
@@ -111,10 +113,10 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                 }
                 router.reload({ only: ['systemUpdate'] });
             }
-        } catch (err: any) {
+        } catch (err: unknown) {
             setCheckFeedback({
                 type: 'error',
-                text: err?.response?.data?.message || 'Gagal memeriksa pembaharuan ke server GitHub.',
+                text: extractAxiosErrorMessage(err, 'Gagal memeriksa pembaharuan ke server GitHub.'),
             });
         } finally {
             setIsChecking(false);
@@ -336,36 +338,113 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                 });
                 handleLaunchResponse(res.data, 'Gagal memproses berkas installer manual.');
             }
-        } catch (err: any) {
-            if (!err?.response) {
+        } catch (err: unknown) {
+            const errData = extractAxiosErrorData<{
+                message?: string;
+                backup_file?: string;
+                failed_step?: number;
+                phase?: string;
+            }>(err);
+            if (!errData) {
                 if (phaseRef.current === 'installing') {
                     serverRestartSeenRef.current = true;
                     return;
                 }
-                // Jika koneksi POST start-online terputus karena unduhan > 1 GB berjalan sangat lama,
-                // biarkan polling progress yang terus memantau proses di background (ignore_user_abort=true).
+                // Jika koneksi POST terputus karena proses panjang atau server mulai restart,
+                // biarkan polling progress terus memantau proses di background (ignore_user_abort=true).
                 if (
-                    updateMode === 'online' &&
-                    (phaseRef.current === 'backing_up' ||
-                        phaseRef.current === 'downloading' ||
-                        phaseRef.current === 'verifying')
+                    (updateMode === 'online' &&
+                        (phaseRef.current === 'backing_up' ||
+                            phaseRef.current === 'downloading' ||
+                            phaseRef.current === 'verifying')) ||
+                    (updateMode === 'manual' && phaseRef.current === 'verifying')
                 ) {
                     return;
                 }
             }
-            if (err?.response?.data?.backup_file) {
-                setCreatedBackupFile(err.response.data.backup_file);
+
+            let resolvedBackupFile = errData?.backup_file ?? null;
+            let resolvedFailedStep = typeof errData?.failed_step === 'number' ? errData.failed_step : null;
+            let resolvedErrorMessage = extractAxiosErrorMessage(
+                err,
+                err instanceof Error ? err.message : 'Terjadi kesalahan saat menjalankan proses pembaharuan.',
+            );
+
+            // Jika respons error tidak menyertakan failed_step terstruktur (mis. HTTP 500 tak terduga),
+            // verifikasi progres aktual di server agar tidak keliru menyalahkan Tahap 1 atau memutus polling saat installer sudah berjalan.
+            if (resolvedFailedStep === null) {
+                try {
+                    const progRes = await axios.get(route('system-update.progress', { updateId }), {
+                        timeout: 3500,
+                        headers: { 'Cache-Control': 'no-cache' },
+                    });
+                    const prog = progRes.data as
+                        | {
+                              phase?: string;
+                              percent?: number;
+                              message?: string;
+                              backup_file?: string;
+                              failed_step?: number;
+                          }
+                        | undefined;
+
+                    if (prog?.backup_file) {
+                        resolvedBackupFile = prog.backup_file;
+                        setCreatedBackupFile(prog.backup_file);
+                    }
+
+                    if (prog?.phase === 'completed') {
+                        stopPolling();
+                        updatePhase('completed');
+                        setProgress(100);
+                        setStatusMessage(prog.message || 'Pembaharuan berhasil dipasang!');
+                        return;
+                    }
+
+                    if (prog?.phase === 'installing') {
+                        setFailedStep(3);
+                        updatePhase('installing');
+                        if (typeof prog.percent === 'number') {
+                            setProgress((prev) => Math.max(prev, prog.percent as number));
+                        } else {
+                            setProgress((prev) => Math.max(prev, 88));
+                        }
+                        if (prog.message) {
+                            setStatusMessage(prog.message);
+                        }
+                        return;
+                    }
+
+                    if (prog?.phase === 'error') {
+                        if (typeof prog.failed_step === 'number') {
+                            resolvedFailedStep = prog.failed_step;
+                        }
+                        if (typeof prog.message === 'string' && prog.message.trim() !== '') {
+                            resolvedErrorMessage = prog.message;
+                        }
+                    } else if (prog?.phase === 'downloading' || prog?.phase === 'verifying') {
+                        resolvedFailedStep = 2;
+                    }
+                } catch {
+                    // Jika endpoint progress juga sudah tidak terjangkau karena Apache baru berhenti untuk instalasi
+                    if (phaseRef.current === 'installing') {
+                        serverRestartSeenRef.current = true;
+                        return;
+                    }
+                }
             }
-            if (typeof err?.response?.data?.failed_step === 'number') {
-                setFailedStep(err.response.data.failed_step);
+
+            if (resolvedBackupFile) {
+                setCreatedBackupFile(resolvedBackupFile);
+            }
+            if (resolvedFailedStep !== null) {
+                setFailedStep(resolvedFailedStep);
+            } else if (resolvedBackupFile) {
+                setFailedStep(2);
             }
             stopPolling();
             updatePhase('error');
-            setErrorMessage(
-                err?.response?.data?.message ||
-                    err?.message ||
-                    'Terjadi kesalahan saat menjalankan proses pembaharuan.'
-            );
+            setErrorMessage(resolvedErrorMessage);
         }
     };
 
@@ -405,7 +484,26 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
         <AuthenticatedLayout>
             <Head title="Pembaharuan Aplikasi" />
 
-            <div className="space-y-4">
+            <input
+                ref={fileInputRef}
+                type="file"
+                accept=".exe"
+                onChange={handleManualFileSelect}
+                className="hidden"
+            />
+
+            <MobileSystemUpdateView
+                info={info}
+                backupSummary={backupSummary}
+                isChecking={isChecking}
+                isBusy={isBusy}
+                checkFeedback={checkFeedback}
+                onCheckUpdate={handleCheckUpdate}
+                onOpenOnlineUpdate={openOnlineUpdateConfirm}
+                onTriggerManualFile={() => fileInputRef.current?.click()}
+            />
+
+            <div className="hidden space-y-4 md:block">
                 <PageHeader
                     className="animate-rise"
                     breadcrumb={[
@@ -653,13 +751,6 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                             }
                             actions={<StatusBadge tone="violet" dot={false}>Mode Offline</StatusBadge>}
                         >
-                            <input
-                                ref={fileInputRef}
-                                type="file"
-                                accept=".exe"
-                                onChange={handleManualFileSelect}
-                                className="hidden"
-                            />
                             <div className="rounded-[20px] border-2 border-dashed border-slate-200 bg-slate-50/60 p-5 text-center transition hover:border-brand-400 dark:border-white/10 dark:bg-white/[0.02]">
                                 <p className="text-[12px] font-bold text-slate-700 dark:text-slate-200">
                                     Pilih Berkas Full Installer (<code className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600 dark:bg-white/10 dark:text-brand-300">newSIKAS_Installer_*.exe</code>) atau Patch (<code className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600 dark:bg-white/10 dark:text-brand-300">newSIKAS_Patch_*.exe</code>)
@@ -725,15 +816,15 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
 
             {/* Modal Konfirmasi & Progres 4 Tahap Neo-Bento */}
             <Modal show={showModal} onClose={closeModal} maxWidth="lg" closeable={!isBusy}>
-                <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+                <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-12 -top-16 h-44 w-44 rounded-full bg-brand-500/10 blur-3xl" />
                         <div className="absolute -bottom-16 -left-12 h-44 w-44 rounded-full bg-lime-400/10 blur-3xl" />
                     </div>
 
                     {/* Header Modal */}
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
-                        <div className="flex items-center gap-3">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
+                        <div className="flex min-w-0 items-center gap-3">
                             <IconTile
                                 tone={
                                     phase === 'error'
@@ -760,8 +851,8 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                     )}
                                 </svg>
                             </IconTile>
-                            <div>
-                                <h2 className="text-[15px] font-extrabold text-slate-900 dark:text-white">
+                            <div className="min-w-0">
+                                <h2 className="truncate text-[14px] font-extrabold text-slate-900 sm:text-[15px] dark:text-white">
                                     {phase === 'confirm'
                                         ? 'Konfirmasi Pembaharuan Aplikasi'
                                         : phase === 'completed'
@@ -770,7 +861,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                             ? 'Pembaharuan Gagal'
                                             : 'Memproses Pembaharuan Aplikasi...'}
                                 </h2>
-                                <p className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                <p className="truncate text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
                                     {updateMode === 'online'
                                         ? `Pembaruan Otomatis ke v${info.latest_version}`
                                         : `Pembaruan Manual dari ${manualFile?.name || 'Installer .exe'}`}
@@ -782,10 +873,10 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                             <button
                                 type="button"
                                 onClick={closeModal}
-                                className="flex h-7 w-7 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400 transition hover:bg-slate-100 hover:text-slate-800 sm:h-7 sm:w-7 dark:bg-white/5 dark:hover:bg-white/10 dark:hover:text-white"
                                 aria-label="Tutup"
                             >
-                                <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
+                                <svg className="h-4 w-4 sm:h-3.5 sm:w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round">
                                     <path d="M18 6 6 18M6 6l12 12" />
                                 </svg>
                             </button>
@@ -793,10 +884,10 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                     </div>
 
                     {/* Body Modal */}
-                    <div className="relative space-y-4 px-6 py-5">
+                    <div className="sikas-scroll relative min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         {phase === 'confirm' ? (
                             <>
-                                <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/90 p-4 dark:border-white/10 dark:bg-white/[0.03]">
+                                <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/90 p-3.5 sm:p-4 dark:border-white/10 dark:bg-white/[0.03]">
                                     <p className="text-[12px] font-bold text-slate-800 dark:text-slate-100">
                                         Sistem akan menjalankan 3 tahapan otomatis berikut:
                                     </p>
@@ -816,20 +907,30 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                     </ol>
                                 </div>
 
-                                <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
-                                    <SecondaryButton onClick={closeModal}>Batal</SecondaryButton>
-                                    <PrimaryButton onClick={executeUpdate}>Ya, Mulai Pembaharuan</PrimaryButton>
+                                <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 pb-safe sm:flex-row sm:justify-end dark:border-white/5">
+                                    <SecondaryButton
+                                        onClick={closeModal}
+                                        className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                    >
+                                        Batal
+                                    </SecondaryButton>
+                                    <PrimaryButton
+                                        onClick={executeUpdate}
+                                        className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                    >
+                                        Ya, Mulai Pembaharuan
+                                    </PrimaryButton>
                                 </div>
                             </>
                         ) : (
                             <>
                                 {/* Progress Bar */}
                                 <div>
-                                    <div className="mb-1.5 flex items-center justify-between">
+                                    <div className="mb-1.5 flex items-center justify-between gap-2">
                                         <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
                                             {statusMessage || 'Memproses...'}
                                         </span>
-                                        <span className="text-sikas-num text-[12px] font-extrabold text-brand-600 dark:text-lime-300">
+                                        <span className="text-sikas-num shrink-0 text-[12px] font-extrabold text-brand-600 dark:text-lime-300">
                                             {progress}%
                                         </span>
                                     </div>
@@ -848,7 +949,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                 </div>
 
                                 {/* Checklist 4 Tahap */}
-                                <div className="space-y-2 rounded-[20px] border border-slate-200/80 bg-slate-50/80 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+                                <div className="space-y-2 rounded-[20px] border border-slate-200/80 bg-slate-50/80 p-3 sm:p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
                                     {[
                                         {
                                             step: 1 as const,
@@ -881,7 +982,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                         return (
                                             <div
                                                 key={item.step}
-                                                className="flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-[11.5px]"
+                                                className="flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 text-[11.5px]"
                                             >
                                                 <div className="min-w-0">
                                                     <p
@@ -902,7 +1003,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                                 <span className="shrink-0 text-[10px] font-extrabold uppercase">
                                                     {st === 'done' && <span className="text-mint">✓ Selesai</span>}
                                                     {st === 'active' && (
-                                                        <span className="text-brand-600 dark:text-lime-300 animate-pulse">Memproses...</span>
+                                                        <span className="animate-pulse text-brand-600 dark:text-lime-300">Memproses...</span>
                                                     )}
                                                     {st === 'error' && <span className="text-rose-500">Gagal</span>}
                                                     {st === 'waiting' && <span className="text-slate-400">Menunggu</span>}
@@ -924,24 +1025,42 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                     </div>
                                 )}
 
-                                <div className="flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
-                                    {phase === 'completed' && (
-                                        <PrimaryButton onClick={() => window.location.reload()}>
-                                            Muat Ulang Aplikasi Sekarang
-                                        </PrimaryButton>
-                                    )}
-                                    {phase === 'error' && (
-                                        <>
-                                            <SecondaryButton onClick={closeModal}>Tutup</SecondaryButton>
-                                            {failedStep === 3 && (
-                                                <SecondaryButton onClick={() => window.location.reload()}>
-                                                    Muat Ulang Halaman
+                                {(phase === 'completed' || phase === 'error') && (
+                                    <div className="flex flex-col-reverse gap-2 border-t border-slate-100 pt-4 pb-safe sm:flex-row sm:justify-end dark:border-white/5">
+                                        {phase === 'completed' && (
+                                            <PrimaryButton
+                                                onClick={() => window.location.reload()}
+                                                className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                            >
+                                                Muat Ulang Aplikasi Sekarang
+                                            </PrimaryButton>
+                                        )}
+                                        {phase === 'error' && (
+                                            <>
+                                                <SecondaryButton
+                                                    onClick={closeModal}
+                                                    className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                                >
+                                                    Tutup
                                                 </SecondaryButton>
-                                            )}
-                                            <PrimaryButton onClick={executeUpdate}>Coba Lagi</PrimaryButton>
-                                        </>
-                                    )}
-                                </div>
+                                                {failedStep === 3 && (
+                                                    <SecondaryButton
+                                                        onClick={() => window.location.reload()}
+                                                        className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                                    >
+                                                        Muat Ulang Halaman
+                                                    </SecondaryButton>
+                                                )}
+                                                <PrimaryButton
+                                                    onClick={executeUpdate}
+                                                    className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                                >
+                                                    Coba Lagi
+                                                </PrimaryButton>
+                                            </>
+                                        )}
+                                    </div>
+                                )}
                             </>
                         )}
                     </div>

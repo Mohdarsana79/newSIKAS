@@ -9,10 +9,13 @@ use App\Models\RefBarang;
 use App\Models\RefSatuan;
 use App\Models\RekeningBelanja;
 use App\Models\Rkas;
+use App\Models\RkasPergeseran;
 use App\Models\RkasPerubahan;
 use App\Services\ArkasEngineService;
 use App\Services\ArkasRkasSyncService;
+use App\Services\PenganggaranApprovalService;
 use App\Services\ReferensiKodeService;
+use App\Services\RkasPergeseranService;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -60,7 +63,10 @@ class RkasController extends Controller
 
     public function index(Request $request, $id)
     {
-        $penganggaran = ($this->Penganggaran)::with('persetujuanUser:id,name,role')->findOrFail($id);
+        $penganggaran = ($this->Penganggaran)::with([
+            'persetujuanUser:id,name,role',
+            'diajukanUser:id,name,role',
+        ])->findOrFail($id);
         $penganggaran->setAttribute('sumber_dana', VariantConfig::title($this->variant));
 
         $tahunAnggaran = (int) $penganggaran->tahun_anggaran;
@@ -138,14 +144,19 @@ class RkasController extends Controller
         }
 
         $reviewableType = $this->Rkas;
+        $pergeseranService = app(RkasPergeseranService::class);
 
         // Transform items for frontend
-        $items = $itemsRaw->map(function ($item) use ($reviewableType) {
+        $items = $itemsRaw->map(function ($item) use ($reviewableType, $pergeseranService) {
+            $kodeRekening = $item->rekeningBelanja?->kode_rekening ?? '';
+
             return [
                 'id' => $item->id,
                 'program' => $item->kodeKegiatan->program ?? '-',
                 'kegiatan' => $item->kodeKegiatan->sub_program ?? '-',
                 'rekening' => $item->rekeningBelanja ? ($item->rekeningBelanja->kode_rekening.' - '.$item->rekeningBelanja->rincian_objek) : '-',
+                'kode_rekening' => $kodeRekening,
+                'pergeseran_category' => $pergeseranService->classifyRekening($kodeRekening, $item->rekeningBelanja?->kategori),
                 'uraian' => $item->uraian,
                 'uraian_arkas' => $item->uraian_arkas,
                 'id_barang_arkas' => $item->id_barang_arkas,
@@ -154,6 +165,7 @@ class RkasController extends Controller
                 'satuan' => $item->satuan,
                 'harga' => number_format($item->harga_satuan, 0, ',', '.'),
                 'total' => number_format($item->jumlah * $item->harga_satuan, 0, ',', '.'),
+                'total_raw' => round(((int) $item->jumlah) * ((float) $item->harga_satuan), 2),
                 'bulan' => $item->bulan,
                 'reviewable_type' => $reviewableType,
                 'review' => $item->review ? [
@@ -197,15 +209,13 @@ class RkasController extends Controller
                 'referensi_prev_year' => $referensiPrevYear,
                 'tahun' => (string) $penganggaran->tahun_anggaran,
                 'pagu_total' => number_format($paguAnggaran, 0, ',', '.'),
+                'pagu_total_raw' => (float) $paguAnggaran,
                 'sumber_dana' => VariantConfig::title($this->variant),
                 'status' => 'Aktif',
-                'status_persetujuan' => $penganggaran->status_persetujuan ?? 'draft',
-                'persetujuan_user' => $penganggaran->persetujuanUser ? [
-                    'id' => $penganggaran->persetujuanUser->id,
-                    'name' => $penganggaran->persetujuanUser->name,
-                ] : null,
-                'tanggal_persetujuan' => $penganggaran->tanggal_persetujuan?->format('d/m/Y H:i'),
-                'catatan_persetujuan' => $penganggaran->catatan_persetujuan,
+                ...app(PenganggaranApprovalService::class)->buildBannerPayload(
+                    $penganggaran,
+                    PenganggaranApprovalService::SCOPE_RKAS,
+                ),
                 'tahap_1' => [
                     'periode' => 'Januari - Juni',
                     'persen' => $paguAnggaran > 0 ? number_format(($totalTahap1 / $paguAnggaran) * 100, 2).'%' : '0.00%',
@@ -233,6 +243,22 @@ class RkasController extends Controller
                 'kategori' => $r->kategori,
             ]),
             'satuanOptions' => RefSatuan::activeOptions(),
+            'activePergeseran' => $pergeseranService->getActivePayload(
+                $this->variant,
+                RkasPergeseran::SCOPE_RKAS,
+                (int) $penganggaran->id,
+            ),
+            'pendingPergeseran' => $pergeseranService->getPendingPayload(
+                $this->variant,
+                RkasPergeseran::SCOPE_RKAS,
+                (int) $penganggaran->id,
+            ),
+            'hasKepalaSekolahApprover' => $pergeseranService->hasKepalaSekolahApprover($request->user()?->id),
+            'pergeseranHistoryCount' => $pergeseranService->getHistoryCount(
+                $this->variant,
+                RkasPergeseran::SCOPE_RKAS,
+                (int) $penganggaran->id,
+            ),
         ]);
     }
 
@@ -642,6 +668,16 @@ class RkasController extends Controller
     public function store(Request $request, $id)
     {
         $penganggaran = ($this->Penganggaran)::findOrFail($id);
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS,
+            (int) $penganggaran->id,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            (int) $penganggaran->id,
+            PenganggaranApprovalService::SCOPE_RKAS,
+        );
         $penganggaran->setAttribute('sumber_dana', VariantConfig::title($this->variant));
 
         $tahunAnggaran = (int) $penganggaran->tahun_anggaran;
@@ -785,6 +821,17 @@ class RkasController extends Controller
         ]);
 
         $originalForValidation = ($this->Rkas)::with('penganggaran')->findOrFail($request->original_id);
+        $penganggaranId = (int) $originalForValidation->{VariantConfig::penganggaranFk($this->variant)};
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS,
+            $penganggaranId,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            $penganggaranId,
+            PenganggaranApprovalService::SCOPE_RKAS,
+        );
         $tahunAnggaran = (int) ($originalForValidation->penganggaran->tahun_anggaran ?? date('Y'));
 
         $request->validate([
@@ -1188,6 +1235,17 @@ class RkasController extends Controller
         ]);
 
         $target = ($this->Rkas)::findOrFail($request->id);
+        $penganggaranId = (int) $target->{VariantConfig::penganggaranFk($this->variant)};
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS,
+            $penganggaranId,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            $penganggaranId,
+            PenganggaranApprovalService::SCOPE_RKAS,
+        );
 
         // Validasi BKU
         $bkuSpentVolume = $this->getBkuSpentVolume($target);
@@ -2978,6 +3036,16 @@ class RkasController extends Controller
      */
     public function pullArkasRkas(Request $request, $id, ArkasRkasSyncService $syncService)
     {
+        app(RkasPergeseranService::class)->assertNotPendingApproval(
+            $this->variant,
+            RkasPergeseran::SCOPE_RKAS,
+            (int) $id,
+        );
+        app(PenganggaranApprovalService::class)->assertNotPendingApproval(
+            $this->variant,
+            (int) $id,
+            PenganggaranApprovalService::SCOPE_RKAS,
+        );
         $validated = $request->validate([
             'mode' => 'nullable|in:reconcile,match_only',
         ]);

@@ -69,7 +69,7 @@ export default function StatCard({
 
     return (
         <TiltCard maxTilt={5} className={cn('h-full', className)}>
-            <article className="group relative flex h-full flex-col justify-between overflow-hidden rounded-[22px] sm:rounded-[26px] border border-white bg-white p-3.5 sm:p-4 shadow-card transition-all duration-500 hover:-translate-y-1 hover:shadow-card-hover dark:border-white/10 dark:bg-[#15131F] dark:shadow-card-dark">
+            <article className="group relative flex h-full flex-col justify-between overflow-hidden rounded-[22px] sm:rounded-[26px] border border-white bg-white p-3.5 sm:p-4 shadow-card transition-all duration-300 active:scale-[0.98] hover:-translate-y-1 hover:shadow-card-hover dark:border-white/10 dark:bg-[#15131F] dark:shadow-card-dark">
                 <div
                     aria-hidden
                     className={cn(

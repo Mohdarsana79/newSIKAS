@@ -56,7 +56,7 @@ export default function Navbar({
 
     return (
         <>
-            <div className="sticky top-2 z-30 px-3 pt-2 sm:top-3 sm:px-4 sm:pt-3 lg:px-5">
+            <div className="sticky top-3 z-30 hidden px-5 pt-3 lg:block">
                 <header className="sikas-glass relative z-20 flex items-center gap-2 sm:gap-3 rounded-[20px] sm:rounded-[22px] border border-white/70 px-3 py-2 shadow-nav ring-1 ring-slate-900/[0.03] dark:border-white/10 dark:ring-white/5">
                     {/* Toggle sidebar (mobile) */}
                     <button
@@ -193,10 +193,10 @@ export default function Navbar({
             </header>
             </div>
 
-            {/* Header tambahan dari halaman (opsional, tidak ikut sticky agar ruang layar laptop tetap lega) */}
+            {/* Header tambahan dari halaman (opsional, hanya desktop karena mobile sudah ditangani AuthenticatedLayout) */}
             {header && (
-                <div className="px-3 pt-5 sm:px-4 sm:pt-6 lg:px-5">
-                    <div className="relative z-10 rounded-[20px] sm:rounded-[22px] border border-white/70 bg-white/70 px-3.5 py-3 shadow-nav backdrop-blur-xl sm:px-5 sm:py-3.5 dark:border-white/10 dark:bg-[#0D0F17]/70 [&>*]:!mt-0">
+                <div className="hidden px-5 pt-6 lg:block">
+                    <div className="relative z-10 rounded-[22px] border border-white/70 bg-white/70 px-5 py-3.5 shadow-nav backdrop-blur-xl dark:border-white/10 dark:bg-[#0D0F17]/70 [&>*]:!mt-0">
                         {header}
                     </div>
                 </div>

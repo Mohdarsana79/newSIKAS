@@ -169,11 +169,11 @@ export default function ManageTemplatesModal({
     return (
         <>
             <Modal show={show} onClose={onClose} maxWidth="full">
-                <div className="relative flex h-screen flex-col overflow-hidden">
+                <div className="relative flex h-[100dvh] flex-col overflow-hidden">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/[0.08]" />
 
                     {/* Header */}
-                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
+                    <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
                         <div className="flex min-w-0 items-center gap-3">
                             <IconTile tone="violet" size="lg">
                                 <FileText className="h-4 w-4" />
@@ -182,7 +182,7 @@ export default function ManageTemplatesModal({
                                 <h3 className="text-[14px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                     Kelola Master Template Word (.docx)
                                 </h3>
-                                <p className="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                <p className="mt-0.5 line-clamp-2 sm:line-clamp-none text-[10px] font-medium text-slate-400 dark:text-slate-500">
                                     Gunakan tag referensi SIKAS agar data sekolah, belanja BKU, penganggaran, &amp; PTK terisi otomatis.
                                 </p>
                             </div>
@@ -193,18 +193,18 @@ export default function ManageTemplatesModal({
                             onClick={onClose}
                             aria-label="Tutup modal"
                             title="Kembali ke Folder"
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200"
                         >
                             <X className="h-4 w-4" />
                         </button>
                     </div>
 
                     {/* Tab Switcher */}
-                    <div className="flex shrink-0 items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-6 py-2.5 dark:border-white/5 dark:bg-white/[0.02]">
+                    <div className="no-scrollbar flex shrink-0 items-center gap-2 overflow-x-auto border-b border-slate-100 bg-slate-50/70 px-4 py-2 sm:px-6 sm:py-2.5 dark:border-white/5 dark:bg-white/[0.02]">
                         <button
                             type="button"
                             onClick={() => setActiveTab('templates')}
-                            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-extrabold transition ${
+                            className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-extrabold transition ${
                                 activeTab === 'templates'
                                     ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
                                     : 'text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10'
@@ -216,7 +216,7 @@ export default function ManageTemplatesModal({
                         <button
                             type="button"
                             onClick={() => setActiveTab('tags')}
-                            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-extrabold transition ${
+                            className={`inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-[11px] font-extrabold transition ${
                                 activeTab === 'tags'
                                     ? 'bg-brand-600 text-white shadow-sm dark:bg-brand-400 dark:text-slate-950'
                                     : 'text-slate-600 hover:bg-white hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10'
@@ -227,7 +227,7 @@ export default function ManageTemplatesModal({
                         </button>
                     </div>
 
-                    <div className="relative flex-1 overflow-y-auto px-6 py-5">
+                    <div className="relative flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
                         <div className="mx-auto max-w-7xl space-y-6">
                         {activeTab === 'tags' ? (
                             <TagReferenceCatalog catalog={tagCatalog} compact />
@@ -497,8 +497,8 @@ export default function ManageTemplatesModal({
                     </div>
 
                     {/* Footer */}
-                    <div className="relative mt-auto flex shrink-0 justify-end border-t border-slate-100 px-6 py-4 dark:border-white/5">
-                        <SecondaryButton type="button" onClick={onClose} disabled={loading}>
+                    <div className="relative mt-auto flex shrink-0 justify-end border-t border-slate-100 px-4 py-3.5 pb-safe sm:px-6 sm:py-4 dark:border-white/5">
+                        <SecondaryButton type="button" onClick={onClose} disabled={loading} className="min-h-[44px] w-full sm:w-auto justify-center">
                             <ArrowLeft className="h-4 w-4" />
                             Kembali ke Folder
                         </SecondaryButton>

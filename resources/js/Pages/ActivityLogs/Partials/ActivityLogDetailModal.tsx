@@ -93,9 +93,9 @@ export default function ActivityLogDetailModal({ log, onClose }: ActivityLogDeta
             ariaLabelledBy="activity-log-detail-title"
         >
             {activeLog && (
-                <div className="flex flex-col bg-[#F7F7FB] dark:bg-[#0F0E17]">
+                <div className="flex max-h-[92dvh] flex-col overflow-hidden bg-[#F7F7FB] dark:bg-[#0F0E17]">
                     {/* Signature Neo-Bento Dark Hero Header */}
-                    <div className="relative overflow-hidden bg-[#15131F] px-5 pb-5 pt-5 text-white sm:px-6 sm:pb-6">
+                    <div className="relative shrink-0 overflow-hidden bg-[#15131F] px-4 pb-4 pt-4 text-white sm:px-6 sm:pb-6 sm:pt-5">
                         <div
                             aria-hidden
                             className={`pointer-events-none absolute -right-10 -top-12 h-44 w-44 rounded-full blur-3xl ${heroGlowClass}`}
@@ -106,9 +106,9 @@ export default function ActivityLogDetailModal({ log, onClose }: ActivityLogDeta
                         />
 
                         <div className="relative flex items-start justify-between gap-3">
-                            <div className="flex min-w-0 items-center gap-3.5">
+                            <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
                                 <div
-                                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border shadow-sm ${heroIconClass}`}
+                                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border shadow-sm sm:h-11 sm:w-11 ${heroIconClass}`}
                                 >
                                     {activeLog.severity === 'info' ? (
                                         <ShieldCheck className="h-5 w-5" />
@@ -120,7 +120,7 @@ export default function ActivityLogDetailModal({ log, onClose }: ActivityLogDeta
                                     <div className="flex flex-wrap items-center gap-2">
                                         <h3
                                             id="activity-log-detail-title"
-                                            className="text-[16px] font-extrabold tracking-tight text-white"
+                                            className="text-[15px] font-extrabold tracking-tight text-white sm:text-[16px]"
                                         >
                                             Detail Aktivitas
                                         </h3>
@@ -152,25 +152,25 @@ export default function ActivityLogDetailModal({ log, onClose }: ActivityLogDeta
                                 type="button"
                                 onClick={onClose}
                                 aria-label="Tutup detail aktivitas"
-                                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/70 transition hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-300/80"
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-white/70 transition hover:bg-white/15 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-300/80 sm:h-8 sm:w-8"
                             >
                                 <X className="h-4 w-4" />
                             </button>
                         </div>
 
                         {/* Ringkasan Aktivitas */}
-                        <div className="relative mt-4 rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3.5 backdrop-blur-md">
+                        <div className="relative mt-3.5 rounded-2xl border border-white/10 bg-white/[0.06] px-3.5 py-3 backdrop-blur-md sm:mt-4 sm:px-4 sm:py-3.5">
                             <p className="text-[9.5px] font-bold uppercase tracking-[0.18em] text-white/65">
                                 Ringkasan Aktivitas
                             </p>
-                            <p className="mt-1 break-words text-[13.5px] font-bold leading-relaxed text-white">
+                            <p className="mt-1 break-words text-[13px] font-bold leading-relaxed text-white sm:text-[13.5px]">
                                 {activeLog.description}
                             </p>
                         </div>
                     </div>
 
                     {/* Neo-Bento 2x2 Cards Body */}
-                    <div className="p-4 sm:p-5">
+                    <div className="sikas-scroll min-h-0 flex-1 overflow-y-auto p-3.5 sm:p-5">
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             {/* Kartu 1: Pelaku / Pengguna */}
                             <div className="relative overflow-hidden rounded-[22px] border border-white bg-white p-4 shadow-card dark:border-white/10 dark:bg-[#15131F]">
@@ -298,15 +298,15 @@ export default function ActivityLogDetailModal({ log, onClose }: ActivityLogDeta
                     </div>
 
                     {/* Footer Pill Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/70 bg-white/80 px-5 py-3.5 backdrop-blur-md sm:px-6 dark:border-white/10 dark:bg-[#15131F]/90">
-                        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <div className="flex shrink-0 flex-col-reverse gap-2.5 border-t border-slate-200/70 bg-white/80 px-4 py-3.5 pb-safe backdrop-blur-md sm:flex-row sm:items-center sm:justify-between sm:px-6 dark:border-white/10 dark:bg-[#15131F]/90">
+                        <div className="flex items-center justify-center gap-2 text-[11px] font-semibold text-slate-500 sm:justify-start dark:text-slate-400">
                             <Lock className="h-3.5 w-3.5 text-brand-500 dark:text-lime-400" />
                             <span>Jejak audit terlindungi &amp; tidak dapat diubah</span>
                         </div>
                         <button
                             type="button"
                             onClick={onClose}
-                            className="inline-flex items-center justify-center rounded-2xl bg-slate-900 px-5 py-2 text-[12px] font-extrabold text-lime-300 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+                            className="inline-flex min-h-[44px] w-full items-center justify-center rounded-2xl bg-slate-900 px-5 py-2 text-[12px] font-extrabold text-lime-300 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 sm:min-h-0 sm:w-auto dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300 motion-reduce:transition-none motion-reduce:hover:translate-y-0"
                         >
                             Tutup
                         </button>

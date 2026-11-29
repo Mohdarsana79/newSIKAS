@@ -21,8 +21,8 @@ export default function PdfPreviewModal({ show, onClose, pdfUrl, title = 'Previe
     const viewerUrl = pdfUrl;
 
     return (
-        <Modal show={show} onClose={onClose} maxWidth="7xl">
-            <div id="pdf-preview-modal-container" className="flex h-[90vh] transform flex-col overflow-hidden rounded-[26px] bg-white transition-all dark:bg-[#15131F]">
+        <Modal show={show} onClose={onClose} maxWidth="7xl" mobileSheet={false}>
+            <div id="pdf-preview-modal-container" className="flex h-[88dvh] md:h-[90vh] transform flex-col overflow-hidden rounded-[24px] md:rounded-[26px] bg-white transition-all dark:bg-[#15131F]">
                 {/* Header */}
                 <div className="flex items-center justify-between border-b border-white/10 bg-gradient-to-br from-[#2B2940] via-[#232135] to-[#191826] px-4 py-3">
                     <div className="flex items-center gap-3">
@@ -83,10 +83,18 @@ export default function PdfPreviewModal({ show, onClose, pdfUrl, title = 'Previe
                 </div>
 
                 {/* Footer Actions */}
-                <div className="flex justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 dark:border-white/5 dark:bg-[#15131F]">
+                <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 pb-safe dark:border-white/5 dark:bg-[#15131F]">
+                    <a
+                        href={pdfUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex flex-1 md:flex-initial items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-[11.5px] font-bold text-emerald-800 shadow-sm transition active:scale-95 md:hidden dark:border-emerald-500/25 dark:bg-emerald-500/15 dark:text-emerald-200"
+                    >
+                        Buka PDF
+                    </a>
                     <button
                         onClick={onClose}
-                        className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11.5px] font-bold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                        className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11.5px] font-bold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                     >
                         <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                         Tutup
@@ -94,7 +102,7 @@ export default function PdfPreviewModal({ show, onClose, pdfUrl, title = 'Previe
                     <a
                         href={pdfUrl}
                         download
-                        className="flex items-center gap-2 rounded-2xl bg-lime-400 px-4 py-2.5 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300"
+                        className="flex flex-1 md:flex-initial items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-700 to-emerald-500 md:from-lime-400 md:to-lime-400 px-4 py-2.5 text-[11.5px] font-extrabold text-white md:text-slate-950 shadow-sm md:shadow-lime transition active:scale-95 hover:-translate-y-0.5"
                     >
                         <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                         Download

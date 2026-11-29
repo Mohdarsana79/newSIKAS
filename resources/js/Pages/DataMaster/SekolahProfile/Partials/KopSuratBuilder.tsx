@@ -17,6 +17,7 @@ import SecondaryButton from '@/Components/SecondaryButton';
 import Modal from '@/Components/Modal';
 import Surface from '@/Components/ui/Surface';
 import IconTile, { IconTileTone } from '@/Components/ui/IconTile';
+import PillTabs from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import { cn } from '@/lib/utils';
 import { applyTextCase } from './KopTiptapExtensions';
@@ -322,26 +323,26 @@ function KopModalShell({
 
     return (
         <Modal show={show} onClose={onClose} maxWidth={maxWidth}>
-            <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
+            <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                 <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                     <div className={cn('absolute -right-14 -top-14 h-44 w-44 rounded-full blur-3xl', glow.primary)} />
                     <div className={cn('absolute -bottom-16 -left-14 h-40 w-40 rounded-full blur-3xl', glow.secondary)} />
                 </div>
 
-                <div className="relative flex flex-col">
-                    <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/10">
-                        <div className="flex min-w-0 items-center gap-3.5">
+                <div className="relative flex min-h-0 flex-1 flex-col">
+                    <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
+                        <div className="flex min-w-0 items-center gap-3 sm:gap-3.5">
                             <IconTile tone={iconTone} size="md">
                                 {icon}
                             </IconTile>
                             <div className="min-w-0">
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <h3 className="text-[15.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                                    <h3 className="text-[14.5px] sm:text-[15.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                         {title}
                                     </h3>
                                     {badge}
                                 </div>
-                                <p className="mt-0.5 truncate text-xs font-medium text-slate-500 dark:text-slate-400">
+                                <p className="mt-0.5 truncate text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">
                                     {subtitle}
                                 </p>
                             </div>
@@ -357,7 +358,7 @@ function KopModalShell({
                         </button>
                     </div>
 
-                    <div className="px-6 py-5">{children}</div>
+                    <div className="sikas-scroll min-h-0 flex-1 overflow-y-auto px-4 py-4 pb-safe sm:px-6 sm:py-5">{children}</div>
                 </div>
             </div>
         </Modal>
@@ -396,6 +397,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     const [removeLogoSekolah, setRemoveLogoSekolah] = useState(false);
 
     // Status UI
+    const [mobileStudioTab, setMobileStudioTab] = useState<'design' | 'editor' | 'docs'>('design');
     const [isSaving, setIsSaving] = useState(false);
     const [isDownloading, setIsDownloading] = useState(false);
     const [isPreviewModalOpen, setIsPreviewModalOpen] = useState(false);
@@ -945,58 +947,58 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     };
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-4 sm:space-y-5">
             {/* BAGIAN 1: NEO-BENTO HERO HEADER */}
-            <div className="sikas-card relative overflow-hidden rounded-[26px] p-5 animate-rise">
+            <div className="sikas-card relative overflow-hidden rounded-[26px] p-4 sm:p-5 animate-rise">
                 <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                     <div className="absolute -right-14 -top-16 h-48 w-48 rounded-full bg-pastel-lavender/70 blur-3xl dark:bg-brand-500/15" />
                     <div className="absolute -bottom-16 left-8 h-40 w-40 rounded-full bg-pastel-mint/50 blur-3xl dark:bg-mint/10" />
                 </div>
 
-                <div className="relative flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
-                    <div className="flex min-w-0 items-start gap-3.5 sm:items-center">
+                <div className="relative flex flex-col justify-between gap-3.5 sm:gap-4 lg:flex-row lg:items-center">
+                    <div className="flex min-w-0 items-start gap-3 sm:items-center sm:gap-3.5">
                         <IconTile tone="violet" size="lg">
                             <Sparkles />
                         </IconTile>
                         <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                                <h3 className="text-[15.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                                <h3 className="text-[14.5px] sm:text-[15.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                     Editor &amp; Pembuat Kop Surat Sekolah
                                 </h3>
                                 <StatusBadge tone="violet" dot={false}>
                                     MS Word Style
                                 </StatusBadge>
                             </div>
-                            <p className="mt-1 text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
+                            <p className="mt-1 text-[11px] sm:text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
                                 Susun logo daerah, logo sekolah, garis pembatas kedinasan, serta format teks kop secara bebas dalam satu studio terpadu.
                             </p>
                         </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+                    <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
                         <SecondaryButton
                             onClick={handleOpenPreviewModal}
-                            className="flex items-center gap-1.5 py-2 text-xs"
+                            className="flex min-h-[42px] items-center justify-center gap-1.5 py-2 text-xs sm:min-h-0"
                         >
                             <Maximize2 className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                            Perbesar Preview
+                            <span>Perbesar</span>
                         </SecondaryButton>
                         <SecondaryButton
                             onClick={handleDownloadPng}
                             disabled={isDownloading}
-                            className="flex items-center gap-1.5 py-2 text-xs"
+                            className="flex min-h-[42px] items-center justify-center gap-1.5 py-2 text-xs sm:min-h-0"
                         >
                             {isDownloading ? (
                                 <span className="mr-1 animate-spin">⌛</span>
                             ) : (
                                 <Download className="h-3.5 w-3.5 text-brand-600 dark:text-brand-300" />
                             )}
-                            Unduh PNG
+                            <span>Unduh PNG</span>
                         </SecondaryButton>
                         <PrimaryButton
                             onClick={() => setIsConfirmSaveModalOpen(true)}
                             disabled={isSaving}
-                            className="flex items-center gap-1.5 py-2 text-xs shadow-md"
+                            className="col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 py-2 text-xs shadow-md sm:col-span-1 sm:min-h-0"
                         >
                             {isSaving ? (
                                 <>
@@ -1019,7 +1021,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
 
             {/* BAGIAN 2: LIVE PREVIEW STUDIO CANVAS */}
             <Surface padding="none" className="animate-rise" bodyClassName="flex flex-col">
-                <div className="flex flex-col justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:flex-row sm:items-center dark:border-white/5 dark:bg-white/[0.03]">
+                <div className="flex flex-col justify-between gap-2.5 border-b border-slate-100 bg-slate-50/70 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5 sm:py-4 dark:border-white/5 dark:bg-white/[0.03]">
                     <div className="flex items-center gap-3">
                         <IconTile tone="mint" size="md">
                             <Eye />
@@ -1030,12 +1032,13 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
                                     <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
                                 </span>
-                                <h4 className="truncate text-[13.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
-                                    Pratinjau Langsung (Live Preview Kop Surat)
+                                <h4 className="truncate text-[13px] sm:text-[13.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                                    Pratinjau Langsung (Live Preview Kop)
                                 </h4>
                             </div>
-                            <p className="mt-0.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
-                                Perubahan logo, teks, dan garis pembatas tampil langsung sesuai hasil cetak dokumen resmi.
+                            <p className="mt-0.5 text-[10px] sm:text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                <span className="md:hidden">Geser horizontal atau ketuk Perbesar untuk melihat skala penuh.</span>
+                                <span className="hidden md:inline">Perubahan logo, teks, dan garis pembatas tampil langsung sesuai hasil cetak dokumen resmi.</span>
                             </p>
                         </div>
                     </div>
@@ -1054,7 +1057,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                 </div>
 
                 {/* Kanvas Studio berpola dot-grid */}
-                <div className="relative flex justify-center overflow-x-auto bg-slate-100/90 p-5 sm:p-8 dark:bg-[#0E0C16]">
+                <div className="relative flex justify-start overflow-x-auto bg-slate-100/90 p-3.5 sm:justify-center sm:p-8 dark:bg-[#0E0C16]">
                     <div
                         className="pointer-events-none absolute inset-0 opacity-60 dark:opacity-25"
                         style={{
@@ -1063,8 +1066,8 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         }}
                     />
 
-                    {/* BINGKAI KERTAS STUDIO (TIDAK IKUT DI-RENDER KE PNG) */}
-                    <div className="w-full max-w-4xl overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-slate-200/80">
+                    {/* BINGKAI KERTAS STUDIO (TIDAK IKUT DI-RENDER KE PNG; min-w-[640px] di mobile jaga proporsi ekspor PNG) */}
+                    <div className="w-full min-w-[640px] max-w-4xl overflow-hidden rounded-xl bg-white shadow-lg ring-1 ring-slate-200/80 sm:min-w-0">
                         {/* WADAH YANG AKAN DI-RENDER KE CANVAS/IMAGE */}
                         <div
                             ref={previewRef}
@@ -1168,8 +1171,29 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                 </div>
             </Surface>
 
+            {/* Segmented Studio Panel Switcher (khusus Android < md) */}
+            <div className="md:hidden">
+                <PillTabs
+                    ariaLabel="Panel studio kop surat"
+                    variant="segmented"
+                    fullWidth
+                    value={mobileStudioTab}
+                    onChange={(val) => setMobileStudioTab(val as 'design' | 'editor' | 'docs')}
+                    items={[
+                        { key: 'design', label: 'Logo & Garis' },
+                        { key: 'editor', label: 'Editor Teks' },
+                        { key: 'docs', label: 'Dokumen' },
+                    ]}
+                />
+            </div>
+
             {/* BAGIAN 3: BENTO GRID 2-KOLOM TERPADU (LOGO & GARIS PEMBATAS) */}
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div
+                className={cn(
+                    'grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-12',
+                    mobileStudioTab === 'design' ? 'grid' : 'hidden md:grid'
+                )}
+            >
                 {/* KOLOM KIRI: Susunan Logo + Upload Logo Kiri & Kanan */}
                 <Surface
                     className="lg:col-span-7 animate-rise"
@@ -1508,8 +1532,12 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
             </div>
 
             {/* BAGIAN 4: EDITOR TIPTAP & MS WORD RIBBON STUDIO */}
-            <Surface padding="none" overflowVisible className="animate-rise">
-                <div className="flex flex-col justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:flex-row sm:items-center dark:border-white/5 dark:bg-white/[0.03]">
+            <Surface
+                padding="none"
+                overflowVisible
+                className={cn('animate-rise', mobileStudioTab === 'editor' ? 'block' : 'hidden md:block')}
+            >
+                <div className="flex flex-col justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5 sm:py-4 dark:border-white/5 dark:bg-white/[0.03]">
                     <div className="flex items-center gap-3">
                         <IconTile tone="amber" size="md">
                             <Type />
@@ -1546,9 +1574,9 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         className="divide-y divide-slate-200/70 border-b border-slate-100 bg-slate-100/75 text-xs dark:divide-white/5 dark:border-white/5 dark:bg-white/[0.02]"
                     >
                         {/* BARIS 1: FONT UTAMA, UKURAN, CAPITALIZATION & HISTORY */}
-                        <div className="flex flex-wrap items-center gap-2 px-5 py-2.5">
+                        <div className="flex flex-wrap items-center gap-2 px-3.5 py-2.5 sm:px-5">
                             {/* 1. Font Family Dropdown */}
-                            <div className="flex w-[210px] sm:w-[230px] items-center rounded-xl border border-slate-200/90 bg-white py-0.5 pl-2.5 pr-1 shadow-sm dark:border-white/10 dark:bg-white/5">
+                            <div className="flex w-full sm:w-[230px] items-center rounded-xl border border-slate-200/90 bg-white py-0.5 pl-2.5 pr-1 shadow-sm dark:border-white/10 dark:bg-white/5">
                                 <span className="mr-1.5 select-none text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                                     Font
                                 </span>
@@ -1992,25 +2020,25 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                 </div>
 
                 {/* Footer Aksi Simpan */}
-                <div className="flex flex-col items-center justify-between gap-4 border-t border-slate-100 bg-slate-50/70 p-5 sm:flex-row dark:border-white/5 dark:bg-white/[0.02]">
+                <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 p-4 sm:flex-row sm:gap-4 sm:p-5 dark:border-white/5 dark:bg-white/[0.02]">
                     <p className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
                         <FileText className="h-4 w-4 shrink-0 text-amber-500" />
                         Format huruf, spasi baris, dan perataan teks pada editor akan dicerminkan persis pada dokumen PDF.
                     </p>
 
-                    <div className="flex w-full items-center gap-3 sm:w-auto">
+                    <div className="flex w-full items-center gap-2.5 sm:w-auto sm:gap-3">
                         <SecondaryButton
                             onClick={handleDownloadPng}
                             disabled={isDownloading}
-                            className="flex-1 justify-center sm:flex-initial"
+                            className="min-h-[42px] flex-1 justify-center sm:min-h-0 sm:flex-initial"
                         >
                             <Download className="mr-1.5 h-4 w-4" />
-                            Unduh Gambar (PNG)
+                            Unduh PNG
                         </SecondaryButton>
                         <PrimaryButton
                             onClick={() => setIsConfirmSaveModalOpen(true)}
                             disabled={isSaving}
-                            className="flex-1 justify-center sm:flex-initial"
+                            className="min-h-[42px] flex-1 justify-center sm:min-h-0 sm:flex-initial"
                         >
                             {isSaving ? (
                                 <>
@@ -2032,15 +2060,19 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
             </Surface>
 
             {/* BAGIAN 5: PENERAPAN KOP SURAT PADA DOKUMEN */}
-            <Surface padding="none" className="animate-rise" bodyClassName="flex flex-col">
-                <div className="flex flex-col justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-5 py-4 sm:flex-row sm:items-center dark:border-white/5 dark:bg-white/[0.03]">
+            <Surface
+                padding="none"
+                className={cn('animate-rise', mobileStudioTab === 'docs' ? 'block' : 'hidden md:block')}
+                bodyClassName="flex flex-col"
+            >
+                <div className="flex flex-col justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5 sm:py-4 dark:border-white/5 dark:bg-white/[0.03]">
                     <div className="flex items-center gap-3">
                         <IconTile tone="sky" size="md">
                             <FileSpreadsheet />
                         </IconTile>
                         <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                                <h4 className="truncate text-[13.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h4 className="truncate text-[13px] sm:text-[13.5px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                     Penerapan Kop Surat pada Dokumen Laporan
                                 </h4>
                                 <StatusBadge tone="info" dot={false}>
@@ -2053,11 +2085,11 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex w-full items-center gap-2 sm:w-auto">
                         <PrimaryButton
                             onClick={handleSaveKopDokumen}
                             disabled={isSavingDocs}
-                            className="flex items-center gap-1.5 py-2 text-xs shadow-sm"
+                            className="flex min-h-[42px] w-full items-center justify-center gap-1.5 py-2 text-xs shadow-sm sm:min-h-0 sm:w-auto"
                         >
                             {isSavingDocs ? (
                                 <>
@@ -2078,7 +2110,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                 </div>
 
                 {/* Bento 4 Columns Grid */}
-                <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2 xl:grid-cols-4">
+                <div className="grid grid-cols-1 gap-4 p-4 sm:gap-5 sm:p-5 md:grid-cols-2 xl:grid-cols-4">
                     {/* Kolom 1: RKAS Awal */}
                     {renderCategoryCard(
                         'RKAS Awal (Murni)',
@@ -2136,12 +2168,12 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         )}
                     </div>
 
-                    <div className="flex items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-white/10">
-                        <SecondaryButton onClick={handleDownloadPng} disabled={isDownloading}>
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 dark:border-white/10">
+                        <SecondaryButton onClick={handleDownloadPng} disabled={isDownloading} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             <Download className="mr-1.5 h-4 w-4" />
                             Unduh PNG
                         </SecondaryButton>
-                        <PrimaryButton onClick={() => setIsPreviewModalOpen(false)}>
+                        <PrimaryButton onClick={() => setIsPreviewModalOpen(false)} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Tutup Preview
                         </PrimaryButton>
                     </div>
@@ -2165,11 +2197,11 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         Teks kop surat saat ini akan diganti dengan susunan baku dinas berdasarkan data profil sekolah Anda. Perubahan teks atau kustomisasi yang sedang Anda buat akan ditimpa.
                     </div>
 
-                    <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-white/10">
-                        <SecondaryButton onClick={() => setIsResetModalOpen(false)}>
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 sm:gap-3 dark:border-white/10">
+                        <SecondaryButton onClick={() => setIsResetModalOpen(false)} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton onClick={confirmResetTemplate}>
+                        <PrimaryButton onClick={confirmResetTemplate} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             <RotateCcw className="mr-1.5 h-4 w-4" />
                             Ya, Terapkan Template
                         </PrimaryButton>
@@ -2215,11 +2247,11 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         </div>
                     </div>
 
-                    <div className="flex items-center justify-end gap-3 border-t border-slate-100 pt-4 dark:border-white/10">
-                        <SecondaryButton onClick={() => setIsConfirmSaveModalOpen(false)}>
+                    <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 sm:gap-3 dark:border-white/10">
+                        <SecondaryButton onClick={() => setIsConfirmSaveModalOpen(false)} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton onClick={executeSaveKop}>
+                        <PrimaryButton onClick={executeSaveKop} className="min-h-[44px] flex-1 justify-center sm:flex-none">
                             <Check className="mr-1.5 h-4 w-4" />
                             Ya, Simpan Kop Sekarang
                         </PrimaryButton>
@@ -2259,6 +2291,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         {statusModal.type === 'success' ? (
                             <PrimaryButton
                                 onClick={() => setStatusModal((prev) => ({ ...prev, isOpen: false }))}
+                                className="min-h-[44px] w-full justify-center sm:w-auto"
                             >
                                 <Check className="mr-1.5 h-4 w-4" />
                                 Mengerti
@@ -2266,6 +2299,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         ) : (
                             <SecondaryButton
                                 onClick={() => setStatusModal((prev) => ({ ...prev, isOpen: false }))}
+                                className="min-h-[44px] w-full justify-center sm:w-auto"
                             >
                                 Tutup
                             </SecondaryButton>

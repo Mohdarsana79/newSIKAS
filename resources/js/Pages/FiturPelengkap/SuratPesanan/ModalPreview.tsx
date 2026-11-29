@@ -1,47 +1,216 @@
-import React from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from '@/Components/Modal';
 import SecondaryButton from '@/Components/SecondaryButton';
+import IconTile from '@/Components/ui/IconTile';
+import StatusBadge from '@/Components/ui/StatusBadge';
+import { cn } from '@/lib/utils';
+import { ExternalLink, Eye, Loader2, Maximize2, Minimize2, X } from 'lucide-react';
 
-export default function ModalPreview({ show, onClose, title, url }: { show: boolean, onClose: () => void, title: string, url: string }) {
+interface ModalPreviewProps {
+    show: boolean;
+    onClose: () => void;
+    title: string;
+    url: string;
+}
+
+export default function ModalPreview({ show, onClose, title, url }: ModalPreviewProps) {
+    const [isLoading, setIsLoading] = useState(false);
+    const [isFullscreen, setIsFullscreen] = useState(false);
+    const containerRef = useRef<HTMLDivElement>(null);
+
+    // Reset status pemuatan saat modal dibuka atau URL berubah
+    useEffect(() => {
+        if (show) {
+            setIsLoading(Boolean(url));
+        }
+    }, [show, url]);
+
+    // Keluar dari layar penuh jika modal ditutup
+    useEffect(() => {
+        if (!show && document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+        }
+    }, [show]);
+
+    // Pantau perubahan status fullscreen dan bersihkan listener saat unmount
+    useEffect(() => {
+        const handleFullscreenChange = () => {
+            setIsFullscreen(document.fullscreenElement === containerRef.current);
+        };
+        document.addEventListener('fullscreenchange', handleFullscreenChange);
+        return () => {
+            document.removeEventListener('fullscreenchange', handleFullscreenChange);
+            if (document.fullscreenElement) {
+                document.exitFullscreen().catch(() => {});
+            }
+        };
+    }, []);
+
+    const toggleFullscreen = async () => {
+        if (!containerRef.current) return;
+        try {
+            if (!document.fullscreenElement) {
+                await containerRef.current.requestFullscreen();
+            } else {
+                await document.exitFullscreen();
+            }
+        } catch (err) {
+            console.error('Fullscreen request failed:', err);
+        }
+    };
+
     return (
-        <Modal show={show} onClose={onClose} maxWidth="6xl">
-            <div className="flex h-[86vh] flex-col overflow-hidden">
-                <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-gradient-to-br from-[#2B2940] via-[#232135] to-[#191826] px-4 py-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-lime-400/15 text-lime-300 ring-1 ring-lime-400/30">
-                            <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z" />
-                                <circle cx="12" cy="12" r="3" />
-                            </svg>
-                        </span>
-                        <div className="min-w-0">
-                            <h2 className="truncate text-[13px] font-extrabold text-white">Preview: {title}</h2>
-                            <p className="text-[9.5px] font-semibold text-white/40">Pratinjau dokumen</p>
-                        </div>
-                    </div>
-                    <button
-                        onClick={onClose}
-                        className="rounded-xl p-1.5 text-white/60 transition-colors hover:bg-white/10 hover:text-white"
-                        aria-label="Tutup pratinjau"
-                    >
-                        <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
+        <Modal
+            show={show}
+            onClose={onClose}
+            maxWidth="7xl"
+            ariaLabelledBy="sp-preview-modal-title"
+            ariaDescribedBy="sp-preview-modal-desc"
+        >
+            <div
+                ref={containerRef}
+                className={cn(
+                    'relative flex flex-col overflow-hidden bg-white dark:bg-[#15131F]',
+                    isFullscreen
+                        ? 'h-full w-full rounded-none shadow-none'
+                        : 'h-[calc(100dvh-2rem)] rounded-[26px] shadow-card-light sm:h-[calc(100dvh-3rem)] lg:h-[calc(125vh-4rem)] dark:shadow-card-dark',
+                )}
+            >
+                {/* Decorative background glow */}
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]"
+                >
+                    <div className="absolute -right-14 -top-20 h-56 w-56 rounded-full bg-pastel-lavender/75 blur-3xl dark:bg-brand-500/15" />
+                    <div className="absolute -bottom-16 -left-16 h-48 w-48 rounded-full bg-lime-200/60 blur-3xl dark:bg-lime-400/10" />
                 </div>
 
-                <div className="relative w-full flex-1 overflow-hidden bg-slate-100 dark:bg-black/30">
-                    {show && url && (
+                {/* Header Neo-Bento */}
+                <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/10">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                        <IconTile tone="lime" size="md">
+                            <Eye />
+                        </IconTile>
+                        <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <h2
+                                    id="sp-preview-modal-title"
+                                    className="truncate text-[15px] font-extrabold tracking-tight text-slate-900 sm:text-[15.5px] dark:text-white"
+                                >
+                                    {title}
+                                </h2>
+                                <StatusBadge tone="lime" dot={false}>
+                                    Pratinjau PDF
+                                </StatusBadge>
+                            </div>
+                            <p
+                                id="sp-preview-modal-desc"
+                                className="mt-0.5 text-[11px] font-medium text-slate-400 dark:text-slate-500"
+                            >
+                                Pratinjau dokumen cetak resmi Surat Pesanan.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        {url && (
+                            <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-white"
+                                title="Buka di Tab Baru"
+                                aria-label="Buka di Tab Baru"
+                            >
+                                <ExternalLink className="h-4 w-4" />
+                            </a>
+                        )}
+
+                        <button
+                            type="button"
+                            onClick={toggleFullscreen}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-white"
+                            title={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+                            aria-label={isFullscreen ? 'Keluar Layar Penuh' : 'Layar Penuh'}
+                        >
+                            {isFullscreen ? (
+                                <Minimize2 className="h-4 w-4" />
+                            ) : (
+                                <Maximize2 className="h-4 w-4" />
+                            )}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={onClose}
+                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-white"
+                            title="Tutup pratinjau"
+                            aria-label="Tutup pratinjau"
+                        >
+                            <X className="h-4 w-4" />
+                        </button>
+                    </div>
+                </div>
+
+                {/* PDF Viewer Body */}
+                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-slate-100 dark:bg-black/40">
+                    {isLoading && (
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-50/90 text-slate-500 backdrop-blur-sm dark:bg-[#15131F]/90 dark:text-slate-400"
+                        >
+                            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-white shadow-card-light dark:bg-white/5">
+                                <Loader2 className="h-6 w-6 animate-spin text-lime-500 dark:text-lime-400" />
+                            </div>
+                            <span className="mt-3 text-[12px] font-bold text-slate-800 dark:text-slate-200">
+                                Memuat Pratinjau Dokumen...
+                            </span>
+                            <span className="mt-0.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                Menyiapkan berkas PDF untuk ditampilkan
+                            </span>
+                        </div>
+                    )}
+
+                    {show && url ? (
                         <iframe
+                            key={url}
                             src={url}
                             className="h-full w-full border-0"
+                            onLoad={() => setIsLoading(false)}
                             title={title}
                         />
+                    ) : (
+                        <div className="flex h-full w-full items-center justify-center text-[12px] font-medium text-slate-400">
+                            Tautan dokumen tidak tersedia.
+                        </div>
                     )}
                 </div>
 
-                <div className="flex justify-end gap-2 border-t border-slate-100 bg-white px-4 py-3 dark:border-white/5 dark:bg-[#15131F]">
-                    <SecondaryButton onClick={onClose}>Tutup</SecondaryButton>
+                {/* Footer Neo-Bento */}
+                <div className="relative flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5 dark:border-white/5 dark:bg-white/[0.02]">
+                    <div className="hidden items-center gap-2 sm:flex">
+                        <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                            Gunakan tombol unduh/cetak bawaan browser di bilah atas PDF jika diperlukan.
+                        </span>
+                    </div>
+
+                    <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+                        {url && (
+                            <a
+                                href={url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-[11px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                            >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                                <span>Buka di Tab Baru</span>
+                            </a>
+                        )}
+                        <SecondaryButton type="button" onClick={onClose}>
+                            Tutup
+                        </SecondaryButton>
+                    </div>
                 </div>
             </div>
         </Modal>
