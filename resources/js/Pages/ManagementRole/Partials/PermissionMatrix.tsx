@@ -164,38 +164,40 @@ export default function PermissionMatrix({
                     </span>
                 </div>
 
-                <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
-                    <span className="mr-1 hidden text-[10.5px] font-bold text-slate-400 sm:inline dark:text-slate-500">
-                        Setel Cepat:
-                    </span>
-                    <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => applyPreset('write')}
-                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl bg-lime-400 px-3 py-1.5 text-[10.5px] font-extrabold text-slate-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-lime-300 disabled:opacity-50 sm:min-h-0 sm:flex-none"
-                    >
-                        <Sparkles className="h-3 w-3" />
-                        <span>Semua Kelola</span>
-                    </button>
-                    <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => applyPreset('read')}
-                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-sky/30 bg-pastel-sky/80 px-3 py-1.5 text-[10.5px] font-extrabold text-sky-900 transition hover:-translate-y-0.5 hover:bg-pastel-sky disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-sky/30 dark:bg-sky/15 dark:text-sky-200"
-                    >
-                        <Eye className="h-3 w-3" />
-                        <span>Semua Lihat</span>
-                    </button>
-                    <button
-                        type="button"
-                        disabled={disabled}
-                        onClick={() => applyPreset('none')}
-                        className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
-                    >
-                        <Ban className="h-3 w-3" />
-                        <span>Reset</span>
-                    </button>
-                </div>
+                {!disabled && (
+                    <div className="flex w-full flex-wrap items-center gap-1.5 sm:w-auto">
+                        <span className="mr-1 hidden text-[10.5px] font-bold text-slate-400 sm:inline dark:text-slate-500">
+                            Setel Cepat:
+                        </span>
+                        <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => applyPreset('write')}
+                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl bg-lime-400 px-3 py-1.5 text-[10.5px] font-extrabold text-slate-950 shadow-sm transition hover:-translate-y-0.5 hover:bg-lime-300 disabled:opacity-50 sm:min-h-0 sm:flex-none"
+                        >
+                            <Sparkles className="h-3 w-3" />
+                            <span>Semua Kelola</span>
+                        </button>
+                        <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => applyPreset('read')}
+                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-sky/30 bg-pastel-sky/80 px-3 py-1.5 text-[10.5px] font-extrabold text-sky-900 transition hover:-translate-y-0.5 hover:bg-pastel-sky disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-sky/30 dark:bg-sky/15 dark:text-sky-200"
+                        >
+                            <Eye className="h-3 w-3" />
+                            <span>Semua Lihat</span>
+                        </button>
+                        <button
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => applyPreset('none')}
+                            className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-bold text-slate-600 transition hover:bg-slate-100 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                        >
+                            <Ban className="h-3 w-3" />
+                            <span>Reset</span>
+                        </button>
+                    </div>
+                )}
             </div>
 
             {/* Grid Kartu Bento per Kategori Sidebar */}
@@ -248,36 +250,38 @@ export default function PermissionMatrix({
                                     />
                                 </button>
 
-                                <div
-                                    className={`w-full flex-wrap items-center gap-1.5 text-[10.5px] font-extrabold sm:w-auto ${
-                                        isCollapsed ? 'hidden md:flex' : 'flex'
-                                    }`}
-                                >
-                                    <button
-                                        type="button"
-                                        disabled={disabled}
-                                        onClick={() => applyGroupPreset(mods, 'write')}
-                                        className="min-h-[38px] flex-1 rounded-xl border border-lime-300 bg-lime-100/80 px-2.5 py-1 text-center text-slate-900 shadow-sm transition hover:bg-lime-200 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-lime-400/30 dark:bg-lime-400/15 dark:text-lime-200"
+                                {!disabled && (
+                                    <div
+                                        className={`w-full flex-wrap items-center gap-1.5 text-[10.5px] font-extrabold sm:w-auto ${
+                                            isCollapsed ? 'hidden md:flex' : 'flex'
+                                        }`}
                                     >
-                                        Kelola Grup
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={disabled}
-                                        onClick={() => applyGroupPreset(mods, 'read')}
-                                        className="min-h-[38px] flex-1 rounded-xl border border-sky-300 bg-sky-100/90 px-2.5 py-1 text-center text-sky-900 shadow-sm transition hover:bg-sky-200/80 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-200"
-                                    >
-                                        Lihat Grup
-                                    </button>
-                                    <button
-                                        type="button"
-                                        disabled={disabled}
-                                        onClick={() => applyGroupPreset(mods, 'none')}
-                                        className="min-h-[38px] flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-center text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10"
-                                    >
-                                        Matikan
-                                    </button>
-                                </div>
+                                        <button
+                                            type="button"
+                                            disabled={disabled}
+                                            onClick={() => applyGroupPreset(mods, 'write')}
+                                            className="min-h-[38px] flex-1 rounded-xl border border-lime-300 bg-lime-100/80 px-2.5 py-1 text-center text-slate-900 shadow-sm transition hover:bg-lime-200 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-lime-400/30 dark:bg-lime-400/15 dark:text-lime-200"
+                                        >
+                                            Kelola Grup
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={disabled}
+                                            onClick={() => applyGroupPreset(mods, 'read')}
+                                            className="min-h-[38px] flex-1 rounded-xl border border-sky-300 bg-sky-100/90 px-2.5 py-1 text-center text-sky-900 shadow-sm transition hover:bg-sky-200/80 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-sky-400/30 dark:bg-sky-500/15 dark:text-sky-200"
+                                        >
+                                            Lihat Grup
+                                        </button>
+                                        <button
+                                            type="button"
+                                            disabled={disabled}
+                                            onClick={() => applyGroupPreset(mods, 'none')}
+                                            className="min-h-[38px] flex-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-center text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-50 sm:min-h-0 sm:flex-none dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10"
+                                        >
+                                            Matikan
+                                        </button>
+                                    </div>
+                                )}
                             </div>
 
                             {/* Grid 2 Kolom Modul */}

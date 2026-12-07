@@ -38,7 +38,7 @@
 <body>
     <div class="header">
         @if ($sekolah && $sekolah->kop_surat)
-            <img src="{{ public_path('storage/' . $sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
+            <img src="{{ \App\Services\ExternalStorageService::publicImageDataUriForPdf($sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
             @include('partials.kop_border', ['border' => $sekolah->kop_border ?? 'double'])
         @else
             <h3 class="text-bold">PEMERINTAH {{ strtoupper($sekolah->kabupaten_kota ?? 'KABUPATEN') }}</h3>
@@ -209,7 +209,7 @@
                 Kepala Sekolah
                 <br><br><br><br><br>
                 <div style="font-weight: bold; text-decoration: underline;">{{ $kepala_sekolah->nama ?? '.....................................' }}</div>
-                <div>NIP. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
+                <div>{{ $kepala_sekolah->jenis_nip ?? 'NIP' }}. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
             </td>
         </tr>
     </table>

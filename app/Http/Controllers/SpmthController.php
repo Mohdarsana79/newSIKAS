@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SpjTemplate;
 use App\Services\SpjTemplateService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -95,26 +96,24 @@ class SpmthController extends Controller
             */
 
             // 3. Calculate Realisasi (Expenditure)
-            // Semester I: Jan - Jun
-            // Semester II: Jul - Dec
-
-            // Realisasi Lalu (Previous Semester)
+            // Semester I: Jan - Jun ($tahun-01-01 .. $tahun-06-30)
+            // Semester II: Jul - Dec ($tahun-07-01 .. $tahun-12-31)
             $realisasiLalu = 0;
             if ($tahap == '2') {
-                // Sum of Sem 1
                 $realisasiLalu = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                     ->where('is_bunga_record', false)
-                    ->whereYear('tanggal_transaksi', $tahun)
-                    ->whereIn(\DB::raw('EXTRACT(MONTH FROM tanggal_transaksi)'), [1, 2, 3, 4, 5, 6])
-                    ->sum('total_transaksi_kotor'); // Using total_transaksi_kotor as typically used
+                    ->whereDate('tanggal_transaksi', '>=', "$tahun-01-01")
+                    ->whereDate('tanggal_transaksi', '<=', "$tahun-06-30")
+                    ->sum('total_transaksi_kotor');
             }
 
             // Realisasi Ini (Current Semester)
-            $monthsIni = $tahap == '1' ? [1, 2, 3, 4, 5, 6] : [7, 8, 9, 10, 11, 12];
+            $startIni = $tahap == '1' ? "$tahun-01-01" : "$tahun-07-01";
+            $endIni = $tahap == '1' ? "$tahun-06-30" : "$tahun-12-31";
             $realisasiIni = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                 ->where('is_bunga_record', false)
-                ->whereYear('tanggal_transaksi', $tahun)
-                ->whereIn(\DB::raw('EXTRACT(MONTH FROM tanggal_transaksi)'), $monthsIni)
+                ->whereDate('tanggal_transaksi', '>=', $startIni)
+                ->whereDate('tanggal_transaksi', '<=', $endIni)
                 ->sum('total_transaksi_kotor');
 
             $sisa = $pagu - ($realisasiLalu + $realisasiIni); // Usually Sisa is (Pagu - Total Usage)
@@ -218,11 +217,13 @@ class SpmthController extends Controller
             'kepala_sekolah' => (object) [
                 'nama' => $spmth->penganggaran->kepala_sekolah,
                 'nip' => $spmth->penganggaran->nip_kepala_sekolah,
+                'jenis_nip' => OfficialIdLabel::normalize($spmth->penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($spmth->penganggaran->jenis_nip_kepala_sekolah ?? null),
             ],
             'tanggal_cetak' => $spmth->tanggal_spmth
                 ? Carbon::parse($spmth->tanggal_spmth)->locale('id')->isoFormat('D MMMM Y')
                 : now()->locale('id')->isoFormat('D MMMM Y'),
-            'semester_text' => $spmth->tahap == '1' ? 'Semester I' : 'Semester II',
+            'semester_text' => $spmth->tahap == '2' ? 'Semester II' : 'Semester I',
             'pagu' => $this->calculatePagu($spmth->{VariantConfig::penganggaranFk($this->variant)}, $spmth->tahap, $spmth->penganggaran->tahun_anggaran),
             'fontSize' => $fontSize,
         ];

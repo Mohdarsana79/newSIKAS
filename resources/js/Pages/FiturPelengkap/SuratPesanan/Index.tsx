@@ -53,6 +53,7 @@ export default function SuratPesananIndex({ auth }: { auth: any }) {
     if (routePrefix === 'silpa-') activeTab = 'SiLPA BOSP Reguler';
     else if (routePrefix === 'kinerja-') activeTab = 'BOSP Kinerja';
     else if (routePrefix === 'kinerja-silpa-') activeTab = 'SiLPA BOSP Kinerja';
+    else if (routePrefix === 'bosda-') activeTab = 'BOS Daerah';
 
     const [suratPesanans, setSuratPesanans] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
@@ -296,7 +297,7 @@ export default function SuratPesananIndex({ auth }: { auth: any }) {
                             aria-label="Varian BOSP Surat Pesanan"
                             className="flex items-center gap-1 overflow-x-auto p-0.5"
                         >
-                            {['BOSP Reguler', 'BOSP Kinerja', 'SiLPA BOSP Reguler', 'SiLPA BOSP Kinerja'].map(tab => (
+                            {['BOSP Reguler', 'BOSP Kinerja', 'SiLPA BOSP Reguler', 'SiLPA BOSP Kinerja', 'BOS Daerah'].map(tab => (
                                 <button
                                     key={tab}
                                     type="button"
@@ -308,6 +309,7 @@ export default function SuratPesananIndex({ auth }: { auth: any }) {
                                         if (tab === 'BOSP Kinerja') router.visit(route('kinerja-surat-pesanan.index'));
                                         if (tab === 'SiLPA BOSP Reguler') router.visit(route('silpa-surat-pesanan.index'));
                                         if (tab === 'SiLPA BOSP Kinerja') router.visit(route('kinerja-silpa-surat-pesanan.index'));
+                                        if (tab === 'BOS Daerah') router.visit(route('bosda-surat-pesanan.index'));
                                     }}
                                     className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-[11px] font-bold transition-all duration-200 ${
                                         activeTab === tab

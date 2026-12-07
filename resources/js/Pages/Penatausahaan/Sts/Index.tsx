@@ -2,6 +2,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, useForm, usePage, Link } from '@inertiajs/react';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 import { useState } from 'react';
 import PrimaryButton from '@/Components/PrimaryButton';
 import PageHeader from '@/Components/ui/PageHeader';
@@ -15,6 +16,8 @@ import StsModals from './Partials/StsModals';
 
 export default function Index({ stsList, penganggaranList, penganggaranFk = 'penganggaran_id' }: any) {
     const vroute = useVariantRoute();
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('sts');
     const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
@@ -81,6 +84,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
 
     // --- CREATE ---
     const openCreateModal = () => {
+        if (!canWrite) return;
         createForm.reset();
         createForm.clearErrors();
         // Default to latest year if available
@@ -92,6 +96,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
 
     const submitCreate = (e: any) => {
         e.preventDefault();
+        if (!canWrite) return;
         createForm.transform((data) => ({
             ...data,
             jumlah_sts: data.jumlah_sts_raw
@@ -107,6 +112,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
 
     // --- EDIT ---
     const openEditModal = (sts: any) => {
+        if (!canWrite) return;
         setSelectedSts(sts);
         editForm.clearErrors();
         editForm.setData({
@@ -119,6 +125,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
 
     const submitEdit = (e: any) => {
         e.preventDefault();
+        if (!canWrite) return;
         editForm.transform((data) => ({
             ...data,
             jumlah_sts: data.jumlah_sts_raw
@@ -134,6 +141,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
 
     // --- PAYMENT ---
     const openPaymentModal = (sts: any, isEdit: boolean = false) => {
+        if (!canWrite) return;
         setSelectedSts(sts);
         paymentForm.clearErrors();
         paymentForm.setData({
@@ -147,6 +155,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
 
     const submitPayment = (e: any) => {
         e.preventDefault();
+        if (!canWrite) return;
 
         const endpoint = paymentForm.data.is_edit
             ? vroute('sts.update-bayar', selectedSts.id)
@@ -170,12 +179,13 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
 
     // --- DELETE ---
     const handleDeleteClick = (id: number) => {
+        if (!canWrite) return;
         setItemToDelete(id);
         setIsDeleteModalOpen(true);
     };
 
     const confirmDelete = () => {
-        if (!itemToDelete) return;
+        if (!canWrite || !itemToDelete) return;
         createForm.delete(vroute('sts.destroy', itemToDelete), {
             onSuccess: () => {
                 setIsDeleteModalOpen(false);
@@ -195,6 +205,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
                 onOpenPayment={openPaymentModal}
                 onOpenEdit={openEditModal}
                 onDelete={handleDeleteClick}
+                canWrite={canWrite}
             />
 
             {/* Tampilan Desktop Neo-Bento (>= md) */}
@@ -210,12 +221,14 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
                     badge={<StatusBadge tone="violet" dot={false}>Penatausahaan</StatusBadge>}
                     subtitle="Kelola data sisa titipan sekolah dan pembayarannya"
                     actions={
-                        <PrimaryButton onClick={openCreateModal} className="flex items-center gap-2">
-                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
-                            </svg>
-                            Tambah STS
-                        </PrimaryButton>
+                        canWrite ? (
+                            <PrimaryButton onClick={openCreateModal} className="flex items-center gap-2">
+                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4" />
+                                </svg>
+                                Tambah STS
+                            </PrimaryButton>
+                        ) : undefined
                     }
                 />
 
@@ -307,31 +320,33 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
                                                 </StatusBadge>
                                             }
                                             footer={
-                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                    {item.sisa > 0 && (
+                                                canWrite ? (
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        {item.sisa > 0 && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openPaymentModal(item)}
+                                                                className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-emerald-50 px-3 py-1.5 text-[11.5px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                                            >
+                                                                Bayar STS
+                                                            </button>
+                                                        )}
                                                         <button
                                                             type="button"
-                                                            onClick={() => openPaymentModal(item)}
-                                                            className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-emerald-50 px-3 py-1.5 text-[11.5px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"
+                                                            onClick={() => openEditModal(item)}
+                                                            className="flex min-h-[36px] items-center justify-center rounded-xl bg-amber-50 px-3 py-1.5 text-[11.5px] font-extrabold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
                                                         >
-                                                            Bayar STS
+                                                            Edit
                                                         </button>
-                                                    )}
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => openEditModal(item)}
-                                                        className="flex min-h-[36px] items-center justify-center rounded-xl bg-amber-50 px-3 py-1.5 text-[11.5px] font-extrabold text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
-                                                    >
-                                                        Edit
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDeleteClick(item.id)}
-                                                        className="flex min-h-[36px] items-center justify-center rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
-                                                    >
-                                                        Hapus
-                                                    </button>
-                                                </div>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDeleteClick(item.id)}
+                                                            className="flex min-h-[36px] items-center justify-center rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                        >
+                                                            Hapus
+                                                        </button>
+                                                    </div>
+                                                ) : undefined
                                             }
                                         />
                                     ))}
@@ -350,7 +365,7 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
                                     <th scope="col" className="text-right">Jumlah Bayar</th>
                                     <th scope="col" className="text-right">Sisa</th>
                                     <th scope="col" className="text-left">Status</th>
-                                    <th scope="col" className="text-center">Aksi</th>
+                                    {canWrite && <th scope="col" className="text-center">Aksi</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -382,62 +397,64 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
                                                     {item.status}
                                                 </StatusBadge>
                                             </td>
-                                            <td className="whitespace-nowrap text-center">
-                                                <div className="flex items-center justify-center gap-1.5">
-                                                    {/* Pay Button - Only if sisa > 0 */}
-                                                    {item.sisa > 0 && (
+                                            {canWrite && (
+                                                <td className="whitespace-nowrap text-center">
+                                                    <div className="flex items-center justify-center gap-1.5">
+                                                        {/* Pay Button - Only if sisa > 0 */}
+                                                        {item.sisa > 0 && (
+                                                            <button
+                                                                onClick={() => openPaymentModal(item)}
+                                                                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-sky-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-sky-700 dark:border-white/10 dark:bg-white/5 dark:text-sky-400 dark:hover:bg-white/10"
+                                                                title="Bayar"
+                                                            >
+                                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                                                                </svg>
+                                                            </button>
+                                                        )}
+
+                                                        {/* Edit Payment (if paid) */}
+                                                        {item.jumlah_bayar > 0 && (
+                                                            <button
+                                                                onClick={() => openPaymentModal(item, true)}
+                                                                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-mint shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-mint dark:hover:bg-white/10"
+                                                                title="Edit Pembayaran"
+                                                            >
+                                                                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                                </svg>
+                                                            </button>
+                                                        )}
+
+                                                        {/* Edit STS info */}
                                                         <button
-                                                            onClick={() => openPaymentModal(item)}
-                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-sky-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-sky-700 dark:border-white/10 dark:bg-white/5 dark:text-sky-400 dark:hover:bg-white/10"
-                                                            title="Bayar"
+                                                            onClick={() => openEditModal(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-amber-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-amber-700 dark:border-white/10 dark:bg-white/5 dark:text-amber-400 dark:hover:bg-white/10"
+                                                            title="Edit Detail STS"
                                                         >
                                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                                                             </svg>
                                                         </button>
-                                                    )}
 
-                                                    {/* Edit Payment (if paid) */}
-                                                    {item.jumlah_bayar > 0 && (
+                                                        {/* Delete */}
                                                         <button
-                                                            onClick={() => openPaymentModal(item, true)}
-                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-mint shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-mint dark:hover:bg-white/10"
-                                                            title="Edit Pembayaran"
+                                                            onClick={() => handleDeleteClick(item.id)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
+                                                            title="Hapus"
                                                         >
                                                             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
                                                             </svg>
                                                         </button>
-                                                    )}
-
-                                                    {/* Edit STS info */}
-                                                    <button
-                                                        onClick={() => openEditModal(item)}
-                                                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-amber-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-amber-700 dark:border-white/10 dark:bg-white/5 dark:text-amber-400 dark:hover:bg-white/10"
-                                                        title="Edit Detail STS"
-                                                    >
-                                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
-                                                        </svg>
-                                                    </button>
-
-                                                    {/* Delete */}
-                                                    <button
-                                                        onClick={() => handleDeleteClick(item.id)}
-                                                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
-                                                        title="Hapus"
-                                                    >
-                                                        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                        </svg>
-                                                    </button>
-                                                </div>
-                                            </td>
+                                                    </div>
+                                                </td>
+                                            )}
                                         </tr>
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan={7} className="p-0">
+                                        <td colSpan={canWrite ? 7 : 6} className="p-0">
                                             <EmptyState
                                                 className="border-0 bg-transparent py-9 dark:bg-transparent"
                                                 icon={
@@ -457,29 +474,31 @@ export default function Index({ stsList, penganggaranList, penganggaranFk = 'pen
                 </div>
             </div>
 
-            <StsModals
-                penganggaranList={penganggaranList}
-                penganggaranFk={penganggaranFk}
-                selectedSts={selectedSts}
-                stsToDelete={stsList?.find((s: any) => s.id === itemToDelete) || null}
-                handleCurrencyChange={handleCurrencyChange}
-                isCreateOpen={isCreateModalOpen}
-                onCloseCreate={() => setIsCreateModalOpen(false)}
-                createForm={createForm}
-                onSubmitCreate={submitCreate}
-                isEditOpen={isEditModalOpen}
-                onCloseEdit={() => setIsEditModalOpen(false)}
-                editForm={editForm}
-                onSubmitEdit={submitEdit}
-                isPaymentOpen={isPaymentModalOpen}
-                onClosePayment={() => setIsPaymentModalOpen(false)}
-                paymentForm={paymentForm}
-                onSubmitPayment={submitPayment}
-                isDeleteOpen={isDeleteModalOpen}
-                onCloseDelete={() => setIsDeleteModalOpen(false)}
-                onConfirmDelete={confirmDelete}
-                deleteProcessing={createForm.processing}
-            />
+            {canWrite && (
+                <StsModals
+                    penganggaranList={penganggaranList}
+                    penganggaranFk={penganggaranFk}
+                    selectedSts={selectedSts}
+                    stsToDelete={stsList?.find((s: any) => s.id === itemToDelete) || null}
+                    handleCurrencyChange={handleCurrencyChange}
+                    isCreateOpen={isCreateModalOpen}
+                    onCloseCreate={() => setIsCreateModalOpen(false)}
+                    createForm={createForm}
+                    onSubmitCreate={submitCreate}
+                    isEditOpen={isEditModalOpen}
+                    onCloseEdit={() => setIsEditModalOpen(false)}
+                    editForm={editForm}
+                    onSubmitEdit={submitEdit}
+                    isPaymentOpen={isPaymentModalOpen}
+                    onClosePayment={() => setIsPaymentModalOpen(false)}
+                    paymentForm={paymentForm}
+                    onSubmitPayment={submitPayment}
+                    isDeleteOpen={isDeleteModalOpen}
+                    onCloseDelete={() => setIsDeleteModalOpen(false)}
+                    onConfirmDelete={confirmDelete}
+                    deleteProcessing={createForm.processing}
+                />
+            )}
 
         </AuthenticatedLayout>
     );

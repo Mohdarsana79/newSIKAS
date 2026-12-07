@@ -4,10 +4,13 @@ namespace App\Services;
 
 use App\Config\VariantConfig;
 use App\Models\KwitansiTemplate;
+use App\Models\RekeningKoran;
+use App\Models\RekeningKoranArsip;
 use App\Models\SekolahProfile;
 use App\Models\SpjExternalAttachment;
 use App\Models\SpjPrintPreset;
 use App\Models\SpjTemplate;
+use App\Support\OfficialIdLabel;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
@@ -147,12 +150,18 @@ class SpjPrintManifestService
         $chapters = [
             $this->buildPenganggaranChapter($resolvedVariant, $penganggaran, $resolvedPeriode, $startMonth, $endMonth, $resolvedPaper),
             $laporanChapter,
-            $this->buildPenatausahaanChapter($resolvedVariant, $penganggaran, $resolvedTahun, $resolvedPeriode, $months, $resolvedPaper, $resolvedGrouping),
+            $this->buildPenatausahaanChapter($resolvedVariant, $penganggaran, $resolvedTahun, $resolvedPeriode, $months, $resolvedPaper, $resolvedGrouping, $customTemplates),
             $this->buildBuktiTransaksiChapter($resolvedVariant, $penganggaran, $resolvedTahun, $months, $startDate, $endDate, $resolvedPaper, $customTemplates),
         ];
 
         $externalAttachments = $this->loadExternalAttachments($resolvedVariant, $resolvedTahun, $resolvedPeriode);
-        $chapters[] = $this->buildLampiranEksternalChapter($externalAttachments);
+        $chapters[] = $this->buildLampiranEksternalChapter(
+            $resolvedVariant,
+            $resolvedTahun,
+            $resolvedPaper,
+            $customTemplates,
+            $externalAttachments
+        );
 
         $readinessSummary = $this->computeReadinessSummary($chapters);
 
@@ -182,8 +191,12 @@ class SpjPrintManifestService
             'penanggung_jawab' => [
                 'kepala_sekolah' => (string) ($penganggaran?->kepala_sekolah ?? $sekolah?->kepala_sekolah ?? ''),
                 'nip_kepala_sekolah' => (string) ($penganggaran?->nip_kepala_sekolah ?? $sekolah?->nip_kepala_sekolah ?? ''),
+                'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
                 'bendahara' => (string) ($penganggaran?->bendahara ?? ''),
                 'nip_bendahara' => (string) ($penganggaran?->nip_bendahara ?? ''),
+                'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
+                'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
                 'komite' => (string) ($penganggaran?->komite ?? ''),
             ],
             'ringkasan_keuangan' => $ringkasan,
@@ -267,17 +280,20 @@ class SpjPrintManifestService
             return null;
         }
 
-        $disk = Storage::disk('public');
-        if (! $disk->exists($normalized)) {
+        $fullPath = app(ExternalStorageService::class)->resolveReadPath(
+            ExternalStorageService::VISIBILITY_PUBLIC,
+            $normalized,
+        );
+        if ($fullPath === null || ! is_file($fullPath)) {
             return null;
         }
 
-        $size = $disk->size($normalized);
-        if ($size <= 0 || $size > self::MAX_IMAGE_BYTES) {
+        $size = @filesize($fullPath);
+        if ($size === false || $size <= 0 || $size > self::MAX_IMAGE_BYTES) {
             return null;
         }
 
-        $binary = $disk->get($normalized);
+        $binary = @file_get_contents($fullPath);
         if (! is_string($binary) || $binary === '') {
             return null;
         }
@@ -401,10 +417,25 @@ class SpjPrintManifestService
             'tanda_terima' => [],
             'bast' => [],
             'surat_pesanan' => [],
+            'bap' => [],
+            'spk' => [],
+            'rekening_koran' => [],
             'sp2b' => [],
             'sptj' => [],
             'spmth' => [],
             'lph' => [],
+            SpjTemplate::TYPE_BKP_BANK => [],
+            SpjTemplate::TYPE_BKP_PEMBANTU => [],
+            SpjTemplate::TYPE_BKP_UMUM => [],
+            SpjTemplate::TYPE_BKP_PAJAK => [],
+            SpjTemplate::TYPE_ROB => [],
+            SpjTemplate::TYPE_REG => [],
+            SpjTemplate::TYPE_BA => [],
+            SpjTemplate::TYPE_LPKB => [],
+            SpjTemplate::TYPE_REALISASI => [],
+            SpjTemplate::TYPE_REK_REALISASI => [],
+            SpjTemplate::TYPE_BHP => [],
+            SpjTemplate::TYPE_BHM => [],
         ];
 
         if (Schema::hasTable('kwitansi_templates')) {
@@ -956,6 +987,7 @@ class SpjPrintManifestService
         array $months,
         string $paperSize,
         string $groupingMode,
+        array $customTemplates = [],
     ): array {
         $fk = VariantConfig::penganggaranFk($variant);
         $bkuClass = VariantConfig::getModelClass('bku', $variant);
@@ -980,13 +1012,14 @@ class SpjPrintManifestService
         // Jika periode terpilih punya penganggaran namun transaksi per bulan kosong, tetap izinkan cetak bulan-bulan periode?
         // Tidak — kita tandai status 'empty' bila tidak ada bulan yang punya data BKU agar jujur di pre-flight.
         $monthlyBookSpecs = [
-            ['key' => 'bku', 'label' => 'Buku Kas Umum (BKU)', 'route' => 'bkp-umum.cetak', 'path_params' => true, 'orientation' => 'landscape', 'default_enabled' => true],
-            ['key' => 'bkp_tunai', 'label' => 'Buku Kas Pembantu Tunai', 'route' => 'bkp-pembantu.cetak', 'path_params' => false, 'orientation' => 'landscape', 'default_enabled' => true],
-            ['key' => 'bkp_bank', 'label' => 'Buku Pembantu Bank', 'route' => 'bkp-bank.cetak', 'path_params' => false, 'orientation' => 'portrait', 'default_enabled' => true],
-            ['key' => 'bkp_pajak', 'label' => 'Buku Pembantu Pajak', 'route' => 'bkp-pajak.cetak', 'path_params' => false, 'orientation' => 'landscape', 'default_enabled' => true],
-            ['key' => 'bkp_rob', 'label' => 'Buku Rincian Objek Belanja (ROB)', 'route' => 'bkp-rob.cetak', 'path_params' => false, 'orientation' => 'landscape', 'default_enabled' => false],
-            ['key' => 'bkp_reg', 'label' => 'Register Penutupan Kas', 'route' => 'bkp-reg.cetak', 'path_params' => false, 'orientation' => 'portrait', 'default_enabled' => true],
-            ['key' => 'ba_kas', 'label' => 'Berita Acara Pemeriksaan Kas', 'route' => 'ba.cetak', 'path_params' => false, 'orientation' => 'portrait', 'default_enabled' => true],
+            ['key' => 'bku', 'template_type' => SpjTemplate::TYPE_BKP_UMUM, 'label' => 'Buku Kas Umum (BKU)', 'route' => 'bkp-umum.cetak', 'path_params' => true, 'orientation' => 'landscape', 'default_enabled' => true],
+            ['key' => 'bkp_tunai', 'template_type' => SpjTemplate::TYPE_BKP_PEMBANTU, 'label' => 'Buku Kas Pembantu Tunai', 'route' => 'bkp-pembantu.cetak', 'path_params' => false, 'orientation' => 'landscape', 'default_enabled' => true],
+            ['key' => 'bkp_bank', 'template_type' => SpjTemplate::TYPE_BKP_BANK, 'label' => 'Buku Pembantu Bank', 'route' => 'bkp-bank.cetak', 'path_params' => false, 'orientation' => 'portrait', 'default_enabled' => true],
+            ['key' => 'bkp_pajak', 'template_type' => SpjTemplate::TYPE_BKP_PAJAK, 'label' => 'Buku Pembantu Pajak', 'route' => 'bkp-pajak.cetak', 'path_params' => false, 'orientation' => 'landscape', 'default_enabled' => true],
+            ['key' => 'bkp_rob', 'template_type' => SpjTemplate::TYPE_ROB, 'label' => 'Buku Rincian Objek Belanja (ROB)', 'route' => 'bkp-rob.cetak', 'path_params' => false, 'orientation' => 'landscape', 'default_enabled' => false],
+            ['key' => 'bkp_reg', 'template_type' => SpjTemplate::TYPE_REG, 'label' => 'Register Penutupan Kas', 'route' => 'bkp-reg.cetak', 'path_params' => false, 'orientation' => 'portrait', 'default_enabled' => true],
+            ['key' => 'ba_kas', 'template_type' => SpjTemplate::TYPE_BA, 'label' => 'Berita Acara Pemeriksaan Kas', 'route' => 'ba.cetak', 'path_params' => false, 'orientation' => 'portrait', 'default_enabled' => true],
+            ['key' => 'bku_lpkb', 'template_type' => SpjTemplate::TYPE_LPKB, 'label' => 'Laporan Penutupan Kas Bulanan', 'route' => 'lpkb.cetak', 'path_params' => false, 'orientation' => 'portrait', 'default_enabled' => false],
         ];
 
         $items = [];
@@ -994,18 +1027,53 @@ class SpjPrintManifestService
         $totalPeriodMonths = count($months);
 
         if ($groupingMode === 'per_bulan') {
+            $hasAnyMonthlyCustomTemplate = false;
+            foreach ($monthlyBookSpecs as $bookSpec) {
+                if (! empty($customTemplates[$bookSpec['template_type']])) {
+                    $hasAnyMonthlyCustomTemplate = true;
+                    break;
+                }
+            }
+
+            $monthAvailableTemplates = [
+                ['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null],
+            ];
+            if ($hasAnyMonthlyCustomTemplate) {
+                $monthAvailableTemplates[] = [
+                    'id' => 'custom_auto',
+                    'label' => 'Template Word Kustom (Otomatis per Buku)',
+                    'is_custom' => true,
+                    'template_id' => null,
+                ];
+            }
+
             foreach ($months as $m) {
                 $monthHasData = in_array($m['number'], array_column($activeMonths, 'number'), true);
                 $chunks = [];
                 if ($monthHasData) {
                     foreach ($monthlyBookSpecs as $book) {
                         $url = $this->buildMonthlyBookUrl($variant, $book, $tahun, $m['slug'], $paperSize);
+                        $urlsByTemplate = ['default' => $url];
+                        $bookCustomTemplates = $customTemplates[$book['template_type']] ?? [];
+                        foreach ($bookCustomTemplates as $tpl) {
+                            $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'rekapitulasi.custom.pdf', [
+                                'type' => $book['template_type'],
+                                'template' => $tpl['template_id'],
+                                'tahun' => $tahun,
+                                'bulan' => $m['slug'],
+                            ]);
+                        }
+                        if ($hasAnyMonthlyCustomTemplate) {
+                            $urlsByTemplate['custom_auto'] = ! empty($bookCustomTemplates)
+                                ? $urlsByTemplate[$bookCustomTemplates[0]['id']]
+                                : $url;
+                        }
                         $chunks[] = [
                             'id' => 'bulan_'.$m['number'].':'.$book['key'],
                             'label' => $book['label'].' — '.$m['name'].' '.$tahun,
                             'url' => $url,
                             'fallback_url' => $url,
-                            'urls_by_template' => ['default' => $url],
+                            'urls_by_template' => $urlsByTemplate,
                             'month' => $m['number'],
                             'is_custom_template' => false,
                         ];
@@ -1024,7 +1092,7 @@ class SpjPrintManifestService
                     'shortcut_url' => $rekapShortcut,
                     'default_enabled' => $monthHasData,
                     'default_template' => 'default',
-                    'available_templates' => [['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null]],
+                    'available_templates' => $monthAvailableTemplates,
                     'default_paper_size' => $paperSize,
                     'default_orientation' => 'landscape',
                     'default_font_size' => '10pt',
@@ -1034,15 +1102,30 @@ class SpjPrintManifestService
             }
         } else {
             foreach ($monthlyBookSpecs as $book) {
+                $bookTemplates = $customTemplates[$book['template_type']] ?? [];
+                $availableTemplates = array_merge(
+                    [['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null]],
+                    $bookTemplates,
+                );
+
                 $chunks = [];
                 foreach ($activeMonths as $m) {
                     $url = $this->buildMonthlyBookUrl($variant, $book, $tahun, $m['slug'], $paperSize);
+                    $urlsByTemplate = ['default' => $url];
+                    foreach ($bookTemplates as $tpl) {
+                        $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'rekapitulasi.custom.pdf', [
+                            'type' => $book['template_type'],
+                            'template' => $tpl['template_id'],
+                            'tahun' => $tahun,
+                            'bulan' => $m['slug'],
+                        ]);
+                    }
                     $chunks[] = [
                         'id' => $book['key'].':'.$m['number'],
                         'label' => $book['label'].' — '.$m['name'].' '.$tahun,
                         'url' => $url,
                         'fallback_url' => $url,
-                        'urls_by_template' => ['default' => $url],
+                        'urls_by_template' => $urlsByTemplate,
                         'month' => $m['number'],
                         'is_custom_template' => false,
                     ];
@@ -1064,7 +1147,7 @@ class SpjPrintManifestService
                     'shortcut_url' => $rekapShortcut,
                     'default_enabled' => $book['default_enabled'] && $activeCount > 0,
                     'default_template' => 'default',
-                    'available_templates' => [['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null]],
+                    'available_templates' => $availableTemplates,
                     'default_paper_size' => $paperSize,
                     'default_orientation' => $book['orientation'],
                     'default_font_size' => in_array($book['key'], ['bkp_bank', 'ba_kas'], true) ? '11pt' : '10pt',
@@ -1086,10 +1169,12 @@ class SpjPrintManifestService
             'bulan' => 'bulanan',
             default => 'tahunan',
         };
+        $faseArg = in_array($periodeArg, ['Tahap 1', 'Tahap 2', 'Tahunan'], true) ? $periodeArg : 'Tahunan';
 
         $rekapSpecs = [
             [
                 'key' => 'rekap_realisasi',
+                'template_type' => SpjTemplate::TYPE_REALISASI,
                 'label' => 'Rekapitulasi Realisasi Penggunaan Dana',
                 'url' => $this->variantRoute($variant, 'realisasi.cetak', [
                     'tahun' => $tahun,
@@ -1099,6 +1184,11 @@ class SpjPrintManifestService
                     'orientasi' => 'landscape',
                     'font_size' => '9pt',
                 ]),
+                'custom_params' => [
+                    'tahun' => $tahun,
+                    'periode' => $periodeArg,
+                    'jenis_laporan' => $jenisLaporanArg,
+                ],
                 'orientation' => 'landscape',
                 'font_size' => '9pt',
                 'schema' => 'realisasi',
@@ -1106,14 +1196,19 @@ class SpjPrintManifestService
             ],
             [
                 'key' => 'rekap_realisasi_rekening',
+                'template_type' => SpjTemplate::TYPE_REK_REALISASI,
                 'label' => 'Rekap Realisasi per Kode Rekening',
                 'url' => $this->variantRoute($variant, 'rek-realisasi.cetak', [
                     'tahun' => $tahun,
-                    'fase' => in_array($periodeArg, ['Tahap 1', 'Tahap 2', 'Tahunan'], true) ? $periodeArg : 'Tahunan',
+                    'fase' => $faseArg,
                     'ukuran_kertas' => $paperSize,
                     'orientasi' => 'landscape',
                     'font_size' => '9pt',
                 ]),
+                'custom_params' => [
+                    'tahun' => $tahun,
+                    'fase' => $faseArg,
+                ],
                 'orientation' => 'landscape',
                 'font_size' => '9pt',
                 'schema' => 'realisasi',
@@ -1121,6 +1216,7 @@ class SpjPrintManifestService
             ],
             [
                 'key' => 'daftar_bhp',
+                'template_type' => SpjTemplate::TYPE_BHP,
                 'label' => 'Daftar Barang Habis Pakai (BHP)',
                 'url' => $this->variantRoute($variant, 'bhp.cetak', [
                     'tahun' => $tahun,
@@ -1130,6 +1226,11 @@ class SpjPrintManifestService
                     'orientation' => 'landscape',
                     'fontSize' => '10pt',
                 ]),
+                'custom_params' => [
+                    'tahun' => $tahun,
+                    'periode' => $periodeArg,
+                    'jenis_laporan' => $jenisLaporanArg,
+                ],
                 'orientation' => 'landscape',
                 'font_size' => '10pt',
                 'schema' => 'camel',
@@ -1137,6 +1238,7 @@ class SpjPrintManifestService
             ],
             [
                 'key' => 'daftar_bhm',
+                'template_type' => SpjTemplate::TYPE_BHM,
                 'label' => 'Daftar Belanja Modal / Aset (BHM)',
                 'url' => $this->variantRoute($variant, 'bhm.cetak', [
                     'tahun' => $tahun,
@@ -1146,6 +1248,11 @@ class SpjPrintManifestService
                     'orientation' => 'landscape',
                     'fontSize' => '10pt',
                 ]),
+                'custom_params' => [
+                    'tahun' => $tahun,
+                    'periode' => $periodeArg,
+                    'jenis_laporan' => $jenisLaporanArg,
+                ],
                 'orientation' => 'landscape',
                 'font_size' => '10pt',
                 'schema' => 'camel',
@@ -1155,6 +1262,22 @@ class SpjPrintManifestService
 
         foreach ($rekapSpecs as $rekap) {
             $hasData = $penganggaran !== null && $activeCount > 0;
+            $rekapTemplates = $customTemplates[$rekap['template_type']] ?? [];
+            $availableTemplates = array_merge(
+                [['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null]],
+                $rekapTemplates,
+            );
+            $urlsByTemplate = ['default' => $rekap['url']];
+            foreach ($rekapTemplates as $tpl) {
+                $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'rekapitulasi.custom.pdf', array_merge(
+                    [
+                        'type' => $rekap['template_type'],
+                        'template' => $tpl['template_id'],
+                    ],
+                    $rekap['custom_params']
+                ));
+            }
+
             $items[] = [
                 'key' => $rekap['key'],
                 'label' => $rekap['label'],
@@ -1165,7 +1288,7 @@ class SpjPrintManifestService
                 'shortcut_url' => $rekapShortcut,
                 'default_enabled' => $rekap['default_enabled'] && $hasData,
                 'default_template' => 'default',
-                'available_templates' => [['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null]],
+                'available_templates' => $availableTemplates,
                 'default_paper_size' => $paperSize,
                 'default_orientation' => $rekap['orientation'],
                 'default_font_size' => $rekap['font_size'],
@@ -1175,7 +1298,7 @@ class SpjPrintManifestService
                     'label' => $rekap['label'],
                     'url' => $rekap['url'],
                     'fallback_url' => $rekap['url'],
-                    'urls_by_template' => ['default' => $rekap['url']],
+                    'urls_by_template' => $urlsByTemplate,
                     'month' => null,
                     'is_custom_template' => false,
                 ]] : [],
@@ -1505,11 +1628,145 @@ class SpjPrintManifestService
             'chunks' => $spChunks,
         ];
 
+        // 5. BAP — Berita Acara Pembayaran (per record terfilter periode)
+        $bapClass = VariantConfig::getModelClass('bap', $variant);
+        $bapTemplates = array_merge([
+            ['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null],
+        ], $customTemplates['bap'] ?? []);
+
+        $bapChunks = [];
+        $bapRecords = ($penganggaran && $bapClass)
+            ? $bapClass::query()
+                ->where($fk, $penganggaran->id)
+                ->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
+                    $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                })
+                ->with('bukuKasUmum:id,tanggal_transaksi,uraian')
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        foreach ($bapRecords as $index => $bap) {
+            $defaultUrl = $this->variantRoute($variant, 'bap.preview', [
+                'id' => $bap->id,
+                'paperSize' => $paperSize,
+            ]);
+            $urlsByTemplate = ['default' => $defaultUrl];
+            foreach ($customTemplates['bap'] ?? [] as $tpl) {
+                $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'bap.custom.preview', [
+                    'id' => $bap->id,
+                    'template' => $tpl['template_id'],
+                ]);
+            }
+            $labelSuffix = trim((string) ($bap->nomor_bap ?? '')) !== ''
+                ? $bap->nomor_bap
+                : ('#'.($index + 1));
+
+            $bapChunks[] = [
+                'id' => 'bap:'.$bap->id,
+                'label' => 'BAP — '.$labelSuffix,
+                'url' => $defaultUrl,
+                'fallback_url' => $defaultUrl,
+                'urls_by_template' => $urlsByTemplate,
+                'month' => $bap->bukuKasUmum?->tanggal_transaksi
+                    ? (int) Carbon::parse($bap->bukuKasUmum->tanggal_transaksi)->month
+                    : null,
+                'is_custom_template' => false,
+            ];
+        }
+
+        $items[] = [
+            'key' => 'bap',
+            'label' => 'Berita Acara Pembayaran (BAP)',
+            'chapter_key' => 'bukti_transaksi',
+            'status' => count($bapChunks) > 0 ? 'ready' : 'empty',
+            'count' => count($bapChunks),
+            'summary_text' => count($bapChunks) > 0
+                ? count($bapChunks).' dokumen BAP siap cetak'
+                : 'Belum ada BAP pada periode ini',
+            'shortcut_url' => $this->variantRoute($variant, 'bap.index'),
+            'default_enabled' => count($bapChunks) > 0,
+            'default_template' => 'default',
+            'available_templates' => $bapTemplates,
+            'default_paper_size' => $paperSize,
+            'default_orientation' => 'portrait',
+            'default_font_size' => '11pt',
+            'print_param_schema' => 'camel',
+            'chunks' => $bapChunks,
+        ];
+
+        // 6. SPK — Surat Perintah Kerja (per record terfilter periode)
+        $spkClass = VariantConfig::getModelClass('spk', $variant);
+        $spkTemplates = array_merge([
+            ['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null],
+        ], $customTemplates['spk'] ?? []);
+
+        $spkChunks = [];
+        $spkRecords = ($penganggaran && $spkClass)
+            ? $spkClass::query()
+                ->where($fk, $penganggaran->id)
+                ->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
+                    $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                })
+                ->with('bukuKasUmum:id,tanggal_transaksi,uraian')
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        foreach ($spkRecords as $index => $spk) {
+            $defaultUrl = $this->variantRoute($variant, 'spk.preview', [
+                'id' => $spk->id,
+                'paperSize' => $paperSize,
+            ]);
+            $urlsByTemplate = ['default' => $defaultUrl];
+            foreach ($customTemplates['spk'] ?? [] as $tpl) {
+                $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'spk.custom.preview', [
+                    'id' => $spk->id,
+                    'template' => $tpl['template_id'],
+                ]);
+            }
+            $labelSuffix = trim((string) ($spk->nomor_spk ?? '')) !== ''
+                ? $spk->nomor_spk
+                : ('#'.($index + 1));
+
+            $spkChunks[] = [
+                'id' => 'spk:'.$spk->id,
+                'label' => 'SPK — '.$labelSuffix,
+                'url' => $defaultUrl,
+                'fallback_url' => $defaultUrl,
+                'urls_by_template' => $urlsByTemplate,
+                'month' => $spk->bukuKasUmum?->tanggal_transaksi
+                    ? (int) Carbon::parse($spk->bukuKasUmum->tanggal_transaksi)->month
+                    : null,
+                'is_custom_template' => false,
+            ];
+        }
+
+        $items[] = [
+            'key' => 'spk',
+            'label' => 'Surat Perintah Kerja (SPK)',
+            'chapter_key' => 'bukti_transaksi',
+            'status' => count($spkChunks) > 0 ? 'ready' : 'empty',
+            'count' => count($spkChunks),
+            'summary_text' => count($spkChunks) > 0
+                ? count($spkChunks).' dokumen SPK siap cetak'
+                : 'Belum ada SPK pada periode ini',
+            'shortcut_url' => $this->variantRoute($variant, 'spk.index'),
+            'default_enabled' => count($spkChunks) > 0,
+            'default_template' => 'default',
+            'available_templates' => $spkTemplates,
+            'default_paper_size' => $paperSize,
+            'default_orientation' => 'portrait',
+            'default_font_size' => '10.5pt',
+            'print_param_schema' => 'camel',
+            'chunks' => $spkChunks,
+        ];
+
         return [
             'key' => 'bukti_transaksi',
             'roman' => 'IV',
             'title' => 'Bukti Transaksi & Pengadaan',
-            'subtitle' => 'Kwitansi, Tanda Terima, BAST, dan Surat Pesanan',
+            'subtitle' => 'Kwitansi, Tanda Terima, BAST, Surat Pesanan, BAP, dan SPK',
             'items' => $items,
         ];
     }
@@ -1550,14 +1807,123 @@ class SpjPrintManifestService
     }
 
     /**
-     * BAB V — Lampiran Eksternal (PDF Unggahan Pengguna)
+     * BAB V — Lampiran Pendukung Eksternal, Rekening Koran & Arsip
      *
+     * @param  array<string, array<int, array{id: string, label: string, is_custom: bool, template_id: int|null}>>  $customTemplates
      * @param  array<int, array<string, mixed>>  $attachments
      * @return array<string, mixed>
      */
-    private function buildLampiranEksternalChapter(array $attachments): array
-    {
+    private function buildLampiranEksternalChapter(
+        string $variant,
+        int $tahun,
+        string $paperSize,
+        array $customTemplates,
+        array $attachments,
+    ): array {
         $items = [];
+
+        // 1. Catatan Rekening Koran
+        $rkTemplates = array_merge([
+            ['id' => 'default', 'label' => 'Format Standar Bank', 'is_custom' => false, 'template_id' => null],
+        ], $customTemplates['rekening_koran'] ?? []);
+
+        $rkChunks = [];
+        if (Schema::hasTable('rekening_korans')) {
+            $rkRecords = RekeningKoran::query()
+                ->where('variant', $variant)
+                ->where('tahun_anggaran', $tahun)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($rkRecords as $index => $rk) {
+                $defaultUrl = $this->variantRoute($variant, 'rekening-koran.preview', [
+                    'id' => $rk->id,
+                    'paperSize' => $paperSize,
+                ]);
+                $urlsByTemplate = ['default' => $defaultUrl];
+                foreach ($customTemplates['rekening_koran'] ?? [] as $tpl) {
+                    $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'rekening-koran.custom.preview', [
+                        'id' => $rk->id,
+                        'template' => $tpl['template_id'],
+                    ]);
+                }
+
+                $rkChunks[] = [
+                    'id' => 'rekening_koran:'.$rk->id,
+                    'label' => 'Rekening Koran — '.($rk->nomor_rekening ?: '#'.($index + 1)),
+                    'url' => $defaultUrl,
+                    'fallback_url' => $defaultUrl,
+                    'urls_by_template' => $urlsByTemplate,
+                    'month' => null,
+                    'is_custom_template' => false,
+                ];
+            }
+        }
+
+        $items[] = [
+            'key' => 'rekening_koran',
+            'label' => 'Catatan Rekening Koran',
+            'chapter_key' => 'lampiran_eksternal',
+            'status' => count($rkChunks) > 0 ? 'ready' : 'empty',
+            'count' => count($rkChunks),
+            'summary_text' => count($rkChunks) > 0
+                ? count($rkChunks).' catatan rekening koran siap cetak'
+                : 'Belum ada catatan rekening koran pada tahun ini',
+            'shortcut_url' => $this->variantRoute($variant, 'rekening-koran.index'),
+            'default_enabled' => count($rkChunks) > 0,
+            'default_template' => 'default',
+            'available_templates' => $rkTemplates,
+            'default_paper_size' => $paperSize,
+            'default_orientation' => 'portrait',
+            'default_font_size' => '8.5pt',
+            'print_param_schema' => 'camel',
+            'chunks' => $rkChunks,
+        ];
+
+        // 2. Arsip Rekening Koran (PDF & Gambar terkonversi ke PDF)
+        $rkArsipChunks = [];
+        if (Schema::hasTable('rekening_koran_arsips')) {
+            $arsipRecords = RekeningKoranArsip::query()
+                ->where('variant', $variant)
+                ->where('tahun_anggaran', $tahun)
+                ->orderBy('id')
+                ->get();
+
+            foreach ($arsipRecords as $arsip) {
+                $streamUrl = $this->variantRoute($variant, 'rekening-koran.arsip.pdf', ['id' => $arsip->id]);
+                $rkArsipChunks[] = [
+                    'id' => 'rekening_koran_arsip:'.$arsip->id,
+                    'label' => $arsip->judul.' ('.strtoupper((string) $arsip->file_kind).')',
+                    'url' => $streamUrl,
+                    'fallback_url' => $streamUrl,
+                    'urls_by_template' => ['default' => $streamUrl],
+                    'month' => null,
+                    'is_custom_template' => false,
+                ];
+            }
+        }
+
+        $items[] = [
+            'key' => 'rekening_koran_arsip',
+            'label' => 'Arsip Rekening Koran (PDF / Gambar)',
+            'chapter_key' => 'lampiran_eksternal',
+            'status' => count($rkArsipChunks) > 0 ? 'ready' : 'empty',
+            'count' => count($rkArsipChunks),
+            'summary_text' => count($rkArsipChunks) > 0
+                ? count($rkArsipChunks).' file arsip rekening koran siap digabung'
+                : 'Belum ada arsip PDF/gambar rekening koran pada tahun ini',
+            'shortcut_url' => $this->variantRoute($variant, 'rekening-koran.index'),
+            'default_enabled' => count($rkArsipChunks) > 0,
+            'default_template' => 'default',
+            'available_templates' => [['id' => 'default', 'label' => 'Arsip Asli / PDF Gambar', 'is_custom' => false, 'template_id' => null]],
+            'default_paper_size' => 'A4',
+            'default_orientation' => 'portrait',
+            'default_font_size' => '10pt',
+            'print_param_schema' => 'none',
+            'chunks' => $rkArsipChunks,
+        ];
+
+        // 3. Lampiran Eksternal Cetak SPJ Lainnya
         foreach ($attachments as $att) {
             $items[] = [
                 'key' => 'ext_'.$att['id'],
@@ -1592,7 +1958,7 @@ class SpjPrintManifestService
             'key' => 'lampiran_eksternal',
             'roman' => 'V',
             'title' => 'Lampiran Pendukung Eksternal',
-            'subtitle' => 'SK Tim BOSP, Rekening Koran, Bukti Setor Pajak, dll.',
+            'subtitle' => 'Catatan & Arsip Rekening Koran, SK Tim BOSP, Bukti Setor Pajak, dll.',
             'items' => $items,
         ];
     }

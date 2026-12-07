@@ -32,9 +32,10 @@ import type { PermissionCatalog, RoleItem } from '../types';
 interface RolesTabProps {
     roles: RoleItem[];
     catalog: PermissionCatalog;
+    canWrite?: boolean;
 }
 
-export default function RolesTab({ roles, catalog }: RolesTabProps) {
+export default function RolesTab({ roles, catalog, canWrite = true }: RolesTabProps) {
     const [selectedRoleId, setSelectedRoleId] = useState<number>(roles[0]?.id ?? 0);
     const activeRole = roles.find((r) => r.id === selectedRoleId) || roles[0] || null;
 
@@ -82,7 +83,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
 
     const handleSaveRole = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!activeRole) return;
+        if (!canWrite || !activeRole) return;
         setSavingRole(true);
 
         router.put(
@@ -101,6 +102,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
 
     const handleCreateRole: FormEventHandler = (e) => {
         e.preventDefault();
+        if (!canWrite) return;
         createRoleForm.post(route('management-role.roles.store'), {
             preserveScroll: true,
             onSuccess: () => {
@@ -112,7 +114,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
     };
 
     const confirmDeleteRole = () => {
-        if (!roleToDelete) return;
+        if (!canWrite || !roleToDelete) return;
         setDeletingRole(true);
 
         router.delete(route('management-role.roles.destroy', roleToDelete.id), {
@@ -137,20 +139,24 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                             Pilih Role ({roles.length})
                         </h2>
                         <p className="text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
-                            Geser dan ketuk role untuk menyunting izinnya
+                            {canWrite
+                                ? 'Geser dan ketuk role untuk menyunting izinnya'
+                                : 'Geser dan ketuk role untuk melihat detail izinnya'}
                         </p>
                     </div>
-                    <PrimaryButton
-                        type="button"
-                        onClick={() => {
-                            createRoleForm.clearErrors();
-                            setShowCreateRoleModal(true);
-                        }}
-                        className="min-h-[42px] shrink-0 !px-3.5 !py-2 !text-[11px]"
-                    >
-                        <Plus className="mr-1 h-3.5 w-3.5" />
-                        Role Baru
-                    </PrimaryButton>
+                    {canWrite && (
+                        <PrimaryButton
+                            type="button"
+                            onClick={() => {
+                                createRoleForm.clearErrors();
+                                setShowCreateRoleModal(true);
+                            }}
+                            className="min-h-[42px] shrink-0 !px-3.5 !py-2 !text-[11px]"
+                        >
+                            <Plus className="mr-1 h-3.5 w-3.5" />
+                            Role Baru
+                        </PrimaryButton>
+                    )}
                 </div>
 
                 <div className="no-scrollbar flex gap-2.5 overflow-x-auto pb-1.5">
@@ -206,7 +212,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                         </div>
                                     </div>
 
-                                    {!role.is_system && role.users_count === 0 ? (
+                                    {canWrite && !role.is_system && role.users_count === 0 ? (
                                         <button
                                             type="button"
                                             onClick={(e) => {
@@ -261,24 +267,30 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
             <div className="hidden lg:col-span-4 lg:block">
                 <Surface
                     title="Daftar Role"
-                    subtitle="Pilih role di bawah untuk mengatur izin fitur."
+                    subtitle={
+                        canWrite
+                            ? 'Pilih role di bawah untuk mengatur izin fitur.'
+                            : 'Pilih role di bawah untuk melihat detail izin fitur.'
+                    }
                     icon={
                         <IconTile tone="mint" size="md">
                             <Shield />
                         </IconTile>
                     }
                     actions={
-                        <PrimaryButton
-                            type="button"
-                            onClick={() => {
-                                createRoleForm.clearErrors();
-                                setShowCreateRoleModal(true);
-                            }}
-                            className="!px-3 !py-1.5 !text-[11px]"
-                        >
-                            <Plus className="mr-1 h-3.5 w-3.5" />
-                            Role Baru
-                        </PrimaryButton>
+                        canWrite ? (
+                            <PrimaryButton
+                                type="button"
+                                onClick={() => {
+                                    createRoleForm.clearErrors();
+                                    setShowCreateRoleModal(true);
+                                }}
+                                className="!px-3 !py-1.5 !text-[11px]"
+                            >
+                                <Plus className="mr-1 h-3.5 w-3.5" />
+                                Role Baru
+                            </PrimaryButton>
+                        ) : undefined
                     }
                 >
                     <div className="space-y-3">
@@ -332,7 +344,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                             </div>
                                         </div>
 
-                                        {!role.is_system && role.users_count === 0 ? (
+                                        {canWrite && !role.is_system && role.users_count === 0 ? (
                                             <button
                                                 type="button"
                                                 onClick={(e) => {
@@ -395,22 +407,28 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                 {activeRole && (
                     <form onSubmit={handleSaveRole}>
                         <Surface
-                            title={`Konfigurasi Role: ${activeRole.name}`}
-                            subtitle="Atur identitas tampilan dan hak akses fitur per modul untuk seluruh pengguna dengan role ini."
+                            title={canWrite ? `Konfigurasi Role: ${activeRole.name}` : `Detail Role: ${activeRole.name}`}
+                            subtitle={
+                                canWrite
+                                    ? 'Atur identitas tampilan dan hak akses fitur per modul untuk seluruh pengguna dengan role ini.'
+                                    : 'Lihat identitas tampilan dan hak akses fitur per modul untuk role ini (mode lihat saja).'
+                            }
                             icon={
                                 <IconTile tone="violet" size="md">
                                     <Shield />
                                 </IconTile>
                             }
                             actions={
-                                <PrimaryButton
-                                    type="submit"
-                                    disabled={savingRole}
-                                    className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
-                                >
-                                    <Save className="mr-1.5 h-4 w-4" />
-                                    {savingRole ? 'Menyimpan...' : 'Simpan Pengaturan Role'}
-                                </PrimaryButton>
+                                canWrite ? (
+                                    <PrimaryButton
+                                        type="submit"
+                                        disabled={savingRole}
+                                        className="min-h-[44px] w-full justify-center sm:min-h-0 sm:w-auto"
+                                    >
+                                        <Save className="mr-1.5 h-4 w-4" />
+                                        {savingRole ? 'Menyimpan...' : 'Simpan Pengaturan Role'}
+                                    </PrimaryButton>
+                                ) : undefined
                             }
                         >
                             <div className="space-y-4">
@@ -476,6 +494,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                             id="active_role_name"
                                             value={roleName}
                                             onChange={(e) => setRoleName(e.target.value)}
+                                            disabled={!canWrite}
                                             className="mt-1 block min-h-[44px] w-full sm:min-h-0"
                                             required
                                         />
@@ -486,6 +505,7 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                             id="active_role_desc"
                                             value={roleDesc}
                                             onChange={(e) => setRoleDesc(e.target.value)}
+                                            disabled={!canWrite}
                                             className="mt-1 block min-h-[44px] w-full sm:min-h-0"
                                             placeholder="Tugas atau ruang lingkup role ini"
                                         />
@@ -497,19 +517,21 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                                     value={matrix}
                                     onChange={setMatrix}
                                     lockAdminModule={activeRole.slug === 'bendahara'}
-                                    disabled={savingRole}
+                                    disabled={!canWrite || savingRole}
                                 />
 
-                                <div className="pt-1 lg:hidden">
-                                    <PrimaryButton
-                                        type="submit"
-                                        disabled={savingRole}
-                                        className="min-h-[44px] w-full justify-center"
-                                    >
-                                        <Save className="mr-1.5 h-4 w-4" />
-                                        {savingRole ? 'Menyimpan...' : 'Simpan Pengaturan Role'}
-                                    </PrimaryButton>
-                                </div>
+                                {canWrite && (
+                                    <div className="pt-1 lg:hidden">
+                                        <PrimaryButton
+                                            type="submit"
+                                            disabled={savingRole}
+                                            className="min-h-[44px] w-full justify-center"
+                                        >
+                                            <Save className="mr-1.5 h-4 w-4" />
+                                            {savingRole ? 'Menyimpan...' : 'Simpan Pengaturan Role'}
+                                        </PrimaryButton>
+                                    </div>
+                                )}
                             </div>
                         </Surface>
                     </form>
@@ -517,11 +539,13 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
             </div>
 
             {/* Modal Buat Role Baru */}
-            <Modal
-                show={showCreateRoleModal}
-                onClose={() => !createRoleForm.processing && setShowCreateRoleModal(false)}
-                maxWidth="md"
-            >
+            {canWrite && (
+                <>
+                    <Modal
+                        show={showCreateRoleModal}
+                        onClose={() => !createRoleForm.processing && setShowCreateRoleModal(false)}
+                        maxWidth="md"
+                    >
                 <form
                     onSubmit={handleCreateRole}
                     className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
@@ -665,6 +689,8 @@ export default function RolesTab({ roles, catalog }: RolesTabProps) {
                     </div>
                 </div>
             </Modal>
+                </>
+            )}
         </div>
     );
 }

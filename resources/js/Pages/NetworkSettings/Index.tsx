@@ -12,6 +12,7 @@ import SecondaryButton from '@/Components/SecondaryButton';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
 import MobileNetworkSettingsView, { type NetworkFeedbackState } from '@/Components/Mobile/MobileNetworkSettingsView';
+import usePermission from '@/Hooks/usePermission';
 import { extractAxiosErrorData, extractAxiosErrorMessage } from '@/lib/axiosError';
 
 export interface NetworkAccessInfo {
@@ -68,6 +69,8 @@ function isPublicDomainUrl(url: string | null | undefined): boolean {
 }
 
 export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsPageProps) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('network_settings');
     const [netState, setNetState] = useState<NetworkAccessInfo>(networkAccess);
     const [copiedValue, setCopiedValue] = useState<string | null>(null);
     const [publicUrlInput, setPublicUrlInput] = useState(
@@ -133,6 +136,7 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
 
     const handleSaveNetworkSettings = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         setSavingNetwork(true);
         setNetworkFeedback(null);
 
@@ -162,6 +166,7 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
     };
 
     const handleOpenFirewall = async () => {
+        if (!canWrite) return;
         setOpeningFirewall(true);
         setNetworkFeedback(null);
 
@@ -222,6 +227,7 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
                 onCopy={handleCopy}
                 onOpenFirewall={handleOpenFirewall}
                 onSaveNetworkSettings={handleSaveNetworkSettings}
+                canWrite={canWrite}
             />
 
             <div className="hidden space-y-5 md:block">
@@ -356,7 +362,7 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
                                                     {netState.firewall.message}
                                                 </p>
                                             </div>
-                                            {netState.firewall.open !== true && (
+                                            {canWrite && netState.firewall.open !== true && (
                                                 <SecondaryButton
                                                     type="button"
                                                     onClick={handleOpenFirewall}
@@ -394,16 +400,16 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
                                         onChange={(e) => setPublicUrlInput(e.target.value)}
                                         placeholder="https://sikas.sekolahanda.sch.id"
                                         className="mt-1 block w-full"
-                                        disabled={savingNetwork}
+                                        disabled={!canWrite || savingNetwork}
                                     />
                                 </div>
 
-                                <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-100 bg-white/70 p-3 dark:border-white/10 dark:bg-white/[0.02]">
+                                <label className={`flex items-start gap-2.5 rounded-xl border border-slate-100 bg-white/70 p-3 dark:border-white/10 dark:bg-white/[0.02] ${canWrite ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}`}>
                                     <input
                                         type="checkbox"
                                         checked={forceHttpsInput}
                                         onChange={(e) => setForceHttpsInput(e.target.checked)}
-                                        disabled={savingNetwork}
+                                        disabled={!canWrite || savingNetwork}
                                         className="mt-0.5 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                                     />
                                     <span className="text-[10.5px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
@@ -414,11 +420,13 @@ export default function NetworkSettingsIndex({ networkAccess }: NetworkSettingsP
                                     </span>
                                 </label>
 
-                                <div className="flex justify-end">
-                                    <PrimaryButton type="submit" disabled={savingNetwork}>
-                                        {savingNetwork ? 'Menyimpan...' : 'Simpan Pengaturan Jaringan'}
-                                    </PrimaryButton>
-                                </div>
+                                {canWrite && (
+                                    <div className="flex justify-end">
+                                        <PrimaryButton type="submit" disabled={savingNetwork}>
+                                            {savingNetwork ? 'Menyimpan...' : 'Simpan Pengaturan Jaringan'}
+                                        </PrimaryButton>
+                                    </div>
+                                )}
                             </form>
                         </div>
 

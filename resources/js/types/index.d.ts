@@ -5,6 +5,8 @@ export interface PermissionMatrixData {
     abilities: Record<string, boolean>;
 }
 
+import { KopBorderStyle } from '@/lib/kopBorder';
+
 export interface User {
     id: number;
     name: string;
@@ -23,7 +25,11 @@ export interface SharedSekolah {
     nama_sekolah: string;
     npsn: string;
     kop_surat?: string;
-    kop_border?: 'double' | 'single' | 'none';
+    kop_surat_upload?: string;
+    kop_surat_builder?: string;
+    kop_jenis?: 'upload' | 'builder' | string;
+    kop_border?: KopBorderStyle;
+    kop_border_upload?: KopBorderStyle;
     kop_dokumen?: Record<string, boolean>;
     kop_mode?: '1_logo' | '2_logo';
     kop_teks_html?: string;
@@ -44,6 +50,15 @@ export interface SharedSystemUpdate {
     checkedAt: string | null;
 }
 
+export interface SharedExternalStorage {
+    configured: boolean;
+    available: boolean;
+    writable: boolean;
+    root_path: string | null;
+    message: string | null;
+    updated_at: string | null;
+}
+
 export type PageProps<
     T extends Record<string, unknown> = Record<string, unknown>,
 > = T & {
@@ -56,6 +71,7 @@ export type PageProps<
     sekolah?: SharedSekolah | null;
     arkasStatus?: SharedArkasStatus;
     systemUpdate?: SharedSystemUpdate;
+    externalStorage?: SharedExternalStorage;
     flash?: {
         success?: string | null;
         warning?: string | null;

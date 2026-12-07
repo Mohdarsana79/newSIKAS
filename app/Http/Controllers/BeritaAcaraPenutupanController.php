@@ -7,6 +7,7 @@ use App\Models\Penganggaran;
 use App\Models\Sekolah;
 use App\Models\SekolahProfile;
 use App\Services\BukuKasService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -250,6 +251,10 @@ class BeritaAcaraPenutupanController extends Controller
                 'namaKepalaSekolah' => $penganggaran->kepala_sekolah ?? '-',
                 'nipBendahara' => $penganggaran->nip_bendahara ?? '-',
                 'nipKepalaSekolah' => $penganggaran->nip_kepala_sekolah ?? '-',
+                'jenisNipBendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenisNipBendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                 // Ensure Penganggaran model has these fields or accessors if they are dates
                 'skKepsek' => $penganggaran->sk_kepala_sekolah ?? '-', // Example field name
                 'tanggalSkKepsek' => $penganggaran->tanggal_sk_kepala_sekolah ? Carbon::parse($penganggaran->tanggal_sk_kepala_sekolah)->locale('id')->translatedFormat('d F Y') : '-',
@@ -514,6 +519,7 @@ class BeritaAcaraPenutupanController extends Controller
                 'reports' => $reports,
                 'printSettings' => $printSettings,
                 'tanggal_cetak' => now()->format('d/m/Y'),
+                'sumberDana' => VariantConfig::title($this->variant),
             ];
 
             $pdf = Pdf::loadView('laporan.berita_acara_pemeriksaan_kas_pdf', $data);
@@ -528,7 +534,7 @@ class BeritaAcaraPenutupanController extends Controller
                 'isHtml5ParserEnabled' => true,
                 'isRemoteEnabled' => true,
                 'isPhpEnabled' => true,
-                'chroot' => realpath(base_path()),
+                'chroot' => app(\App\Services\ExternalStorageService::class)->dompdfChrootPaths(),
             ]);
 
             $filename = "Berita_Acara_Pemeriksaan_Kas_{$bulanInput}_{$tahun}.pdf";

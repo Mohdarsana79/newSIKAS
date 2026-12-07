@@ -41,7 +41,7 @@
     </div>
     
     <p style="text-align: justify; margin-top: 10px;">
-        Saya yang bertanda tangan dibawah ini menyatakan bahwa bertanggung jawab secara formal dan material atas kebenaran realisasi penerimaan dan pengeluaran Dana {{ $sumberDana ?? 'BOSP Reguler' }} serta kebenaran perhitungan dan setoran pajak yang telah dipungut atas penggunaan Dana {{ $sumberDana ?? 'BOSP Reguler' }} pada Semester {{ $sptj->tahap }} tahun anggaran {{ $sptj->penganggaran->tahun_anggaran }} dengan rincian sebagai berikut:
+        Saya yang bertanda tangan dibawah ini menyatakan bahwa bertanggung jawab secara formal dan material atas kebenaran realisasi penerimaan dan pengeluaran Dana {{ $sumberDana ?? 'BOSP Reguler' }} serta kebenaran perhitungan dan setoran pajak yang telah dipungut atas penggunaan Dana {{ $sumberDana ?? 'BOSP Reguler' }} pada {{ $semester_text ?? ('Semester ' . $sptj->tahap) }} tahun anggaran {{ $sptj->penganggaran->tahun_anggaran }} dengan rincian sebagai berikut:
     </p>
     <p style="text-align: center;">Nomor : {{ $sptj->nomor_sptj }}</p>
 
@@ -72,9 +72,9 @@
             <td></td>
         </tr>
         <tr>
-            <td>Kegiatan Dana BOSP</td>
+            <td>Kegiatan Dana {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOSP' }}</td>
             <td>:</td>
-            <td>Reguler</td>
+            <td>{{ $sumberDana ?? 'Reguler' }}</td>
             <td></td>
         </tr>
     </table>
@@ -197,7 +197,7 @@
                 Kepala Sekolah
                 <br><br><br><br><br>
                 <div style="font-weight: bold; text-decoration: underline;">{{ $kepala_sekolah->nama ?? '.....................................' }}</div>
-                <div>NIP. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
+                <div>{{ $kepala_sekolah->jenis_nip ?? 'NIP' }}. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
             </td>
         </tr>
     </table>

@@ -17,18 +17,9 @@ return [
     |--------------------------------------------------------------------------
     | Whitelist NPSN Berlisensi Resmi
     |--------------------------------------------------------------------------
-    | Daftar NPSN sekolah yang resmi memiliki lisensi untuk menjalankan SIKAS.
-    | File ini berada di folder config/ yang otomatis diobfuscate oleh Yakpro-po
-    | saat build produksi dengan protect.ps1.
+    | Daftar NPSN resmi utama dikelola di App\Support\LicensedNpsnRegistry (di dalam
+    | folder app/ agar ikut di-obfuscate penuh oleh YAK Pro saat build produksi).
+    | Array di bawah ini bersifat opsional sebagai tambahan/override (mis. testing).
     */
-    'allowed_npsn' => [
-        '40202255',
-        '60726693',
-        '40204209',
-        '40202161',
-        '40202325',
-        '40202282',
-        '40204366',
-        '40204180',
-    ],
+    'allowed_npsn' => [],
 ];

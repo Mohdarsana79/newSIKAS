@@ -117,6 +117,7 @@ class BastController extends Controller
                     'kinerja_buku_kas_umum_id' => $bast->kinerja_buku_kas_umum_id ?? null,
                     'silpa_buku_kas_umum_id' => $bast->silpa_buku_kas_umum_id ?? null,
                     'kinerja_silpa_buku_kas_umum_id' => $bast->kinerja_silpa_buku_kas_umum_id ?? null,
+                    'bosda_buku_kas_umum_id' => $bast->bosda_buku_kas_umum_id ?? null,
                     'preview_url' => route(VariantConfig::routeName($this->variant, 'bast.preview'), $bast->id),
                     'pdf_url' => route(VariantConfig::routeName($this->variant, 'bast.pdf'), $bast->id),
                     'uraian_details' => $bast->bukuKasUmum->uraianDetails ?? collect([]),

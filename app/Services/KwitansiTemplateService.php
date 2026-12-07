@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Exceptions\KwitansiTemplateException;
 use App\Models\KwitansiTemplate;
 use App\Models\SekolahProfile;
+use App\Support\OfficialIdLabel;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -108,9 +109,13 @@ class KwitansiTemplateService extends SpjDocxTemplateEngine
                 'description' => 'Kepala Sekolah, Bendahara, Komite (dari Penganggaran) dan Penerima (dari BKU).',
                 'items' => [
                     ['key' => 'kepala_sekolah', 'tag' => '${kepala_sekolah}', 'label' => 'Nama Kepala Sekolah', 'example' => 'Dra. Siti Aminah'],
-                    ['key' => 'nip_kepala_sekolah', 'tag' => '${nip_kepala_sekolah}', 'label' => 'NIP Kepala Sekolah', 'example' => '197001011998022001'],
+                    ['key' => 'label_nip_kepala_sekolah', 'tag' => '${label_nip_kepala_sekolah}', 'label' => 'Jenis Identitas KS (NIP/NIY/NUPTK)', 'example' => 'NIP'],
+                    ['key' => 'nip_kepala_sekolah', 'tag' => '${nip_kepala_sekolah}', 'label' => 'NIP/NIY/NUPTK Kepala Sekolah', 'example' => '197001011998022001'],
+                    ['key' => 'nip_kepala_sekolah_lengkap', 'tag' => '${nip_kepala_sekolah_lengkap}', 'label' => 'Label + Nomor Identitas KS', 'example' => 'NIP. 197001011998022001'],
                     ['key' => 'bendahara', 'tag' => '${bendahara}', 'label' => 'Nama Bendahara', 'example' => 'Budi Santoso, S.Pd'],
-                    ['key' => 'nip_bendahara', 'tag' => '${nip_bendahara}', 'label' => 'NIP Bendahara', 'example' => '198505122010011005'],
+                    ['key' => 'label_nip_bendahara', 'tag' => '${label_nip_bendahara}', 'label' => 'Jenis Identitas Bendahara (NIP/NIY/NUPTK)', 'example' => 'NIP'],
+                    ['key' => 'nip_bendahara', 'tag' => '${nip_bendahara}', 'label' => 'NIP/NIY/NUPTK Bendahara', 'example' => '198505122010011005'],
+                    ['key' => 'nip_bendahara_lengkap', 'tag' => '${nip_bendahara_lengkap}', 'label' => 'Label + Nomor Identitas Bendahara', 'example' => 'NIP. 198505122010011005'],
                     ['key' => 'komite', 'tag' => '${komite}', 'label' => 'Nama Ketua Komite', 'example' => 'H. Ahmad Fauzi'],
                     ['key' => 'penerima', 'tag' => '${penerima}', 'label' => 'Nama Penerima Pembayaran', 'example' => 'Toko Jaya Makmur'],
                 ],
@@ -323,14 +328,14 @@ class KwitansiTemplateService extends SpjDocxTemplateEngine
         $cellKepsek->addText('Kepala Sekolah', ['bold' => true], $center);
         $cellKepsek->addTextBreak(3);
         $cellKepsek->addText('${kepala_sekolah}', ['bold' => true, 'underline' => 'single'], $center);
-        $cellKepsek->addText('NIP. ${nip_kepala_sekolah}', ['size' => 9], $center);
+        $cellKepsek->addText('${label_nip_kepala_sekolah}. ${nip_kepala_sekolah}', ['size' => 9], $center);
 
         $cellBendahara = $sigTable->addCell(3350);
         $cellBendahara->addText('${tanggal_lunas}', null, $center);
         $cellBendahara->addText('Bendahara ${sumber_dana}', ['bold' => true], $center);
         $cellBendahara->addTextBreak(3);
         $cellBendahara->addText('${bendahara}', ['bold' => true, 'underline' => 'single'], $center);
-        $cellBendahara->addText('NIP. ${nip_bendahara}', ['size' => 9], $center);
+        $cellBendahara->addText('${label_nip_bendahara}. ${nip_bendahara}', ['size' => 9], $center);
 
         $cellPenerima = $sigTable->addCell(3350);
         $cellPenerima->addText('${kabupaten_kota}, ${tanggal_transaksi}', null, $center);
@@ -442,9 +447,13 @@ class KwitansiTemplateService extends SpjDocxTemplateEngine
 
             // Penanggung Jawab & Penerima
             'kepala_sekolah' => (string) ($penganggaran?->kepala_sekolah ?? '-'),
-            'nip_kepala_sekolah' => (string) ($penganggaran?->nip_kepala_sekolah ?? '-'),
+            'label_nip_kepala_sekolah' => $labelNipKs = OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+            'nip_kepala_sekolah' => $nipKs = (string) ($penganggaran?->nip_kepala_sekolah ?? '-'),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($labelNipKs, $nipKs),
             'bendahara' => (string) ($penganggaran?->bendahara ?? '-'),
-            'nip_bendahara' => (string) ($penganggaran?->nip_bendahara ?? '-'),
+            'label_nip_bendahara' => $labelNipBend = OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
+            'nip_bendahara' => $nipBend = (string) ($penganggaran?->nip_bendahara ?? '-'),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($labelNipBend, $nipBend),
             'komite' => (string) ($penganggaran?->komite ?? '-'),
             'penerima' => $penerima,
         ];

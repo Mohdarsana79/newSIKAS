@@ -10,6 +10,8 @@ import {
     AlertTriangle,
     ArrowLeftRight,
     CheckCircle2,
+    Download,
+    Loader2,
     RotateCcw,
     Send,
     X,
@@ -36,6 +38,9 @@ interface RkasPergeseranCardsProps {
     cancelUrl: string;
     isReadOnly: boolean;
     hasKepalaSekolahApprover?: boolean;
+    showArkasPull?: boolean;
+    isCheckingArkas?: boolean;
+    onPullArkasPergeseran?: () => void;
     onErrorMessage?: (message: string) => void;
 }
 
@@ -46,6 +51,9 @@ export default function RkasPergeseranCards({
     cancelUrl,
     isReadOnly,
     hasKepalaSekolahApprover = false,
+    showArkasPull = false,
+    isCheckingArkas = false,
+    onPullArkasPergeseran,
     onErrorMessage,
 }: RkasPergeseranCardsProps) {
     const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -174,6 +182,21 @@ export default function RkasPergeseranCards({
 
                     {!isReadOnly && (
                         <div className="flex flex-wrap items-center gap-2">
+                            {showArkasPull && onPullArkasPergeseran && (
+                                <button
+                                    type="button"
+                                    onClick={onPullArkasPergeseran}
+                                    disabled={isCheckingArkas}
+                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-200/90 bg-pastel-mint/85 px-3.5 py-2 text-[11px] font-extrabold text-emerald-700 shadow-sm transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50 dark:border-emerald-400/25 dark:bg-mint/15 dark:text-emerald-300 dark:hover:bg-mint/25"
+                                >
+                                    {isCheckingArkas ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <Download className="h-3.5 w-3.5" />
+                                    )}
+                                    Tarik Pergeseran ARKAS
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => setShowCancelModal(true)}

@@ -28,7 +28,12 @@ import {
 import React, { useMemo, useState } from 'react';
 import FolderIconTile from '@/Pages/SkSurat/Partials/FolderIconTile';
 import type { FolderTheme } from '@/Pages/SkSurat/Partials/folderColors';
-import type { SkDokumen, SkTemplate } from '@/Pages/SkSurat/Partials/types';
+import {
+    getSkVariantBadge,
+    type SkDokumen,
+    type SkTemplate,
+} from '@/Pages/SkSurat/Partials/types';
+import useVariantRoute from '@/Hooks/useVariantRoute';
 
 export interface MobileSkFolderDetail {
     id: number;
@@ -42,6 +47,7 @@ export interface MobileSkFolderDetail {
 interface MobileSkSuratShowViewProps {
     folder: MobileSkFolderDetail;
     folderTheme: FolderTheme;
+    activeVariant?: string;
     canWrite: boolean;
     search: string;
     tipeFilter: string;
@@ -70,6 +76,7 @@ interface MobileSkSuratShowViewProps {
 export default function MobileSkSuratShowView({
     folder,
     folderTheme,
+    activeVariant = 'reguler',
     canWrite,
     search,
     tipeFilter,
@@ -86,6 +93,8 @@ export default function MobileSkSuratShowView({
     resolveNomorSurat,
     resolveTanggalSurat,
 }: MobileSkSuratShowViewProps) {
+    const vRoute = useVariantRoute();
+    const activeVariantBadge = getSkVariantBadge(activeVariant);
     const [selectedDoc, setSelectedDoc] = useState<SkDokumen | null>(null);
 
     const { generatedCount, uploadedCount, generatedPct } = useMemo(() => {
@@ -115,7 +124,7 @@ export default function MobileSkSuratShowView({
                             onClick: () => {
                                 const id = selectedDoc.id;
                                 setSelectedDoc(null);
-                                openExternalUrl(route('sk-surat.dokumen.download-docx', id));
+                                openExternalUrl(vRoute('sk-surat.dokumen.download-docx', id));
                             },
                         },
                         {
@@ -126,7 +135,7 @@ export default function MobileSkSuratShowView({
                             onClick: () => {
                                 const id = selectedDoc.id;
                                 setSelectedDoc(null);
-                                openExternalUrl(route('sk-surat.dokumen.export-pdf', id));
+                                openExternalUrl(vRoute('sk-surat.dokumen.export-pdf', id));
                             },
                         },
                         ...(canWrite
@@ -154,7 +163,7 @@ export default function MobileSkSuratShowView({
                             onClick: () => {
                                 const id = selectedDoc.id;
                                 setSelectedDoc(null);
-                                openExternalUrl(route('sk-surat.dokumen.download-archive', id));
+                                openExternalUrl(vRoute('sk-surat.dokumen.download-archive', id));
                             },
                         },
                     ]),
@@ -227,7 +236,7 @@ export default function MobileSkSuratShowView({
                     <div className="min-w-0 flex-1">
                         <div className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-[0.14em] text-lime-200">
                             <Sparkles className="h-2.5 w-2.5" />
-                            <span>Folder Arsip Surat</span>
+                            <span>Folder Arsip • {activeVariantBadge.shortLabel}</span>
                         </div>
                         <h1 className="mt-1 truncate text-[16px] font-extrabold tracking-tight text-white">
                             {folder.nama_folder}
@@ -386,6 +395,7 @@ export default function MobileSkSuratShowView({
                         const isGenerated = doc.tipe === 'generated';
                         const nomor = resolveNomorSurat(doc);
                         const tanggal = resolveTanggalSurat(doc);
+                        const variantBadge = getSkVariantBadge(doc.sumber_data?.variant || activeVariant);
 
                         return (
                             <motion.button
@@ -413,7 +423,7 @@ export default function MobileSkSuratShowView({
                                 </div>
 
                                 <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
                                         <span
                                             className={cn(
                                                 'inline-flex items-center rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider',
@@ -423,6 +433,14 @@ export default function MobileSkSuratShowView({
                                             )}
                                         >
                                             {isGenerated ? 'PHPWord' : 'Arsip Scan'}
+                                        </span>
+                                        <span
+                                            className={cn(
+                                                'inline-flex items-center rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold tracking-wide',
+                                                variantBadge.mobileClass
+                                            )}
+                                        >
+                                            {variantBadge.shortLabel}
                                         </span>
                                         {tanggal && (
                                             <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold text-slate-400 dark:text-slate-500">
@@ -464,9 +482,9 @@ export default function MobileSkSuratShowView({
                 onClose={() => setSelectedDoc(null)}
                 title={selectedDoc?.perihal || 'Detail Dokumen'}
                 subtitle={
-                    selectedDoc?.tipe === 'generated'
-                        ? 'Surat Dinamis PHPWord'
-                        : 'Arsip Fisik / Scan Dokumen'
+                    selectedDoc
+                        ? `${selectedDoc.tipe === 'generated' ? 'Surat Dinamis PHPWord' : 'Arsip Fisik / Scan Dokumen'} • ${getSkVariantBadge(selectedDoc.sumber_data?.variant || activeVariant).label}`
+                        : undefined
                 }
                 icon={
                     selectedDoc ? (

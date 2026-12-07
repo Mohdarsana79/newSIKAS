@@ -204,6 +204,7 @@ class RkasController extends Controller
                 'has_perubahan' => $hasPerubahan,
                 'juni_bku_closed' => $juniBkuClosed,
                 'is_arkas_year_synced' => $isArkasYearSynced,
+                'supports_arkas' => VariantConfig::supportsArkas($this->variant),
                 'has_referensi_kegiatan' => $kodeKegiatans->isNotEmpty(),
                 'has_referensi_rekening' => $rekeningBelanjas->isNotEmpty(),
                 'referensi_prev_year' => $referensiPrevYear,
@@ -2895,7 +2896,7 @@ class RkasController extends Controller
     /**
      * Menentukan id_ref_sumber_dana ARKAS berdasarkan varian newSIKAS aktif.
      */
-    private function getArkasSumberDanaId(): int
+    private function getArkasSumberDanaId(): ?int
     {
         return VariantConfig::arkasSumberDanaId($this->variant);
     }
@@ -2913,16 +2914,50 @@ class RkasController extends Controller
     }
 
     /**
+     * Menyusun argumen CLI untuk dump_rkas.py tanpa menambah flag opsional bila kosong
+     * agar kompatibel dengan kontrak/mocking pemanggilan 3-argumen standar.
+     *
+     * @return array<int, string>
+     */
+    private function buildArkasEngineArgs(
+        string $mode,
+        int $tahun,
+        int $sumberDanaId,
+        ?string $idAnggaran = null,
+        bool $preferPergeseran = false
+    ): array {
+        $args = [$mode, (string) $tahun, (string) $sumberDanaId];
+        if ($idAnggaran !== null && $idAnggaran !== '') {
+            $args[] = '--id-anggaran='.$idAnggaran;
+        } elseif ($preferPergeseran) {
+            $args[] = '--prefer-pergeseran';
+        }
+
+        return $args;
+    }
+
+    /**
      * Memeriksa ketersediaan RKAS Awal di ARKAS serta mendeteksi perbedaan/pergeseran (dry-run tanpa mengubah DB).
      */
     public function checkArkasRkas(Request $request, $id, ArkasRkasSyncService $syncService)
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'exists' => false,
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data RKAS dari database ARKAS.',
+            ], 422);
+        }
+
         $penganggaran = ($this->Penganggaran)::findOrFail($id);
 
         try {
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
             $tahun = (int) $penganggaran->tahun_anggaran;
             $sumberDanaId = $this->getArkasSumberDanaId();
+            $idAnggaran = trim((string) $request->query('id_anggaran', '')) ?: null;
+            $preferPergeseran = $request->boolean('prefer_pergeseran');
 
             $rkasCount = ($this->Rkas)::where($penganggaranFk, $penganggaran->id)->count();
             $hasBku = ($this->BukuKasUmum && class_exists($this->BukuKasUmum))
@@ -2930,12 +2965,17 @@ class RkasController extends Controller
                 : false;
 
             if ($rkasCount === 0) {
-                $result = $this->runArkasEngine(['check', (string) $tahun, (string) $sumberDanaId]);
+                $result = $this->runArkasEngine($this->buildArkasEngineArgs('check', $tahun, $sumberDanaId, $idAnggaran, $preferPergeseran));
+                $isRevisi = (int) ($result['is_revisi'] ?? 0);
 
                 return response()->json([
                     'status' => 'success',
                     'exists' => $result['exists'] ?? false,
-                    'is_revisi' => (int) ($result['is_revisi'] ?? 0),
+                    'selected_id_anggaran' => $result['selected_id_anggaran'] ?? $result['id_anggaran'] ?? null,
+                    'is_revisi' => $isRevisi,
+                    'is_approve' => (int) ($result['is_approve'] ?? 1),
+                    'is_pergeseran' => (bool) ($result['is_pergeseran'] ?? ($isRevisi > 0)),
+                    'available_versions' => $result['available_versions'] ?? [],
                     'tahun' => $tahun,
                     'sumber_dana' => $result['sumber_dana'] ?? VariantConfig::title($this->variant),
                     'pagu' => (float) ($result['pagu'] ?? 0),
@@ -2951,15 +2991,20 @@ class RkasController extends Controller
             }
 
             // Saat RKAS SIKAS sudah terisi: dump 1 kali lalu jalankan dry-run deteksi perbedaan (tanpa mutasi DB)
-            $result = $this->runArkasEngine(['dump', (string) $tahun, (string) $sumberDanaId]);
+            $result = $this->runArkasEngine($this->buildArkasEngineArgs('dump', $tahun, $sumberDanaId, $idAnggaran, $preferPergeseran));
             $items = $result['data'] ?? [];
             $exists = array_key_exists('exists', $result) ? (bool) $result['exists'] : ! empty($items);
+            $isRevisi = (int) ($result['is_revisi'] ?? 0);
 
             if (! $exists || empty($items)) {
                 return response()->json([
                     'status' => 'success',
                     'exists' => false,
-                    'is_revisi' => (int) ($result['is_revisi'] ?? 0),
+                    'selected_id_anggaran' => $result['selected_id_anggaran'] ?? $result['id_anggaran'] ?? null,
+                    'is_revisi' => $isRevisi,
+                    'is_approve' => (int) ($result['is_approve'] ?? 1),
+                    'is_pergeseran' => (bool) ($result['is_pergeseran'] ?? ($isRevisi > 0)),
+                    'available_versions' => $result['available_versions'] ?? [],
                     'tahun' => $tahun,
                     'sumber_dana' => $result['sumber_dana'] ?? VariantConfig::title($this->variant),
                     'pagu' => (float) ($result['pagu'] ?? 0),
@@ -3005,7 +3050,11 @@ class RkasController extends Controller
             return response()->json([
                 'status' => 'success',
                 'exists' => true,
-                'is_revisi' => (int) ($result['is_revisi'] ?? 0),
+                'selected_id_anggaran' => $result['selected_id_anggaran'] ?? $result['id_anggaran'] ?? null,
+                'is_revisi' => $isRevisi,
+                'is_approve' => (int) ($result['is_approve'] ?? 1),
+                'is_pergeseran' => (bool) ($result['is_pergeseran'] ?? ($isRevisi > 0)),
+                'available_versions' => $result['available_versions'] ?? [],
                 'tahun' => $tahun,
                 'sumber_dana' => $result['sumber_dana'] ?? VariantConfig::title($this->variant),
                 'pagu' => (float) ($result['pagu'] ?? 0),
@@ -3036,7 +3085,16 @@ class RkasController extends Controller
      */
     public function pullArkasRkas(Request $request, $id, ArkasRkasSyncService $syncService)
     {
-        app(RkasPergeseranService::class)->assertNotPendingApproval(
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data RKAS dari database ARKAS.',
+            ], 422);
+        }
+
+        $pergeseranService = app(RkasPergeseranService::class);
+        $pergeseranService->assertNotPendingApproval(
             $this->variant,
             RkasPergeseran::SCOPE_RKAS,
             (int) $id,
@@ -3048,6 +3106,8 @@ class RkasController extends Controller
         );
         $validated = $request->validate([
             'mode' => 'nullable|in:reconcile,match_only',
+            'id_anggaran' => 'nullable|string|max:100',
+            'prefer_pergeseran' => 'nullable|boolean',
         ]);
 
         $penganggaran = ($this->Penganggaran)::findOrFail($id);
@@ -3055,6 +3115,8 @@ class RkasController extends Controller
         $tahun = (int) $penganggaran->tahun_anggaran;
         $sumberDanaId = $this->getArkasSumberDanaId();
         $reconcileAwal = ($validated['mode'] ?? 'match_only') === 'reconcile';
+        $idAnggaran = ! empty($validated['id_anggaran']) ? trim((string) $validated['id_anggaran']) : null;
+        $preferPergeseran = (bool) ($validated['prefer_pergeseran'] ?? false);
 
         if ($reconcileAwal
             && $this->RkasPerubahan
@@ -3066,7 +3128,7 @@ class RkasController extends Controller
         }
 
         try {
-            $result = $this->runArkasEngine(['dump', (string) $tahun, (string) $sumberDanaId]);
+            $result = $this->runArkasEngine($this->buildArkasEngineArgs('dump', $tahun, $sumberDanaId, $idAnggaran, $preferPergeseran));
             $items = $result['data'] ?? [];
 
             if (empty($items)) {
@@ -3088,10 +3150,33 @@ class RkasController extends Controller
 
             $paguArkas = (float) ($result['pagu'] ?? 0);
             $isRevisi = (int) ($result['is_revisi'] ?? 0);
+            $isApproveArkas = (int) ($result['is_approve'] ?? 1);
             $sourceLabel = $isRevisi > 0 ? "RKAS Awal (Pergeseran {$isRevisi})" : 'RKAS Awal';
+            $actorId = $request->user()?->id;
 
-            $stats = DB::transaction(function () use ($syncService, $penganggaran, $penganggaranFk, $tahun, $items, $kegiatanMap, $rekenings, $paguArkas, $reconcileAwal) {
+            $stats = DB::transaction(function () use (
+                $syncService,
+                $pergeseranService,
+                $penganggaran,
+                $penganggaranFk,
+                $tahun,
+                $items,
+                $kegiatanMap,
+                $rekenings,
+                $paguArkas,
+                $reconcileAwal,
+                $hasExistingRows,
+                $isRevisi,
+                $isApproveArkas,
+                $actorId
+            ) {
                 ($this->Penganggaran)::whereKey($penganggaran->id)->lockForUpdate()->first();
+
+                $activePergeseran = $pergeseranService->findActiveSession($this->variant, RkasPergeseran::SCOPE_RKAS, (int) $penganggaran->id);
+                $baselineSnapshot = null;
+                if ($reconcileAwal && $hasExistingRows && ! $activePergeseran && $isRevisi > 0 && $isRevisi < 100) {
+                    $baselineSnapshot = $pergeseranService->captureItemsSnapshot($this->variant, RkasPergeseran::SCOPE_RKAS, (int) $penganggaran->id);
+                }
 
                 $spentVolumeByRowId = $reconcileAwal
                     ? $syncService->loadSpentVolumeByRkasId(
@@ -3126,13 +3211,49 @@ class RkasController extends Controller
                     $penganggaran->save();
                 }
 
+                $hasRealChanges = ((int) ($syncStats['updated_perubahan'] ?? 0) > 0)
+                    || ((int) ($syncStats['inserted'] ?? 0) > 0)
+                    || ((int) ($syncStats['deleted_perubahan'] ?? 0) > 0);
+
+                $pergeseranSyncStatus = null;
+                $pergeseranUrutan = $activePergeseran?->urutan;
+                if ($activePergeseran && $reconcileAwal && $hasRealChanges) {
+                    $pergeseranSyncStatus = 'in_active_draft';
+                } elseif ($baselineSnapshot !== null && $hasRealChanges) {
+                    $recorded = $pergeseranService->recordFromArkasReconcile(
+                        $this->variant,
+                        RkasPergeseran::SCOPE_RKAS,
+                        (int) $penganggaran->id,
+                        $baselineSnapshot,
+                        $isRevisi,
+                        $isApproveArkas,
+                        $actorId,
+                    );
+                    $pergeseranUrutan = $recorded->urutan;
+                    $pergeseranSyncStatus = $recorded->status === RkasPergeseran::STATUS_DISETUJUI
+                        ? 'recorded_approved'
+                        : 'opened_active_review';
+                }
+
+                $syncStats['pergeseran_sync_status'] = $pergeseranSyncStatus;
+                $syncStats['pergeseran_urutan'] = $pergeseranUrutan;
+
                 return $syncStats;
             });
 
             $flash = $syncService->buildFlashResponse($stats, $sourceLabel, $tahun, $paguArkas);
+            $flashMessage = $flash['message'];
+            $pUrutan = $stats['pergeseran_urutan'] ?? null;
+            if (($stats['pergeseran_sync_status'] ?? null) === 'recorded_approved') {
+                $flashMessage .= " Tercatat otomatis pada Riwayat Pergeseran ke-{$pUrutan}.";
+            } elseif (($stats['pergeseran_sync_status'] ?? null) === 'opened_active_review') {
+                $flashMessage .= " Mode Pergeseran ke-{$pUrutan} otomatis dibuka agar Anda dapat meninjau keseimbangan kategori atau membatalkan.";
+            } elseif (($stats['pergeseran_sync_status'] ?? null) === 'in_active_draft') {
+                $flashMessage .= " Perubahan diterapkan ke draft Mode Pergeseran ke-{$pUrutan} — tinjau card keseimbangan lalu Ajukan atau Batalkan.";
+            }
 
             return redirect()->back()
-                ->with($flash['flash_type'], $flash['message'])
+                ->with($flash['flash_type'], $flashMessage)
                 ->with('arkas_sync_report', $flash['report']);
         } catch (\Exception $e) {
             Log::error('❌ [PULL ARKAS RKAS] Error: '.$e->getMessage().' | '.$e->getTraceAsString());

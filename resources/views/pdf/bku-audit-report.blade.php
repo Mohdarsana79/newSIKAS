@@ -163,13 +163,20 @@
 <body>
 
     <!-- Kop Sekolah -->
-    <div class="header">
-        <div class="school-name">{{ $sekolah->nama_sekolah ?? 'PEMERINTAH DAERAH SATUAN PENDIDIKAN' }}</div>
-        <div class="school-address">
-            NPSN: {{ $sekolah->npsn ?? '-' }} | Alamat: {{ $sekolah->alamat ?? '-' }}, 
-            Kec. {{ $sekolah->kecamatan ?? '-' }}, {{ $sekolah->kabupaten_kota ?? '-' }}, Prov. {{ $sekolah->provinsi ?? '-' }}
+    @php
+        $auditHasOfficialKop = isset($sekolah) && method_exists($sekolah, 'hasKopForDoc') && $sekolah->hasKopForDoc('bku_audit');
+    @endphp
+    @if($auditHasOfficialKop)
+        @include('partials.doc_kop_surat', ['docKey' => 'bku_audit', 'sekolah' => $sekolah])
+    @else
+        <div class="header">
+            <div class="school-name">{{ $sekolah->nama_sekolah ?? 'PEMERINTAH DAERAH SATUAN PENDIDIKAN' }}</div>
+            <div class="school-address">
+                NPSN: {{ $sekolah->npsn ?? '-' }} | Alamat: {{ $sekolah->alamat ?? '-' }}, 
+                Kec. {{ $sekolah->kecamatan ?? '-' }}, {{ $sekolah->kabupaten_kota ?? '-' }}, Prov. {{ $sekolah->provinsi ?? '-' }}
+            </div>
         </div>
-    </div>
+    @endif
 
     <!-- Judul Dokumen -->
     <div class="doc-title">LEMBAR HASIL PENELAAHAN PRA-AUDIT FORENSIK KEUANGAN BOSP</div>
@@ -302,14 +309,14 @@
                     Kepala Sekolah (Kuasa Pengguna Anggaran)<br/>
                     <div class="signature-space"></div>
                     <strong><u>{{ $penganggaran->kepala_sekolah ?? $sekolah->nama_kepala_sekolah ?? '....................................' }}</u></strong><br/>
-                    NIP. {{ $penganggaran->nip_kepala_sekolah ?? $sekolah->nip_kepala_sekolah ?? '........................' }}
+                    {{ $penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $penganggaran->nip_kepala_sekolah ?? $sekolah->nip_kepala_sekolah ?? '........................' }}
                 </td>
                 <td style="width: 50%;">
                     {{ $sekolah->kecamatan ?? 'Kecamatan' }}, {{ now()->locale('id')->translatedFormat('d F Y') }}<br/>
                     Bendahara Pengeluaran Pembantu BOSP<br/>
                     <div class="signature-space"></div>
                     <strong><u>{{ $penganggaran->bendahara ?? $sekolah->nama_bendahara ?? '....................................' }}</u></strong><br/>
-                    NIP. {{ $penganggaran->nip_bendahara ?? $sekolah->nip_bendahara ?? '........................' }}
+                    {{ $penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $penganggaran->nip_bendahara ?? $sekolah->nip_bendahara ?? '........................' }}
                 </td>
             </tr>
         </table>

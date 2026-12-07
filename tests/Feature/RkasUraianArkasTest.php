@@ -14,6 +14,7 @@ use App\Models\Penganggaran;
 use App\Models\RefBarang;
 use App\Models\RekeningBelanja;
 use App\Models\Rkas;
+use App\Models\RkasPergeseran;
 use App\Models\RkasPerubahan;
 use App\Models\SekolahProfile;
 use App\Models\User;
@@ -984,18 +985,19 @@ class RkasUraianArkasTest extends TestCase
         $checkResp->assertOk()
             ->assertJsonPath('diff_preview.has_differences', true)
             ->assertJsonCount(0, 'diff_preview.will_insert')
-            ->assertJsonCount(2, 'diff_preview.protected_bku')
-            ->assertJsonCount(2, 'diff_preview.unmatched_arkas');
+            ->assertJsonCount(1, 'diff_preview.protected_bku')
+            ->assertJsonCount(1, 'diff_preview.unmatched_arkas')
+            ->assertJsonCount(1, 'diff_preview.cross_month_bku_preserved');
 
         $pullResp = $this->actingAs($this->bendahara)
             ->from("/rkas/{$this->penganggaran->id}")
             ->post("/rkas/{$this->penganggaran->id}/pull-arkas", ['mode' => 'reconcile']);
 
         $pullResp->assertSessionHasNoErrors();
-        // Zero duplicate inserts — still exactly 2 rows with original values intact!
+        // Zero duplicate inserts — still exactly 2 rows with original values & months intact!
         $this->assertDatabaseCount('rkas', 2);
         $this->assertDatabaseHas('rkas', ['id' => $volConflictRow->id, 'jumlah' => 2, 'bulan' => 'April']);
-        $this->assertDatabaseHas('rkas', ['id' => $legacyShiftRow->id, 'jumlah' => 1, 'bulan' => 'Mei']);
+        $this->assertDatabaseHas('rkas', ['id' => $legacyShiftRow->id, 'jumlah' => 1, 'bulan' => 'Mei', 'uraian_arkas' => 'Tinta Printer Legacy BKU']);
 
         // Guard: when RkasPerubahan exists, mode=reconcile on RKAS Awal must be blocked
         RkasPerubahan::create([
@@ -2965,8 +2967,8 @@ class RkasUraianArkasTest extends TestCase
         $this->assertSame('002/BOSP/THP-II/2027', $septBku->id_transaksi);
         $this->assertSame('BNU01', $septBku->id_transaksi_arkas);
         $this->assertSame('ARKAS-NOTA-02', $septBku->nomor_nota_arkas);
-        $this->assertSame('Lunas Bayar Belanja Modal Alat Dapur', $septBku->uraian);
-        $this->assertSame('Lunas bayar belanja kompor Gas Praktik Tata Boga', $septBku->uraian_opsional);
+        $this->assertSame('Belanja Modal Alat Dapur', $septBku->uraian);
+        $this->assertNull($septBku->uraian_opsional);
         $this->assertSame('Belanja Modal Alat Dapur', $septBku->uraian_arkas);
         $this->assertCount(1, $septBku->uraianDetails);
         $this->assertSame($rkasSeptember->id, $septBku->uraianDetails[0]->rkas_id);
@@ -3707,5 +3709,414 @@ class RkasUraianArkasTest extends TestCase
             'volume' => 1,
             'uraian_arkas' => 'Jasa Narasumber Pelatihan Kinerja',
         ]);
+    }
+
+    public function test_arkas_sync_normalizes_satuan_synonyms_and_preserves_bku_cross_month_pairing(): void
+    {
+        $rowOk = Rkas::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'kode_id' => $this->kegiatan->id,
+            'kode_rekening_id' => $this->rekeningManual->id,
+            'uraian' => 'Honor Pembina Ekskul',
+            'harga_satuan' => 50000,
+            'bulan' => 'September',
+            'jumlah' => 4,
+            'satuan' => 'ok',
+        ]);
+
+        $rowJp = Rkas::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'kode_id' => $this->kegiatan->id,
+            'kode_rekening_id' => $this->rekeningManual->id,
+            'uraian' => 'Selpianti',
+            'harga_satuan' => 7000,
+            'bulan' => 'Juli',
+            'jumlah' => 69,
+            'satuan' => 'JP',
+        ]);
+
+        $rowOb = Rkas::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'kode_id' => $this->kegiatan->id,
+            'kode_rekening_id' => $this->rekeningManual->id,
+            'uraian' => 'Operator Sekolah',
+            'harga_satuan' => 300000,
+            'bulan' => 'Agustus',
+            'jumlah' => 1,
+            'satuan' => 'ob',
+        ]);
+
+        // Tandai rowJp sudah dibelanjakan di BKU (bulan Juli di SIKAS vs Desember di ARKAS)
+        $bku = BukuKasUmum::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'tanggal_transaksi' => '2027-07-25',
+            'id_transaksi' => 'BKU-JP-01',
+            'kode_kegiatan_id' => $this->kegiatan->id,
+            'rekening_belanja_id' => $this->rekeningManual->id,
+            'uraian' => 'Selpianti',
+            'jenis_transaksi' => 'tunai',
+            'total_transaksi_kotor' => 483000,
+            'dibelanjakan' => 483000,
+            'is_bunga_record' => false,
+        ]);
+
+        BukuKasUmumUraianDetail::create([
+            'buku_kas_umum_id' => $bku->id,
+            'rkas_id' => $rowJp->id,
+            'kode_kegiatan_id' => $this->kegiatan->id,
+            'rekening_belanja_id' => $this->rekeningManual->id,
+            'uraian' => 'Selpianti',
+            'volume' => 69,
+            'satuan' => 'JP',
+            'harga_satuan' => 7000,
+            'jumlah' => 483000,
+            'kondisi' => 'Baik',
+        ]);
+
+        $arkasDump = [
+            'status' => 'success',
+            'exists' => true,
+            'is_revisi' => 0,
+            'is_approve' => 1,
+            'pagu' => 100000000,
+            'data' => [
+                [
+                    'kode_kegiatan' => '03.03.06.',
+                    'kode_rekening' => '5.1.02.02.01.0013',
+                    'uraian' => 'Honorarium Penyelenggaraan Kegiatan Pendidikan-',
+                    'harga_satuan' => 50000,
+                    'bulan' => 'September',
+                    'volume' => 4,
+                    'satuan' => 'orang / kegiatan',
+                ],
+                [
+                    'kode_kegiatan' => '03.03.06.',
+                    'kode_rekening' => '5.1.02.02.01.0013',
+                    'uraian' => 'SELPIANTI',
+                    'harga_satuan' => 7000,
+                    'bulan' => 'Desember',
+                    'volume' => 69,
+                    'satuan' => 'orang / jam / pelajaran',
+                ],
+                [
+                    'kode_kegiatan' => '03.03.06.',
+                    'kode_rekening' => '5.1.02.02.01.0013',
+                    'uraian' => 'Honorarium Operator Sekolah-',
+                    'harga_satuan' => 300000,
+                    'bulan' => 'Agustus',
+                    'volume' => 1,
+                    'satuan' => 'Orang / Bulan',
+                ],
+            ],
+        ];
+
+        $mockEngine = Mockery::mock(ArkasEngineService::class);
+        $mockEngine->shouldReceive('runScriptOrThrow')
+            ->twice()
+            ->with('dump_rkas.py', ['dump', '2027', '1'], 60)
+            ->andReturn($arkasDump);
+        $this->app->instance(ArkasEngineService::class, $mockEngine);
+
+        $checkResp = $this->actingAs($this->bendahara)->getJson("/rkas/{$this->penganggaran->id}/check-arkas");
+        $checkResp->assertOk()
+            ->assertJsonPath('diff_preview.has_differences', false)
+            ->assertJsonCount(0, 'diff_preview.protected_bku')
+            ->assertJsonCount(0, 'diff_preview.unmatched_arkas')
+            ->assertJsonCount(1, 'diff_preview.cross_month_bku_preserved');
+
+        $pullResp = $this->actingAs($this->bendahara)
+            ->from("/rkas/{$this->penganggaran->id}")
+            ->post("/rkas/{$this->penganggaran->id}/pull-arkas", ['mode' => 'reconcile']);
+
+        $pullResp->assertSessionHasNoErrors();
+        $pullResp->assertSessionHas('arkas_sync_report', fn (array $r) => $r['has_warnings'] === false
+            && count($r['unmatched_arkas']) === 0
+            && count($r['cross_month_bku_preserved'] ?? []) === 1);
+
+        $this->assertDatabaseHas('rkas', ['id' => $rowOk->id, 'uraian_arkas' => 'Honorarium Penyelenggaraan Kegiatan Pendidikan-']);
+        $this->assertDatabaseHas('rkas', ['id' => $rowOb->id, 'uraian_arkas' => 'Honorarium Operator Sekolah-']);
+        // Baris BKU tetap di bulan Juli sementara uraian_arkas terisi dari item ARKAS Desember!
+        $this->assertDatabaseHas('rkas', ['id' => $rowJp->id, 'bulan' => 'Juli', 'uraian_arkas' => 'SELPIANTI']);
+    }
+
+    public function test_rkas_perubahan_include_tahap1_reconciles_unspent_tahap1_while_protecting_bku_tahap1(): void
+    {
+        $tahap1Unspent = RkasPerubahan::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'kode_id' => $this->kegiatan->id,
+            'kode_rekening_id' => $this->rekeningCatalog->id,
+            'uraian' => 'Kertas HVS Tahap 1 Belum BKU',
+            'uraian_arkas' => 'Kertas HVS Tahap 1 ARKAS',
+            'harga_satuan' => 60000,
+            'bulan' => 'Maret',
+            'jumlah' => 2,
+            'satuan' => 'rim',
+        ]);
+
+        $tahap1Spent = RkasPerubahan::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'kode_id' => $this->kegiatan->id,
+            'kode_rekening_id' => $this->rekeningManual->id,
+            'uraian' => 'Honor Tahap 1 Sudah BKU',
+            'harga_satuan' => 250000,
+            'bulan' => 'April',
+            'jumlah' => 2,
+            'satuan' => 'ok',
+        ]);
+
+        $bkuTahap1 = BukuKasUmum::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'tanggal_transaksi' => '2027-04-20',
+            'id_transaksi' => 'BKU-T1-01',
+            'kode_kegiatan_id' => $this->kegiatan->id,
+            'rekening_belanja_id' => $this->rekeningManual->id,
+            'uraian' => 'Honor Tahap 1',
+            'jenis_transaksi' => 'tunai',
+            'total_transaksi_kotor' => 500000,
+            'dibelanjakan' => 500000,
+            'is_bunga_record' => false,
+        ]);
+
+        BukuKasUmumUraianDetail::create([
+            'buku_kas_umum_id' => $bkuTahap1->id,
+            'rkas_perubahan_id' => $tahap1Spent->id,
+            'kode_kegiatan_id' => $this->kegiatan->id,
+            'rekening_belanja_id' => $this->rekeningManual->id,
+            'uraian' => 'Honor Tahap 1 Sudah BKU',
+            'volume' => 2,
+            'satuan' => 'ok',
+            'harga_satuan' => 250000,
+            'jumlah' => 500000,
+            'kondisi' => 'Baik',
+        ]);
+
+        $arkasDump = [
+            'status' => 'success',
+            'exists' => true,
+            'is_revisi' => 100,
+            'is_approve' => 1,
+            'pagu' => 100000000,
+            'data' => [
+                // Item Tahap 1 bergeser bulan Maret -> Mei, vol 2 -> 3
+                [
+                    'kode_kegiatan' => '03.03.06.',
+                    'kode_rekening' => '5.2.02.05.02.0005',
+                    'uraian' => 'Kertas HVS Tahap 1 ARKAS',
+                    'harga_satuan' => 60000,
+                    'bulan' => 'Mei',
+                    'volume' => 3,
+                    'satuan' => 'rim',
+                ],
+                // Honor Tahap 1 ber-BKU di ARKAS turun vol 2 -> 1 (harus tetap diblokir!)
+                [
+                    'kode_kegiatan' => '03.03.06.',
+                    'kode_rekening' => '5.1.02.02.01.0013',
+                    'uraian' => 'Honor Tahap 1 ARKAS',
+                    'harga_satuan' => 250000,
+                    'bulan' => 'April',
+                    'volume' => 1,
+                    'satuan' => 'orang / kegiatan',
+                ],
+            ],
+        ];
+
+        $mockEngine = Mockery::mock(ArkasEngineService::class);
+        $mockEngine->shouldReceive('runScriptOrThrow')
+            ->times(3)
+            ->with('dump_rkas_perubahan.py', ['dump', '2027', '1'], 60)
+            ->andReturn($arkasDump);
+        $this->app->instance(ArkasEngineService::class, $mockEngine);
+
+        // 1. Default include_tahap1=0: kedua baris Tahap 1 terkunci di protected_tahap1
+        $this->actingAs($this->bendahara)
+            ->getJson("/rkas-perubahan/{$this->penganggaran->id}/check-arkas")
+            ->assertOk()
+            ->assertJsonPath('include_tahap1', false)
+            ->assertJsonCount(0, 'diff_preview.will_update')
+            ->assertJsonCount(2, 'diff_preview.protected_tahap1');
+
+        // 2. include_tahap1=1: unspent Tahap 1 masuk will_update, spent Tahap 1 masuk protected_bku!
+        $this->actingAs($this->bendahara)
+            ->getJson("/rkas-perubahan/{$this->penganggaran->id}/check-arkas?include_tahap1=1")
+            ->assertOk()
+            ->assertJsonPath('include_tahap1', true)
+            ->assertJsonCount(1, 'diff_preview.will_update')
+            ->assertJsonCount(1, 'diff_preview.protected_bku')
+            ->assertJsonCount(0, 'diff_preview.protected_tahap1');
+
+        // 3. Tarik dengan include_tahap1=1: unspent Tahap 1 disesuaikan ke Mei vol 3, spent Tahap 1 tetap vol 2!
+        $pullResp = $this->actingAs($this->bendahara)
+            ->from("/rkas-perubahan/{$this->penganggaran->id}")
+            ->post("/rkas-perubahan/{$this->penganggaran->id}/pull-arkas", [
+                'mode' => 'reconcile',
+                'include_tahap1' => true,
+            ]);
+
+        $pullResp->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('rkas_perubahans', [
+            'id' => $tahap1Unspent->id,
+            'bulan' => 'Mei',
+            'jumlah' => 3,
+            'uraian' => 'Kertas HVS Tahap 1 Belum BKU',
+            'uraian_arkas' => 'Kertas HVS Tahap 1 ARKAS',
+        ]);
+        $this->assertDatabaseHas('rkas_perubahans', [
+            'id' => $tahap1Spent->id,
+            'bulan' => 'April',
+            'jumlah' => 2,
+        ]);
+    }
+
+    public function test_pull_arkas_version_selection_and_adaptive_pergeseran_recording(): void
+    {
+        $rowA = Rkas::create([
+            'penganggaran_id' => $this->penganggaran->id,
+            'kode_id' => $this->kegiatan->id,
+            'kode_rekening_id' => $this->rekeningCatalog->id,
+            'uraian' => 'Alat Dapur Item A',
+            'harga_satuan' => 100000,
+            'bulan' => 'Februari',
+            'jumlah' => 2,
+            'satuan' => 'buah',
+        ]);
+
+        $versions = [
+            ['id_anggaran' => 'ver-0', 'is_revisi' => 0, 'label' => 'RKAS Murni', 'is_pergeseran' => false, 'is_approve' => 1, 'pagu' => 100000000, 'total_alokasi' => 1, 'total_alokasi_rp' => 200000],
+            ['id_anggaran' => 'ver-1', 'is_revisi' => 1, 'label' => 'Pergeseran 1', 'is_pergeseran' => true, 'is_approve' => 1, 'pagu' => 100000000, 'total_alokasi' => 1, 'total_alokasi_rp' => 200000],
+            ['id_anggaran' => 'ver-2', 'is_revisi' => 2, 'label' => 'Pergeseran 2', 'is_pergeseran' => true, 'is_approve' => 0, 'pagu' => 100000000, 'total_alokasi' => 1, 'total_alokasi_rp' => 300000],
+        ];
+
+        $balancedPergeseranDump = [
+            'status' => 'success',
+            'exists' => true,
+            'id_anggaran' => 'ver-1',
+            'selected_id_anggaran' => 'ver-1',
+            'is_revisi' => 1,
+            'is_pergeseran' => true,
+            'is_approve' => 1,
+            'available_versions' => $versions,
+            'pagu' => 100000000,
+            'data' => [
+                [
+                    'kode_kegiatan' => '03.03.06.',
+                    'kode_rekening' => '5.2.02.05.02.0005',
+                    'uraian' => 'Alat Dapur Item A',
+                    'harga_satuan' => 100000,
+                    'bulan' => 'April', // geser bulan saja -> kategori alat_mesin seimbang 200rb = 200rb
+                    'volume' => 2,
+                    'satuan' => 'buah',
+                ],
+            ],
+        ];
+
+        $imbalancedDraftDump = [
+            'status' => 'success',
+            'exists' => true,
+            'id_anggaran' => 'ver-2',
+            'selected_id_anggaran' => 'ver-2',
+            'is_revisi' => 2,
+            'is_pergeseran' => true,
+            'is_approve' => 0,
+            'available_versions' => $versions,
+            'pagu' => 100000000,
+            'data' => [
+                [
+                    'kode_kegiatan' => '03.03.06.',
+                    'kode_rekening' => '5.2.02.05.02.0005',
+                    'uraian' => 'Alat Dapur Item A',
+                    'harga_satuan' => 100000,
+                    'bulan' => 'Mei',
+                    'volume' => 3, // total naik 200rb -> 300rb (tidak seimbang) + status Draf!
+                    'satuan' => 'buah',
+                ],
+            ],
+        ];
+
+        $mockEngine = Mockery::mock(ArkasEngineService::class);
+        $mockEngine->shouldReceive('runScriptOrThrow')
+            ->twice()
+            ->with('dump_rkas.py', ['dump', '2027', '1', '--id-anggaran=ver-1'], 60)
+            ->andReturn($balancedPergeseranDump);
+        $mockEngine->shouldReceive('runScriptOrThrow')
+            ->once()
+            ->with('dump_rkas.py', ['dump', '2027', '1', '--id-anggaran=ver-2'], 60)
+            ->andReturn($imbalancedDraftDump);
+        $mockEngine->shouldReceive('runScriptOrThrow')
+            ->once()
+            ->with('dump_rkas.py', ['dump', '2027', '1', '--prefer-pergeseran'], 60)
+            ->andReturn($balancedPergeseranDump);
+        $this->app->instance(ArkasEngineService::class, $mockEngine);
+
+        // 1. Check versi terpilih ver-1 mengembalikan available_versions
+        $this->actingAs($this->bendahara)
+            ->getJson("/rkas/{$this->penganggaran->id}/check-arkas?id_anggaran=ver-1")
+            ->assertOk()
+            ->assertJsonPath('selected_id_anggaran', 'ver-1')
+            ->assertJsonPath('is_pergeseran', true)
+            ->assertJsonCount(3, 'available_versions');
+
+        // 2. Pull versi Pergeseran 1 yang Disetujui & Seimbang dari luar Mode Pergeseran -> otomatis disetujui di Riwayat Pergeseran ke-1
+        $pullBalanced = $this->actingAs($this->bendahara)
+            ->from("/rkas/{$this->penganggaran->id}")
+            ->post("/rkas/{$this->penganggaran->id}/pull-arkas", [
+                'mode' => 'reconcile',
+                'id_anggaran' => 'ver-1',
+            ]);
+        $pullBalanced->assertSessionHasNoErrors();
+        $pullBalanced->assertSessionHas('arkas_sync_report', fn (array $r) => $r['pergeseran_sync_status'] === 'recorded_approved'
+            && $r['pergeseran_urutan'] === 1);
+
+        $this->assertDatabaseHas('rkas', ['id' => $rowA->id, 'bulan' => 'April']);
+        $this->assertDatabaseHas('rkas_pergeserans', [
+            'variant' => 'reguler',
+            'scope' => RkasPergeseran::SCOPE_RKAS,
+            'penganggaran_id' => $this->penganggaran->id,
+            'urutan' => 1,
+            'status' => RkasPergeseran::STATUS_DISETUJUI,
+        ]);
+
+        // 3. Pull versi Pergeseran 2 (Draf & Tidak Seimbang) -> otomatis buka sesi `aktif` ke-2, dan Batalkan memulihkan bulan April & vol 2!
+        $pullDraft = $this->actingAs($this->bendahara)
+            ->from("/rkas/{$this->penganggaran->id}")
+            ->post("/rkas/{$this->penganggaran->id}/pull-arkas", [
+                'mode' => 'reconcile',
+                'id_anggaran' => 'ver-2',
+            ]);
+        $pullDraft->assertSessionHasNoErrors();
+        $pullDraft->assertSessionHas('arkas_sync_report', fn (array $r) => $r['pergeseran_sync_status'] === 'opened_active_review'
+            && $r['pergeseran_urutan'] === 2);
+
+        $this->assertDatabaseHas('rkas', ['id' => $rowA->id, 'bulan' => 'Mei', 'jumlah' => 3]);
+        $this->assertDatabaseHas('rkas_pergeserans', [
+            'variant' => 'reguler',
+            'scope' => RkasPergeseran::SCOPE_RKAS,
+            'penganggaran_id' => $this->penganggaran->id,
+            'urutan' => 2,
+            'status' => RkasPergeseran::STATUS_AKTIF,
+        ]);
+
+        // 4. Saat Mode Pergeseran ke-2 sudah aktif, Tarik Pergeseran ARKAS mengisi draft sesi ke-2 tanpa membuat sesi baru
+        $pullIntoActive = $this->actingAs($this->bendahara)
+            ->from("/rkas/{$this->penganggaran->id}")
+            ->post("/rkas/{$this->penganggaran->id}/pull-arkas", [
+                'mode' => 'reconcile',
+                'prefer_pergeseran' => true,
+            ]);
+        $pullIntoActive->assertSessionHasNoErrors();
+        $pullIntoActive->assertSessionHas('arkas_sync_report', fn (array $r) => $r['pergeseran_sync_status'] === 'in_active_draft'
+            && $r['pergeseran_urutan'] === 2);
+        $this->assertDatabaseHas('rkas', ['id' => $rowA->id, 'bulan' => 'April', 'jumlah' => 2]);
+        $this->assertEquals(2, RkasPergeseran::where('penganggaran_id', $this->penganggaran->id)->count());
+
+        // 5. Batalkan sesi aktif ke-2 -> rollback ke snapshot sebelum pull ver-2 (bulan April, vol 2)
+        $this->actingAs($this->bendahara)
+            ->post("/rkas/{$this->penganggaran->id}/pergeseran/cancel")
+            ->assertRedirect();
+        $this->assertDatabaseHas('rkas_pergeserans', [
+            'penganggaran_id' => $this->penganggaran->id,
+            'urutan' => 2,
+            'status' => RkasPergeseran::STATUS_DIBATALKAN,
+        ]);
+        $this->assertDatabaseHas('rkas', ['id' => $rowA->id, 'bulan' => 'April', 'jumlah' => 2]);
     }
 }

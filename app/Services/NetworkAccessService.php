@@ -41,6 +41,18 @@ class NetworkAccessService
             } catch (\Throwable) {
                 // Ignore if ipconfig is blocked
             }
+        } else {
+            $process = new Process(['hostname', '-I']);
+            $process->setTimeout(5);
+            try {
+                $process->run();
+                if ($process->isSuccessful()) {
+                    $tokens = preg_split('/\s+/', trim($process->getOutput())) ?: [];
+                    $ips = array_merge($ips, $tokens);
+                }
+            } catch (\Throwable) {
+                // Ignore if hostname -I is unavailable
+            }
         }
 
         $filtered = [];
@@ -243,12 +255,21 @@ class NetworkAccessService
     {
         $port = $this->detectActivePort($request);
         $envPath = app()->environmentFilePath();
-        $programData = getenv('ProgramData') ?: ($_SERVER['ProgramData'] ?? 'C:\ProgramData');
-        $secureDir = rtrim($programData, '\\/').DIRECTORY_SEPARATOR.'SIKAS';
-        $isProgramDataEnv = str_starts_with(
-            strtolower(str_replace('/', '\\', $envPath)),
-            strtolower(str_replace('/', '\\', $secureDir))
-        );
+
+        if (PHP_OS_FAMILY === 'Windows') {
+            $programData = getenv('ProgramData') ?: ($_SERVER['ProgramData'] ?? 'C:\ProgramData');
+            $secureDir = rtrim($programData, '\\/').DIRECTORY_SEPARATOR.'SIKAS';
+            $isProgramDataEnv = str_starts_with(
+                strtolower(str_replace('/', '\\', $envPath)),
+                strtolower(str_replace('/', '\\', $secureDir))
+            );
+            $envLocation = $isProgramDataEnv ? 'programdata' : 'root';
+        } else {
+            $linuxSecureDir = rtrim((string) (getenv('SIKAS_SECURE_ENV_DIR') ?: ($_SERVER['SIKAS_SECURE_ENV_DIR'] ?? '/etc/newsikas')), '\\/');
+            $normalizedEnv = str_replace('\\', '/', $envPath);
+            $normalizedSecure = str_replace('\\', '/', $linuxSecureDir);
+            $envLocation = ($normalizedSecure !== '' && str_starts_with($normalizedEnv, $normalizedSecure)) ? 'system' : 'root';
+        }
 
         return [
             'port' => $port,
@@ -257,7 +278,7 @@ class NetworkAccessService
             'app_url' => (string) config('app.url', 'http://localhost'),
             'force_https' => (bool) config('app.force_https', false),
             'trusted_proxies' => (string) config('trustedproxy.proxies', '*'),
-            'env_location' => $isProgramDataEnv ? 'programdata' : 'root',
+            'env_location' => $envLocation,
             'firewall' => $this->getFirewallStatus($port),
         ];
     }

@@ -35,6 +35,9 @@ class RecordUserActivity
         'backup.auto-retry-cloud',
         'activity-logs.prune',
         'backup.restore-progress',
+        'backup.restore-chunk.upload',
+        'backup.browse-restore-files',
+        'backup.storage-health',
         'system-update.progress',
     ];
 

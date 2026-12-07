@@ -72,6 +72,7 @@ const VARIANT_CHOICES = [
     { key: 'kinerja', label: 'BOSP Kinerja', prefix: 'kinerja-', tone: 'violet' as IconTileTone },
     { key: 'silpa', label: 'SiLPA Reguler', prefix: 'silpa-', tone: 'sky' as IconTileTone },
     { key: 'kinerja_silpa', label: 'SiLPA Kinerja', prefix: 'kinerja-silpa-', tone: 'amber' as IconTileTone },
+    { key: 'bosda', label: 'BOS Daerah', prefix: 'bosda-', tone: 'emerald' as IconTileTone },
 ];
 
 const PROGRAM_TONES: IconTileTone[] = ['mint', 'violet', 'sky', 'amber', 'peach', 'rose'];

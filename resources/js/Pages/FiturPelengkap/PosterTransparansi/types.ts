@@ -64,8 +64,10 @@ export interface PosterData {
     penanggung_jawab: {
         kepala_sekolah: string;
         nip_kepala_sekolah?: string;
+        jenis_nip_kepala_sekolah?: string;
         bendahara: string;
         nip_bendahara?: string;
+        jenis_nip_bendahara?: string;
         komite: string;
     };
 }

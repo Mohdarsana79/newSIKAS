@@ -273,14 +273,14 @@ export default function TabRkaBulanan({ anggaran, rkaBulananData, months, select
                                                 <p className="mb-1">Mengetahui,</p>
                                                 <p className="mb-20">Kepala Sekolah,</p>
                                                 <p className="font-bold underline uppercase">{anggaran.kepala_sekolah || '-'}</p>
-                                                <p>NIP. {anggaran.nip_kepala_sekolah || '-'}</p>
+                                                <p>{anggaran.jenis_nip_kepala_sekolah || 'NIP'}. {anggaran.nip_kepala_sekolah || '-'}</p>
                                             </div>
 
                                             <div className="text-center">
                                                 <p className="mb-1">{anggaran.sekolah?.kecamatan || '...'}, {formatDateSafe(anggaran.tanggal_perubahan, 'd MMMM yyyy')}</p>
                                                 <p className="mb-20">Bendahara,</p>
                                                 <p className="font-bold underline uppercase">{anggaran.bendahara || '-'}</p>
-                                                <p>NIP. {anggaran.nip_bendahara || '-'}</p>
+                                                <p>{anggaran.jenis_nip_bendahara || 'NIP'}. {anggaran.nip_bendahara || '-'}</p>
                                             </div>
                                         </div>
                                     </div>

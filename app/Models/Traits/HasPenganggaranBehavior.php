@@ -4,6 +4,7 @@ namespace App\Models\Traits;
 
 use App\Models\SekolahProfile;
 use App\Models\User;
+use App\Support\OfficialIdLabel;
 use Carbon\Carbon;
 
 /**
@@ -68,7 +69,9 @@ trait HasPenganggaranBehavior
             'sk_bendahara',
             'komite',
             'nip_kepala_sekolah',
+            'jenis_nip_kepala_sekolah',
             'nip_bendahara',
+            'jenis_nip_bendahara',
             'tanggal_cetak',
             'tanggal_perubahan',
             'tanggal_sk_kepala_sekolah',
@@ -110,6 +113,26 @@ trait HasPenganggaranBehavior
             'disahkan_otomatis_perubahan' => 'boolean',
             'tanggal_persetujuan_perubahan' => 'datetime',
         ]);
+    }
+
+    public function resolveJenisNipKepalaSekolah(): string
+    {
+        return OfficialIdLabel::normalize($this->jenis_nip_kepala_sekolah ?? null);
+    }
+
+    public function resolveJenisNipBendahara(): string
+    {
+        return OfficialIdLabel::normalize($this->jenis_nip_bendahara ?? null);
+    }
+
+    public function formatNipKepalaSekolah(string $fallback = '-'): string
+    {
+        return OfficialIdLabel::format($this->jenis_nip_kepala_sekolah ?? null, $this->nip_kepala_sekolah ?? null, $fallback);
+    }
+
+    public function formatNipBendahara(string $fallback = '-'): string
+    {
+        return OfficialIdLabel::format($this->jenis_nip_bendahara ?? null, $this->nip_bendahara ?? null, $fallback);
     }
 
     // ─── Relationships ─────────────────────────────────────────────

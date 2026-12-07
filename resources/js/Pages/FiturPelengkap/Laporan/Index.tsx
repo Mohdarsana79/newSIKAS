@@ -13,12 +13,14 @@ export default function Index({ auth }: { auth: any }) {
     if (routePrefix === 'silpa-') activeTab = 'silpa';
     else if (routePrefix === 'kinerja-') activeTab = 'kinerja';
     else if (routePrefix === 'kinerja-silpa-') activeTab = 'kinerja_silpa';
+    else if (routePrefix === 'bosda-') activeTab = 'bosda';
 
     const variantOptions = [
         { key: 'reguler', shortLabel: 'Reguler', label: 'BOSP Reguler', routeName: 'laporan.index' },
         { key: 'kinerja', shortLabel: 'Kinerja', label: 'BOSP Kinerja', routeName: 'kinerja-laporan.index' },
         { key: 'silpa', shortLabel: 'SiLPA Reg', label: 'SiLPA BOSP Reguler', routeName: 'silpa-laporan.index' },
         { key: 'kinerja_silpa', shortLabel: 'SiLPA Kin', label: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-laporan.index' },
+        { key: 'bosda', shortLabel: 'BOSDA', label: 'BOS Daerah', routeName: 'bosda-laporan.index' },
     ];
 
     return (

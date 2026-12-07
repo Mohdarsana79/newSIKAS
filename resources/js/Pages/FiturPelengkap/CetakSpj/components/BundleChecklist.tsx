@@ -22,18 +22,14 @@ import type {
     SpjChapterManifest,
     SpjDocumentItemManifest,
     SpjItemPrintSettings,
-    SpjSp2bMode,
 } from '../types';
 
 interface BundleChecklistProps {
     orderedChapters: SpjChapterManifest[];
     bundleConfig: SpjBundleConfig;
     libreOfficeAvailable: boolean;
-    isFetchingManifest?: boolean;
     onToggleItem: (itemKey: string, enabled: boolean) => void;
     onToggleChapterAll: (chapter: SpjChapterManifest, enabled: boolean) => void;
-    onSelectTemplate: (itemKey: string, templateId: string) => void;
-    onChangeSp2bMode: (mode: SpjSp2bMode) => void;
     onOpenItemSettings: (chapter: SpjChapterManifest, item: SpjDocumentItemManifest) => void;
     onMoveChapter: (chapterKey: string, direction: 'up' | 'down') => void;
     onMoveItem: (chapterKey: string, itemKey: string, direction: 'up' | 'down') => void;
@@ -63,11 +59,8 @@ export default function BundleChecklist({
     orderedChapters,
     bundleConfig,
     libreOfficeAvailable,
-    isFetchingManifest = false,
     onToggleItem,
     onToggleChapterAll,
-    onSelectTemplate,
-    onChangeSp2bMode,
     onOpenItemSettings,
     onMoveChapter,
     onMoveItem,
@@ -474,8 +467,23 @@ export default function BundleChecklist({
                                             const isCustomDocx = Boolean(selectedTplMeta?.is_custom);
                                             const previewUrl = resolvePreviewUrl(item, isCustomDocx);
                                             const effectiveSettings = getEffectiveSettings(item);
+                                            const hasTemplateChoices =
+                                                item.available_templates.length > 1 ||
+                                                (item.chapter_key === 'penganggaran' &&
+                                                    item.available_templates.length > 0);
+                                            const hasSp2bModes = Boolean(
+                                                item.sp2b_mode_options && item.sp2b_mode_options.length > 0,
+                                            );
+                                            const activeSp2bMeta = hasSp2bModes
+                                                ? item.sp2b_mode_options?.find(
+                                                      (opt) => opt.id === (item.sp2b_active_mode ?? 'tahap'),
+                                                  )
+                                                : undefined;
+                                            const hasNonDefaultTemplate =
+                                                hasTemplateChoices && selectedTpl !== item.default_template;
                                             const hasCustomSettings =
-                                                !isCustomDocx && !item.is_external && isCustomPrintSetting(item);
+                                                (!isCustomDocx && !item.is_external && isCustomPrintSetting(item)) ||
+                                                hasNonDefaultTemplate;
                                             const showLibreWarning = isCustomDocx && !libreOfficeAvailable;
 
                                             return (
@@ -538,7 +546,7 @@ export default function BundleChecklist({
                                                                                 ? 'bg-brand-100 text-brand-700 ring-1 ring-brand-300/80 hover:bg-brand-200/70 dark:bg-lime-400/15 dark:text-lime-300 dark:ring-lime-400/30 dark:hover:bg-lime-400/25'
                                                                                 : 'bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-800 dark:bg-white/[0.06] dark:text-slate-400 dark:hover:bg-white/[0.12] dark:hover:text-slate-200'
                                                                         }`}
-                                                                        title="Klik untuk ubah ukuran kertas, orientasi, dan font item ini"
+                                                                        title="Klik untuk ubah ukuran kertas, orientasi, font, atau versi dokumen"
                                                                     >
                                                                         <span>
                                                                             {effectiveSettings.paper_size} ·{' '}
@@ -550,6 +558,40 @@ export default function BundleChecklist({
                                                                     <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-slate-500 dark:bg-white/[0.06] dark:text-slate-400">
                                                                         {isCustomDocx ? 'LAYOUT DOCX' : 'PDF ASLI'}
                                                                     </span>
+                                                                )}
+
+                                                                {hasTemplateChoices && selectedTplMeta && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            onOpenItemSettings(chapter, item)
+                                                                        }
+                                                                        className={`inline-flex min-h-[28px] max-w-[230px] items-center gap-1 truncate rounded-md px-2 py-0.5 text-[10px] font-bold transition sm:min-h-0 sm:px-1.5 sm:text-[9.5px] ${
+                                                                            hasNonDefaultTemplate
+                                                                                ? 'bg-brand-100 text-brand-700 ring-1 ring-brand-300/80 hover:bg-brand-200/70 dark:bg-lime-400/15 dark:text-lime-300 dark:ring-lime-400/30 dark:hover:bg-lime-400/25'
+                                                                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-800 dark:bg-white/[0.06] dark:text-slate-300 dark:hover:bg-white/[0.12] dark:hover:text-white'
+                                                                        }`}
+                                                                        title="Klik Pengaturan untuk mengganti versi / format dokumen"
+                                                                    >
+                                                                        <span className="truncate">
+                                                                            {selectedTplMeta.label}
+                                                                        </span>
+                                                                    </button>
+                                                                )}
+
+                                                                {activeSp2bMeta && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() =>
+                                                                            onOpenItemSettings(chapter, item)
+                                                                        }
+                                                                        className="inline-flex min-h-[28px] items-center gap-1 rounded-md bg-brand-100/80 px-2 py-0.5 text-[10px] font-bold text-brand-700 transition hover:bg-brand-200/70 sm:min-h-0 sm:px-1.5 sm:text-[9.5px] dark:bg-lime-400/15 dark:text-lime-300 dark:hover:bg-lime-400/25"
+                                                                        title="Klik Pengaturan untuk mengganti mode periode SP2B"
+                                                                    >
+                                                                        <span>
+                                                                            {activeSp2bMeta.label} ({activeSp2bMeta.count} dok)
+                                                                        </span>
+                                                                    </button>
                                                                 )}
                                                             </div>
 
@@ -573,49 +615,8 @@ export default function BundleChecklist({
                                                         </div>
                                                     </div>
 
-                                                    {/* Right Controls: SP2B mode + Template picker + settings + preview + reorder */}
+                                                    {/* Right Controls: settings + preview + reorder */}
                                                     <div className="flex flex-wrap items-center gap-1.5 pl-8 sm:pl-0">
-                                                        {item.sp2b_mode_options &&
-                                                            item.sp2b_mode_options.length > 0 && (
-                                                                <select
-                                                                    value={item.sp2b_active_mode ?? 'tahap'}
-                                                                    disabled={isFetchingManifest}
-                                                                    aria-label="Mode periode SP2B"
-                                                                    onChange={(e) =>
-                                                                        onChangeSp2bMode(
-                                                                            e.target.value as SpjSp2bMode,
-                                                                        )
-                                                                    }
-                                                                    className="min-h-[40px] w-full rounded-xl border border-brand-200/90 bg-brand-50/70 py-1.5 pl-2.5 pr-8 text-[11px] font-bold text-brand-700 focus:border-brand-500 focus:ring-brand-500/30 disabled:opacity-50 sm:min-h-0 sm:w-auto sm:max-w-[195px] dark:border-lime-400/30 dark:bg-lime-400/10 dark:text-lime-300 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
-                                                                >
-                                                                    {item.sp2b_mode_options.map((opt) => (
-                                                                        <option key={opt.id} value={opt.id}>
-                                                                            {opt.label} ({opt.count} dok)
-                                                                        </option>
-                                                                    ))}
-                                                                </select>
-                                                            )}
-
-                                                        {(item.available_templates.length > 1 ||
-                                                            (item.chapter_key === 'penganggaran' &&
-                                                                item.available_templates.length > 0)) && (
-                                                            <select
-                                                                value={selectedTpl}
-                                                                disabled={!hasChunks}
-                                                                aria-label={`Versi dokumen ${item.label}`}
-                                                                onChange={(e) =>
-                                                                    onSelectTemplate(item.key, e.target.value)
-                                                                }
-                                                                className="min-h-[40px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 py-1.5 pl-2.5 pr-8 text-[11px] font-semibold text-slate-700 focus:border-brand-500 focus:ring-brand-500/30 disabled:opacity-45 sm:min-h-0 sm:w-auto sm:max-w-[250px] dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
-                                                            >
-                                                                {item.available_templates.map((tpl) => (
-                                                                    <option key={tpl.id} value={tpl.id}>
-                                                                        {tpl.label}
-                                                                    </option>
-                                                                ))}
-                                                            </select>
-                                                        )}
-
                                                         <button
                                                             type="button"
                                                             onClick={() => onOpenItemSettings(chapter, item)}
@@ -624,7 +625,7 @@ export default function BundleChecklist({
                                                                     ? 'border-brand-300 bg-brand-50 text-brand-700 hover:bg-brand-100 dark:border-lime-400/35 dark:bg-lime-400/15 dark:text-lime-300 dark:hover:bg-lime-400/25'
                                                                     : 'border-slate-200/90 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200 dark:hover:border-lime-400/40 dark:hover:bg-white/[0.08] dark:hover:text-lime-300'
                                                             }`}
-                                                            title="Pengaturan Kertas, Orientasi & Ukuran Font"
+                                                            title="Pengaturan Versi, Format, Kertas, Orientasi & Ukuran Font"
                                                         >
                                                             <Settings className="h-3.5 w-3.5" />
                                                             <span className="sm:hidden xl:inline">Pengaturan</span>

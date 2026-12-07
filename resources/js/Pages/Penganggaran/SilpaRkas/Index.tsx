@@ -1,5 +1,6 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, useForm, router } from '@inertiajs/react';
+import usePermission from '@/Hooks/usePermission';
 import DangerButton from '@/Components/DangerButton';
 import PrimaryButton from '@/Components/PrimaryButton';
 import SecondaryButton from '@/Components/SecondaryButton';
@@ -71,6 +72,8 @@ interface Props extends Record<string, unknown> {
 }
 
 export default function Index({ auth, anggaran, items, months, kegiatanOptions, rekeningOptions }: PageProps<Props>) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('penganggaran');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
     const [isDetailModal2Open, setIsDetailModal2Open] = useState(false);
@@ -219,7 +222,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
     };
 
     const handleDeleteGroup = () => {
-        if (!editId) return;
+        if (!canWrite || !editId) return;
 
         // Validasi instan: jika ada bulan yang sudah dibelanjakan
         const hasSpent = data.alokasi.some(a => (a.spent || 0) > 0);
@@ -233,7 +236,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
     };
 
     const confirmDelete = () => {
-        if (!editId) return;
+        if (!canWrite || !editId) return;
 
         router.delete(route('silpa-rkas.destroyGroup'), {
             data: { id: editId },
@@ -253,6 +256,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
 
         // Validasi Input Kosong pada Card Bulan
         const hasEmptyAllocation = data.alokasi.some(a => !a.quantity || !a.unit);
@@ -399,20 +403,22 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                     }
                     actions={
                         <>
-                            <PrimaryButton
-                                onClick={() => {
-                                    reset();
-                                    setIsEditMode(false);
-                                    setIsSisipMode(false);
-                                    setEditId(null);
-                                    setIsModalOpen(true);
-                                }}
-                            >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                                </svg>
-                                Tambah Data
-                            </PrimaryButton>
+                            {canWrite && (
+                                <PrimaryButton
+                                    onClick={() => {
+                                        reset();
+                                        setIsEditMode(false);
+                                        setIsSisipMode(false);
+                                        setEditId(null);
+                                        setIsModalOpen(true);
+                                    }}
+                                >
+                                    <svg className="w-4 h-4" fill="none" viewBox="0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                    </svg>
+                                    Tambah Data
+                                </PrimaryButton>
+                            )}
                             <Link
                                 href={route('silpa-rkas.summary', anggaran.id)}
                                 className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-900 px-3.5 py-2.5 text-[11px] font-extrabold text-white shadow-pill transition hover:-translate-y-0.5 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100"
@@ -654,7 +660,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                                     </button>
                                                                 </Dropdown.Trigger>
                                                                 <Dropdown.Content contentClasses="p-1">
-                                                                    {!isBelanja && !anggaran.has_perubahan && (
+                                                                    {canWrite && !isBelanja && !anggaran.has_perubahan && (
                                                                         <button
                                                                             type="button"
                                                                             onClick={(e) => {
@@ -685,7 +691,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                                         </svg>
                                                                         Detail
                                                                     </button>
-                                                                    {!isBelanja && !anggaran.has_perubahan && (
+                                                                    {canWrite && !isBelanja && !anggaran.has_perubahan && (
                                                                         <Dropdown.Link as="button" href="#" onClick={(e) => {
                                                                             e.preventDefault();
                                                                             handleSisip(item.id);
@@ -721,7 +727,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
             </div>
 
             {/* Modal Tambah RKAS */}
-            <Modal show={isModalOpen} onClose={() => { if (!isAlertModalOpen && !isDeleteModalOpen) closeModal(); }} maxWidth="2xl">
+            <Modal show={canWrite && isModalOpen} onClose={() => { if (!isAlertModalOpen && !isDeleteModalOpen) closeModal(); }} maxWidth="2xl">
                 <div className="relative overflow-hidden">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-brand-500/10 blur-3xl dark:bg-brand-500/[0.08]" />
                     <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">

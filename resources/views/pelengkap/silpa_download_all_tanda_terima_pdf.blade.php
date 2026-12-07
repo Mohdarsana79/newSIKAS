@@ -226,7 +226,7 @@
     @foreach($tandaTerimas as $index => $item)
     @if ($sekolah && $sekolah->kop_surat)
     <div class="header">
-        <img src="{{ public_path('storage/' . $sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
+        <img src="{{ \App\Services\ExternalStorageService::publicImageDataUriForPdf($sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
         @include('partials.kop_border', ['border' => $sekolah->kop_border ?? 'double'])
     </div>
     @endif
@@ -252,7 +252,7 @@
                         <tr>
                             <td>Uraian</td>
                             <td>:</td>
-                            <td colspan="2">{{ $item['bukuKasUmum']->uraian_opsional ?? '-' }}</td>
+                            <td colspan="2">{{ ($item['bukuKasUmum']?->uraian_opsional ?: $item['bukuKasUmum']?->uraian) ?? '-' }}</td>
                             <td></td>
                         </tr>
                         <tr>
@@ -317,7 +317,7 @@
                             {{ $item['penganggaran']->kepala_sekolah ?? '-' }}
                         </div>
                         <div class="signature-nip">
-                            NIP. {{ $item['penganggaran']->nip_kepala_sekolah ?? '-' }}
+                            {{ $item['penganggaran']->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $item['penganggaran']->nip_kepala_sekolah ?? '-' }}
                         </div>
                     </td>
                     <td style="font-size: {{ $fontSize ?? '10pt' }};">
@@ -327,7 +327,7 @@
                             {{ $item['penganggaran']->bendahara ?? '-' }}
                         </div>
                         <div class="signature-nip">
-                            NIP. {{ $item['penganggaran']->nip_bendahara ?? '-' }}
+                            {{ $item['penganggaran']->jenis_nip_bendahara ?? 'NIP' }}. {{ $item['penganggaran']->nip_bendahara ?? '-' }}
                         </div>
                     </td>
                 </tr>

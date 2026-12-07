@@ -7,7 +7,7 @@
   1. Alur kerja setara penuh dengan **BOSP Reguler**, dengan isolasi tabel/model paralel (`bosda_*` × 19 tabel & 19 model) melalui sumber kebenaran tunggal [VariantConfig.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Config/VariantConfig.php).
   2. **Tanpa penarikan/pengecekan data dari database ARKAS** pada Penganggaran, RKAS, RKAS Perubahan, Penerimaan Dana, dan BKU (diblokir di backend & disembunyikan di frontend).
   3. **Tetap terhubung penuh dengan Data Master & Tools lokal**: Kode Kegiatan (mewarisi `reguler` & `semua` + dukungan tag khusus `bosda`), Rekening Belanja, Arkas Tools (katalog SSH & batas atas harga), dan Data Pegawai / PTK.
-  4. **Skema Pencairan Fleksibel per Tahun Anggaran**: mendukung mode **`2 Tahap`** (`Tahap 1` & `Tahap 2`) maupun **`4 Tahap / Triwulan`** (`Triwulan 1` s.d. `Triwulan 4`), lengkap dengan **Saldo Awal** pada periode pertama, kuncian BKU sesuai skema, serta tampilan RKAS dan Laporan (`SPMTH`, `SPTJ`, `SP2B`) yang adaptif.
+  4. **Skema 2 Tahap identik BOSP Reguler**: menggunakan **Tahap 1** (`BOS Daerah Tahap 1`, Jan–Jun + **Saldo Awal** carryover) dan **Tahap 2** (`BOS Daerah Tahap 2`, Jul–Des), dengan kuncian BKU per tahap, RKAS Perubahan setelah tutup buku Juni, serta RKAS dan Laporan (`SPMTH`, `SPTJ`, `SP2B`) berbasis Tahap 1 & 2 (`'1'`, `'2'`).
 
 ---
 
@@ -19,28 +19,16 @@
 - **Label Resmi UI & Cetakan PDF/Excel (`VariantConfig::title('bosda')`):** `'BOS Daerah'`
 - **Posisi Tab Navigasi:** Menggantikan tab placeholder `'Lainnya'` di [Penganggaran/Index.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penganggaran/Index.tsx#L226) dan [Penatausahaan/Index.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penatausahaan/Index.tsx#L419) menjadi tab langsung **`BOS Daerah`**, serta ditambahkan pada seluruh halaman varian desktop & mobile (`Dashboard`, `Kwitansi`, `Tanda Terima`, `BAST`, `Surat Pesanan`, `Dokumen`, `Laporan`, `Poster Transparansi`, `Cetak SPJ`, `Portal Transparansi`, `Ctrl+K`, dan `MobileAppLauncherSheet`).
 
-### 1.2 Skema Pencairan BOS Daerah (`skema_pencairan`)
-Setiap record tahun anggaran pada `bosda_penganggarans` menyimpan kolom `skema_pencairan`:
-- **`dua_tahap` (default — 2 Tahap):**
-  - Opsi `sumber_dana` Penerimaan Dana: `['BOS Daerah Tahap 1', 'BOS Daerah Tahap 2']`.
-  - Opsi input **Saldo Awal (carryover)** berlaku pada `'BOS Daerah Tahap 1'`.
-  - **Kuncian BKU Bulanan:**
-    - Januari–Juni terbuka setelah `'BOS Daerah Tahap 1'` tercatat (dan bulan sebelumnya tutup BKU + pajak terlapor).
-    - Juli–Desember terbuka setelah `'BOS Daerah Tahap 2'` tercatat (selain bulan Juni tutup BKU).
-- **`triwulan` (4 Tahap / Triwulan):**
-  - Opsi `sumber_dana` Penerimaan Dana: `['BOS Daerah Triwulan 1', 'BOS Daerah Triwulan 2', 'BOS Daerah Triwulan 3', 'BOS Daerah Triwulan 4']`.
-  - Opsi input **Saldo Awal (carryover)** berlaku pada `'BOS Daerah Triwulan 1'`.
-  - **Kuncian BKU Bulanan (per 3 bulan):**
-    - Januari–Maret (TW 1): mensyaratkan `'BOS Daerah Triwulan 1'` tercatat.
-    - April–Juni (TW 2): mensyaratkan `'BOS Daerah Triwulan 2'` tercatat (dan BKU Maret tutup).
-    - Juli–September (TW 3): mensyaratkan `'BOS Daerah Triwulan 3'` tercatat (dan BKU Juni tutup).
-    - Oktober–Desember (TW 4): mensyaratkan `'BOS Daerah Triwulan 4'` tercatat (dan BKU September tutup).
-- **Kunci Ubah Skema:** `skema_pencairan` dapat dipilih saat membuat Penganggaran BOS Daerah dan masih boleh diubah lewat tombol Edit Anggaran **selama belum ada satu pun data Penerimaan Dana** pada tahun anggaran tersebut. Jika sudah ada Penerimaan Dana, field `skema_pencairan` dikunci (`disabled` di UI & ditolak validasi backend HTTP 422 jika diubah).
+### 1.2 Skema Pencairan BOS Daerah (2 Tahap)
+Mekanisme pencairan `bosda` berjalan persis seperti **BOSP Reguler** (tanpa triwulan):
+- Opsi `sumber_dana` Penerimaan Dana: `['BOS Daerah Tahap 1', 'BOS Daerah Tahap 2']`.
+- Opsi input **Saldo Awal (carryover)** berlaku pada `'BOS Daerah Tahap 1'`.
+- **Kuncian BKU Bulanan:**
+  - Januari–Juni terbuka setelah `'BOS Daerah Tahap 1'` tercatat (dan bulan sebelumnya tutup BKU + pajak terlapor).
+  - Juli–Desember terbuka setelah `'BOS Daerah Tahap 2'` tercatat (selain bulan Juni tutup BKU).
 
 ### 1.3 Aturan RKAS, RKAS Perubahan & Pergeseran
-- **Tampilan Ringkasan & RKA Tahapan:**
-  - Jika `skema_pencairan === 'dua_tahap'`, ringkasan RKAS menampilkan 2 periode (`Tahap 1: Jan–Jun`, `Tahap 2: Jul–Des`) dengan acuan porsi 50%/50%.
-  - Jika `skema_pencairan === 'triwulan'`, ringkasan RKAS dan tab RKA Tahapan menampilkan 4 periode (`Triwulan 1: Jan–Mar`, `Triwulan 2: Apr–Jun`, `Triwulan 3: Jul–Sep`, `Triwulan 4: Okt–Des`) dengan acuan porsi 25% per triwulan.
+- **Tampilan Ringkasan & RKA Tahapan:** Menampilkan 2 periode (`Tahap 1: Jan–Jun`, `Tahap 2: Jul–Des`) dengan acuan porsi 50%/50%, identik dengan BOSP Reguler.
 - **RKAS Perubahan:** Dapat dibuat setelah BKU bulan **Juni** ditutup (`juni_bku_closed === true`), selaras siklus P-APBD tengah tahun dan BOSP Reguler. Revisi anggaran sebelum Perubahan tetap memakai fitur **Pergeseran** (`rkas_pergeserans`).
 - **Telaah & Pengesahan Kepala Sekolah:** Berjalan penuh untuk RKAS Awal maupun RKAS Perubahan melalui [PenganggaranApprovalService.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Services/PenganggaranApprovalService.php) dan [RkasReviewController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/RkasReviewController.php).
 
@@ -62,7 +50,7 @@ Dibuat 1 file migrasi terpadu `database/migrations/2026_11_30_000001_create_bosd
 
 | # | Nama Tabel | Model Eloquent | Catatan Khusus Skema |
 |---|---|---|---|
-| 1 | `bosda_penganggarans` | `App\Models\BosdaPenganggaran` | Identik `penganggarans` + kolom `skema_pencairan` (`string(20)->default('dua_tahap')`), lengkap kolom `trk_saldo_awal` dan workflow approval murni & perubahan |
+| 1 | `bosda_penganggarans` | `App\Models\BosdaPenganggaran` | Identik `penganggarans`, lengkap kolom `trk_saldo_awal` dan workflow approval murni & perubahan |
 | 2 | `bosda_rkas` | `App\Models\BosdaRkas` | FK `bosda_penganggaran_id`, kolom `uraian_arkas`, `id_barang_arkas`, `uraian_gabungan`, kolom penerima/pajak/kwitansi |
 | 3 | `bosda_rkas_perubahans` | `App\Models\BosdaRkasPerubahan` | Skema identik `bosda_rkas` |
 | 4 | `bosda_rekaman_perubahans` | `App\Models\BosdaRekamanPerubahan` | Log perubahan RKAS Perubahan (`action`, `description`, `old_data`, `new_data`) |
@@ -77,13 +65,13 @@ Dibuat 1 file migrasi terpadu `database/migrations/2026_11_30_000001_create_bosd
 | 13 | `bosda_dokumens` | `App\Models\BosdaDokumen` | FK `bosda_penganggaran_id`, `bosda_buku_kas_umum_id`, `nama_dokumen`, `link_drive` |
 | 14 | `bosda_basts` | `App\Models\BosdaBast` | Identik `basts` termasuk `custom_variables` (json) |
 | 15 | `bosda_surat_pesanans` | `App\Models\BosdaSuratPesanan` | Identik `surat_pesanans` termasuk `custom_variables` (json) |
-| 16 | `bosda_spmths` | `App\Models\BosdaSpmth` | Kolom `tahap` bertipe `string(16)` (mendukung `'1'`, `'2'`, `'tw1'`, `'tw2'`, `'tw3'`, `'tw4'`) + `custom_variables` |
-| 17 | `bosda_sptjs` | `App\Models\BosdaSptj` | Kolom `tahap` bertipe `string(16)` + `custom_variables` |
-| 18 | `bosda_sp2bs` | `App\Models\BosdaSp2b` | Kolom `tahap` bertipe `string(16)` + `jenis_periode` (`'tahap' \| 'triwulan' \| 'bulan'`) + `custom_variables` |
+| 16 | `bosda_spmths` | `App\Models\BosdaSpmth` | Kolom `tahap` bertipe `enum('tahap', ['1', '2'])` + `custom_variables` |
+| 17 | `bosda_sptjs` | `App\Models\BosdaSptj` | Kolom `tahap` bertipe `enum('tahap', ['1', '2'])` + `custom_variables` |
+| 18 | `bosda_sp2bs` | `App\Models\BosdaSp2b` | Kolom `tahap` bertipe `enum('tahap', ['1', '2'])` + `jenis_periode` (`'tahap' \| 'bulan'`) + `custom_variables` |
 | 19 | `bosda_lphs` | `App\Models\BosdaLph` | `semester` (`'1' \| '2'`) + 12 kolom anggaran/realisasi/selisih + `custom_variables` |
 
 ### 2.2 Konvensi Model & Shared Traits
-- `BosdaPenganggaran` memakai `HasPenganggaranBehavior` (dengan tambahan `'skema_pencairan'` pada `$fillable`), `BosdaRkas` memakai `HasRkasBehavior`, `BosdaBukuKasUmum` memakai `HasBukuKasUmumBehavior`, dan `BosdaPenerimaanDana` memakai `HasPenerimaanDanaBehavior`.
+- `BosdaPenganggaran` memakai `HasPenganggaranBehavior`, `BosdaRkas` memakai `HasRkasBehavior`, `BosdaBukuKasUmum` memakai `HasBukuKasUmumBehavior`, dan `BosdaPenerimaanDana` memakai `HasPenerimaanDanaBehavior`.
 - **Aturan Wajib Relasi Eloquent:** Seluruh method relasi standar (`penganggaran()`, `bukuKasUmum()`, `penerimaanDana()`, `bkuUraianDetail()`, `uraianDetail()`, `rkas()`, `rkasPerubahan()`) pada 19 model `Bosda*` **wajib meneruskan nama kolom FK `bosda_*` secara eksplisit** sebagai argumen kedua `belongsTo`/`hasMany`/`hasOne` agar seluruh service generik (Kwitansi, SPJ Custom Template, Cetak SPJ, SK & Surat) bekerja tanpa perlu percabangan.
 
 ---
@@ -92,10 +80,7 @@ Dibuat 1 file migrasi terpadu `database/migrations/2026_11_30_000001_create_bosd
 
 ### 3.1 Pembaruan [VariantConfig.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Config/VariantConfig.php)
 1. Tambahkan konstanta `public const BOSDA = 'bosda';` dan masukkan ke `VARIANTS`.
-2. Tambahkan konstanta skema pencairan:
-   - `public const SKEMA_DUA_TAHAP = 'dua_tahap';`
-   - `public const SKEMA_TRIWULAN = 'triwulan';`
-3. Perbarui seluruh pemetaan `match ($variant)`:
+2. Perbarui seluruh pemetaan `match ($variant)`:
    - `penganggaranFk('bosda')` → `'bosda_penganggaran_id'`
    - `bkuFk('bosda')` → `'bosda_buku_kas_umum_id'`
    - `penerimaanDanaFk('bosda')` → `'bosda_penerimaan_dana_id'`
@@ -107,19 +92,15 @@ Dibuat 1 file migrasi terpadu `database/migrations/2026_11_30_000001_create_bosd
 4. **Helper ARKAS Guard:**
    - `supportsArkas(string $variant): bool` → mengembalikan `false` untuk `self::BOSDA`, `true` untuk 4 varian BOSP lainnya.
    - `arkasSumberDanaId(string $variant): ?int` → mengembalikan `null` untuk `self::BOSDA` (menghapus risiko `default => 1`).
-5. **Helper Skema Pencairan & Periode:**
-   - `sumberDanaOptions(string $variant, ?string $skema = null): array`:
-     - Untuk `BOSDA`: bila `$skema === self::SKEMA_TRIWULAN` mengembalikan `['BOS Daerah Triwulan 1', 'BOS Daerah Triwulan 2', 'BOS Daerah Triwulan 3', 'BOS Daerah Triwulan 4']`; selain itu `['BOS Daerah Tahap 1', 'BOS Daerah Tahap 2']`.
-   - `sumberDanaTahap1(string $variant, ?string $skema = null): ?string`:
-     - Untuk `BOSDA`: `'BOS Daerah Triwulan 1'` saat `triwulan`, `'BOS Daerah Tahap 1'` saat `dua_tahap`.
-   - `sumberDanaTahap2(string $variant, ?string $skema = null): ?string`:
-     - Untuk `BOSDA`: `null` saat `triwulan` (karena memakai kuncian 4-triwulan), `'BOS Daerah Tahap 2'` saat `dua_tahap`.
+5. **Helper Tahapan & Carryover:**
+   - `sumberDanaOptions(string $variant): array`:
+     - Untuk `BOSDA`: `['BOS Daerah Tahap 1', 'BOS Daerah Tahap 2']`.
+   - `sumberDanaTahap1(string $variant): ?string`:
+     - Untuk `BOSDA`: `'BOS Daerah Tahap 1'`.
+   - `sumberDanaTahap2(string $variant): ?string`:
+     - Untuk `BOSDA`: `'BOS Daerah Tahap 2'`.
    - `isInitialCarryoverStage(string $variant, ?string $sumberDana): bool`:
-     - Mengecek apakah string `$sumberDana` adalah tahap awal pembawa `saldo_awal` pada varian tersebut (`'Bosp Reguler Tahap 1'`, `'BOS Daerah Tahap 1'`, atau `'BOS Daerah Triwulan 1'`).
-   - `stageDateRange(string $tahap, int $tahun): array`:
-     - Mengembalikan `['start', 'end', 'start_month', 'end_month', 'prev_start', 'prev_end', 'label']` untuk nilai `'1'`, `'2'`, `'tw1'`, `'tw2'`, `'tw3'`, `'tw4'` agar konsisten lintas `SpmthController`, `SptjController`, `Sp2bController`, dan template PDF/DOCX.
-   - `getBulanGateMap(string $variant, ?string $skema = null): array`:
-     - Mengembalikan pemetaan bulan → `sumber_dana` yang wajib tercatat agar bulan tersebut terbuka (pada `bosda` mode `triwulan`: Jan–Mar → `Triwulan 1`, Apr–Jun → `Triwulan 2`, Jul–Sep → `Triwulan 3`, Okt–Des → `Triwulan 4`; pada `dua_tahap`: Jan–Jun → `Tahap 1`, Jul–Des → `Tahap 2`).
+     - Mengecek apakah string `$sumberDana` adalah tahap awal pembawa `saldo_awal` pada varian tersebut (`'Bosp Reguler Tahap 1'` atau `'BOS Daerah Tahap 1'`).
 
 ### 3.2 Pemblokiran 9 Endpoint ARKAS untuk `bosda`
 Seluruh endpoint cek/tarik ARKAS berikut mengembalikan respons aman (HTTP `422` untuk aksi `pull`, atau JSON `['exists' => false, 'unsupported_variant' => true]` untuk aksi `check`) ketika `! VariantConfig::supportsArkas($this->variant)`:
@@ -130,24 +111,20 @@ Seluruh endpoint cek/tarik ARKAS berikut mengembalikan respons aman (HTTP `422` 
 5. `BukuKasUmumController@checkArkasBkuYearly`, `checkArkasBkuMonthly`, `pullArkasBkuYearly`, `pullArkasBkuMonthly` ([BukuKasUmumController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/BukuKasUmumController.php#L3343-L3541)) — sekaligus menghapus duplikasi `getArkasSumberDanaId()`.
 6. `ArkasAiDiagnosticController` & `ArkasDiagnosticService` ([ArkasDiagnosticService.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Services/Ai/ArkasDiagnosticService.php#L536-L544)) — menolak diagnosa database ARKAS saat `variant === 'bosda'`.
 
-### 3.3 Penyesuaian Kuncian BKU, RKAS & Laporan untuk Mode 2 Tahap vs Triwulan
-- **Penatausahaan & Kuncian Bulan BKU ([PenatausahaanController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/PenatausahaanController.php#L58-L70), [PenerimaanDanaController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/PenerimaanDanaController.php#L51-L124)):**
-  - `Penganggaran` mengirimkan `skema_pencairan`, `sumber_dana_options`, `sumber_dana_tahap_1`, dan peta kuncian `unlocked_quarters` / `bulan_gate_status` per tahun anggaran.
-  - `PenerimaanDanaController::store` memvalidasi `sumber_dana` terhadap `VariantConfig::sumberDanaOptions($this->variant, $penganggaran->skema_pencairan)` dan mengizinkan `saldo_awal` pada `VariantConfig::sumberDanaTahap1($this->variant, $penganggaran->skema_pencairan)`.
-  - `BukuKasUmumController` juga menegakkan gate periode saat mengakses/menyimpan BKU pada bulan yang tahap/triwulannya belum masuk.
+### 3.3 Penyesuaian Kuncian BKU, RKAS & Laporan (2 Tahap)
+- **Penatausahaan & Kuncian Bulan BKU ([PenatausahaanController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/PenatausahaanController.php), [PenerimaanDanaController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/PenerimaanDanaController.php)):**
+  - `PenatausahaanController::index()` dan `BukuKasUmumController` memakai `VariantConfig::sumberDanaTahap2($this->variant)` + `$penganggaran->has_tahap_2` (identik BOSP Reguler).
+  - `PenerimaanDanaController::store` memvalidasi `sumber_dana` terhadap `VariantConfig::sumberDanaOptions($this->variant)` (`['BOS Daerah Tahap 1', 'BOS Daerah Tahap 2']`) dan mengizinkan `saldo_awal` hanya pada `'BOS Daerah Tahap 1'`.
 - **RKAS & RKAS Perubahan ([RkasController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/RkasController.php), [RkasPerubahanController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/RkasPerubahanController.php)):**
-  - Menyertakan `skema_pencairan` dan array `triwulan_summary` (`tw1` s.d. `tw4`, masing-masing berisi periode, total, persen, dan sisa terhadap `pagu / 4`) pada payload `anggaran` & `summary` ketika `skema_pencairan === 'triwulan'`.
-  - `kelolaDataRkas()` menambahkan agregasi `tw1`, `tw2`, `tw3`, `tw4` pada setiap node program, sub-program, kegiatan, dan item belanja sehingga tampilan UI maupun ekspor PDF/Excel RKA Tahapan dapat merender kolom 4 triwulan secara bersih.
+  - Menampilkan ringkasan `Tahap 1` (Jan–Jun) dan `Tahap 2` (Jul–Des) dengan label `sumber_dana` `'BOS Daerah'`.
 - **Laporan (`SpmthController`, `SptjController`, `Sp2bController`, `LphController`):**
-  - `getTahunAnggaran()` menyertakan kolom `skema_pencairan` pada setiap objek tahun (default `'dua_tahap'` untuk varian non-bosda).
-  - Validasi `tahap` pada `SpmthController`, `SptjController`, `Sp2bController` menerima `['1', '2', 'tw1', 'tw2', 'tw3', 'tw4']` untuk varian `bosda` (dan tetap `['1', '2']` untuk varian lain).
-  - Kalkulasi `calculate()` pada `SpmthController` (mengganti `EXTRACT(MONTH ...)` dengan `whereDate` agar lolos SQLite test!), `SptjController`, dan `Sp2bController` memakai `VariantConfig::stageDateRange($tahap, $tahun)` dan membaca penerimaan dana `Triwulan 1–4` dengan akurat: pada `SptjController`, `tahap_satu` menjumlahkan penerimaan Semester 1 (`TW1` + `TW2` hingga akhir periode terpilih) dan `tahap_dua` menjumlahkan penerimaan Semester 2 (`TW3` + `TW4` hingga akhir periode terpilih), sedangkan pengeluaran BKU dihitung sesuai rentang tanggal periode aktif (`1`, `2`, `tw1`–`tw4`).
-  - `LphController` tetap semesteran (`1` & `2`), namun query penerimaannya menjumlahkan `Triwulan 1 + Triwulan 2` pada Semester 1 dan `Triwulan 3 + Triwulan 4` pada Semester 2 saat `skema_pencairan === 'triwulan'`.
+  - Validasi `tahap` pada `SpmthController`, `SptjController`, dan `Sp2bController` hanya menerima `'1'` atau `'2'` (`in:1,2`).
+  - Kalkulasi `calculate()` menggunakan query `whereDate` yang kompatibel PostgreSQL dan SQLite `:memory:`, serta membaca `%Tahap 1%` / `%Tahap 2%` pada `LphController`, `SptjController`, dan `Sp2bController`.
 
 ### 3.4 Perbaikan Hardcode Backend & Cetakan PDF/Excel
 1. **RBAC & Keamanan ([PermissionCatalog.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Config/PermissionCatalog.php#L504-L513)):** Refaktor `stripVariantPrefix()` agar membaca prefix secara dinamis dari `VariantConfig::VARIANTS` (diurutkan terpanjang dulu agar `kinerja-silpa-` dicek sebelum `kinerja-`), otomatis mencakup `'bosda-'`.
 2. **Carryover `saldo_awal` (15 titik):** Ganti seluruh `$penerimaan->sumber_dana === 'Bosp Reguler Tahap 1'` di [BukuKasService.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Services/BukuKasService.php), [BukuKasUmumController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/BukuKasUmumController.php), [BukuBankController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/BukuBankController.php), [RekapitulasiRealisasiController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/RekapitulasiRealisasiController.php), dan [CopilotService.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Services/Ai/CopilotService.php) dengan `VariantConfig::isInitialCarryoverStage($variant, $penerimaan->sumber_dana)`.
-3. **Label Penarikan/Terima Tunai BKU ([BukuKasUmumController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/BukuKasUmumController.php#L1839-L1855)):** Gunakan `VariantConfig::title($this->variant)` dan label Tahap/Triwulan sesuai `skema_pencairan` alih-alih string statis `'BOSP Tahap 1/2'`.
+3. **Label Penarikan/Terima Tunai BKU ([BukuKasUmumController.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Http/Controllers/BukuKasUmumController.php#L1839-L1855)):** Gunakan `VariantConfig::title($this->variant)` alih-alih string statis `'BOSP Tahap 1/2'`.
 4. **Bug `KwitansiController@store`, `TandaTerimaController@generateBatch`, `BastController@search`, `SuratPesananController@search/store`:** Perbaiki FK dinamis `bkuUraianDetailFk`, fallback `sumber_dana`, tambahan key `'bosda_buku_kas_umum_id'`, dan kalimat default sumber dana di Surat Pesanan.
 5. **Notifikasi, Log Aktivitas & Welcome Summary:**
    - [SmartNotificationService.php](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/app/Services/SmartNotificationService.php#L21): perluas `DISMISS_KEY_REGEX` dengan `|bosda`.
@@ -171,19 +148,17 @@ Seluruh endpoint cek/tarik ARKAS berikut mengembalikan respons aman (HTTP `422` 
 ### 4.2 Halaman Penganggaran, RKAS & RKAS Perubahan
 - **[Penganggaran/Index.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penganggaran/Index.tsx):**
   - Ganti tab `'Lainnya'` → `'BOS Daerah'` yang mengarah ke `route('bosda-penganggaran.index')`.
-  - Di modal Buat/Edit Anggaran, tampilkan pemilih **Skema Pencairan** (`2 Tahap (Semester)` vs `4 Tahap (Triwulan)`) khusus saat `variant === 'bosda'` (otomatis `disabled` jika sudah memiliki Penerimaan Dana).
   - Sembunyikan tombol **"Cek Anggaran" (ARKAS)** di modal, tombol **"Tarik ARKAS"** di kartu RKAS Perubahan, serta sesuaikan judul blok salin penanggung jawab menjadi netral (tanpa menyebut ARKAS) saat `variant === 'bosda'`.
 - **[Penganggaran/Rkas/Index.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penganggaran/Rkas/Index.tsx) & [RkasPerubahan/Index.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penganggaran/RkasPerubahan/Index.tsx):**
   - Badge varian menampilkan `BOS Daerah`.
   - Sembunyikan tombol **"Tarik dari ARKAS"** (`showArkasSync={variant !== 'bosda' && ...}`).
   - Aktifkan `showCopyPreviousYear` dan `showPerubahanAction` untuk `variant === 'bosda'`.
-  - Tampilkan kartu ringkasan **Triwulan 1–4** saat `anggaran.skema_pencairan === 'triwulan'` (dan 2 Tahap saat `dua_tahap`), termasuk pada tab `RKA Tahapan` di `Summary.tsx` dan [TabRincianPencairan.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penganggaran/Rkas/Partials/TabRincianPencairan.tsx#L856-L861) (ganti teks hardcode `'BOS REGULER'` menjadi `{anggaran.sumber_dana}`).
+  - Strip ringkas dan RKA Tahapan menampilkan **Tahap 1** dan **Tahap 2** identik BOSP Reguler, dengan label `BOSDA`/`BOS Daerah` dari `anggaran.sumber_dana`.
 
 ### 4.3 Halaman Penatausahaan, BKU & Rekapitulasi
 - **[Penatausahaan/Index.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penatausahaan/Index.tsx) & [MobilePenatausahaanIndexView.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Components/Mobile/MobilePenatausahaanIndexView.tsx):**
   - Ganti tab `'Lainnya'` → `'BOS Daerah'` (`route('bosda-penatausahaan.index')`).
-  - Modal Penerimaan Dana memakai daftar opsi per tahun (`penganggaran.sumber_dana_options`) sehingga otomatis menampilkan 2 kartu (Tahap 1–2) atau 4 kartu (Triwulan 1–4) beserta panel **Saldo Awal** pada periode pertama.
-  - Kuncian tombol 12 bulan pada kartu tahun mengikuti `penganggaran.bulan_gate_status` (per 3 bulan pada mode Triwulan, per 6 bulan pada mode 2 Tahap).
+  - Modal Penerimaan Dana menampilkan opsi `BOS Daerah Tahap 1` & `BOS Daerah Tahap 2` dengan panel **Saldo Awal / SiLPA** pada `Tahap 1`, serta kuncian BKU per 6 bulan (`has_tahap_2`).
   - Sembunyikan seluruh tombol **"Cek dari ARKAS"** di modal Penerimaan Dana dan **"Tarik BKU dari ARKAS"** di accordion desktop maupun quick action mobile saat `variant === 'bosda'`.
 - **[Penatausahaan/Bku.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Penatausahaan/Bku.tsx) & [MobileBkuView.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Components/Mobile/MobileBkuView.tsx):**
   - Destruktur `variant` & `routePrefix`, tampilkan badge dinamis `{variantLabel} {tahun}` (bukan hardcode `BOSP REGULER`).
@@ -198,8 +173,7 @@ Seluruh endpoint cek/tarik ARKAS berikut mengembalikan respons aman (HTTP `422` 
   - Tambahkan tab/switcher **`BOS Daerah`** di desktop dan mobile.
   - Tambahkan `bosda_buku_kas_umum_id` pada `ModalFormBast.tsx` & `ModalFormSuratPesanan.tsx`, serta buat `TabBosda.tsx` pada `Penatausahaan/Dokumen/`.
 - **Laporan (`SpmthTab.tsx`, `SptjTab.tsx`, `Sp2bTab.tsx`, `Laporan/Index.tsx`):**
-  - Tambahkan tab **`BOS Daerah`**.
-  - Saat tahun anggaran terpilih memiliki `skema_pencairan === 'triwulan'`, dropdown pilihan tahap pada form SPMTH, SPTJ, dan SP2B menampilkan opsi **Triwulan 1–4** (`tw1`–`tw4`) di samping **Semester 1–2** (`1`, `2`), serta memformat badge tabel menjadi `Triwulan I`–`IV`.
+  - Tambahkan tab **`BOS Daerah`** dengan opsi standar `Tahap 1` & `Tahap 2`.
 - **Portal Transparansi & Welcome ([TransparansiHero.tsx](file:///c:/laragon/www/newSIKAS2/newSIKAS_upgrade/resources/js/Pages/Transparansi/Partials/TransparansiHero.tsx#L178)):**
   - Ubah teks `{aggregate.active_variants_count} dari 4` menjadi dinamis `dari {variants_summary.length}` dan sesuaikan grid card untuk 5 varian.
 
@@ -211,8 +185,7 @@ Seluruh endpoint cek/tarik ARKAS berikut mengembalikan respons aman (HTTP `422` 
    - Verifikasi seluruh 19 tabel `bosda_*` berjalan bersih pada migrasi SQLite `:memory:`.
    - Verifikasi RBAC (`EnforceModulePermissions`) memblokir `bosda-*` untuk user tanpa izin (`403`) dan mengizinkan sesuai hak akses modul.
    - Verifikasi seluruh 9 endpoint ARKAS (`penganggaran.check-arkas`, `rkas.check/pull-arkas`, `rkas-perubahan.check/pull-arkas`, `penerimaan-dana.check-arkas`, `penatausahaan.check/pull-arkas-bku`, `bku.check/pull-arkas`) ditolak untuk `bosda` (tidak menyentuh ARKAS Reguler).
-   - Verifikasi alur penuh **mode `dua_tahap`**: Penganggaran → RKAS → Pergeseran → Approval Kepsek → Penerimaan Dana Tahap 1 + Saldo Awal → BKU Jan–Jun → RKAS Perubahan → Tahap 2 → BKU Jul–Des → Kwitansi (satuan & batch), Tanda Terima, BAST, Surat Pesanan, Dokumen, STS, Laporan SPMTH/SPTJ/SP2B/LPH, dan Cetak SPJ.
-   - Verifikasi alur penuh **mode `triwulan`**: Kuncian skema saat Penerimaan Dana masuk, kuncian BKU per 3 bulan (`TW1`–`TW4`), carryover Saldo Awal pada `Triwulan 1`, serta kalkulasi & simpan Laporan SPMTH/SPTJ/SP2B untuk periode `tw1`–`tw4`.
+   - Verifikasi alur penuh **mode 2 Tahap (`BOS Daerah`)**: Penganggaran → RKAS → Pergeseran → Approval Kepsek → Penerimaan Dana Tahap 1 + Saldo Awal → BKU Jan–Jun → RKAS Perubahan → Tahap 2 → BKU Jul–Des → Kwitansi (satuan & batch), Tanda Terima, BAST, Surat Pesanan, Dokumen, STS, Laporan SPMTH/SPTJ/SP2B/LPH, dan Cetak SPJ; serta penolakan input Triwulan (`BOS Daerah Triwulan 1`, `tw1`).
    - Verifikasi **Kode Kegiatan** `scopeForVariant('bosda')` memuat `reguler`, `semua`, dan `bosda` (dan tag `bosda` tidak bocor ke `reguler`), serta Arkas Tools (`byRekening`) & Data PTK berfungsi di `/bosda/...`.
    - Verifikasi dismiss notifikasi pajak `setor_pajak:bosda:YYYY:M`, log aktivitas berlabel `BOS Daerah`, Portal Transparansi, dan AI Pra-Audit melewati batas persentase Juknis BOSP Pusat pada `bosda`.
 2. **Pembaruan Test Eksisting:**

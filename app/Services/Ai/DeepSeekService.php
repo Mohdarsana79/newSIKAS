@@ -144,13 +144,16 @@ class DeepSeekService
             ];
         }
 
+        $timeout = (int) ($options['timeout'] ?? 45);
+
         $payload = array_merge([
             'model' => $options['model'] ?? 'deepseek-chat',
             'messages' => $messages,
             'temperature' => $options['temperature'] ?? 0.7,
         ], $options);
 
-        $timeout = $options['timeout'] ?? 45;
+        // Hapus options yang bukan parameter resmi DeepSeek API
+        unset($payload['timeout']);
 
         try {
             $response = Http::withToken($apiKey)
@@ -160,20 +163,33 @@ class DeepSeekService
 
             if ($response->successful()) {
                 $data = $response->json();
-                $choice = $data['choices'][0]['message'] ?? [];
+                $choiceData = $data['choices'][0] ?? [];
+                $choice = $choiceData['message'] ?? [];
 
                 return [
                     'success' => true,
                     'content' => $choice['content'] ?? '',
+                    'finish_reason' => $choiceData['finish_reason'] ?? null,
                     'usage' => $data['usage'] ?? [],
                 ];
             }
 
-            $errorMessage = $response->json('error.message') ?? $response->body();
+            $statusCode = $response->status();
+            $rawError = $response->json('error.message') ?? $response->body();
+
+            $errorMessage = match ($statusCode) {
+                401 => 'Kunci API DeepSeek tidak valid atau telah kedaluwarsa.',
+                402 => 'Saldo kuota API DeepSeek Anda telah habis. Silakan isi ulang saldo di platform DeepSeek.',
+                429 => 'Batas laju permintaan (Rate Limit) DeepSeek tercapai. Mohon tunggu beberapa saat.',
+                default => "DeepSeek Chat error: {$rawError}",
+            };
+
+            Log::warning("DeepSeek Chat API error ({$statusCode}): {$rawError}");
 
             return [
                 'success' => false,
-                'message' => "DeepSeek Chat error: {$errorMessage}",
+                'message' => $errorMessage,
+                'status_code' => $statusCode,
             ];
         } catch (\Throwable $e) {
             Log::error('DeepSeek Chat call exception: '.$e->getMessage());

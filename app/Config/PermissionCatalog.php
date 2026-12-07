@@ -64,6 +64,13 @@ class PermissionCatalog
                 'description' => 'Daftar referensi kode kegiatan dan rekening belanja.',
                 'supports_write' => true,
             ],
+            [
+                'key' => 'pbd_arkas',
+                'label' => 'PBD ARKAS (RKJP & Rancangan)',
+                'group' => 'Menu Utama',
+                'description' => 'Perencanaan Berbasis Data dari Rapor Pendidikan, penyusunan RKJP/RKT, dan Lembar Kerja ARKAS.',
+                'supports_write' => true,
+            ],
 
             // Data Master
             [
@@ -122,6 +129,27 @@ class PermissionCatalog
                 'label' => 'Surat Pesanan',
                 'group' => 'Fitur Pelengkap',
                 'description' => 'Pembuatan dan cetak surat pesanan barang/jasa.',
+                'supports_write' => true,
+            ],
+            [
+                'key' => 'bap',
+                'label' => 'BAP (Berita Acara Pembayaran)',
+                'group' => 'Fitur Pelengkap',
+                'description' => 'Pembuatan Berita Acara Pembayaran, upload foto dokumentasi pembayaran, dan cetak PDF/Word.',
+                'supports_write' => true,
+            ],
+            [
+                'key' => 'spk',
+                'label' => 'SPK (Surat Perintah Kerja)',
+                'group' => 'Fitur Pelengkap',
+                'description' => 'Pembuatan Surat Perintah Kerja, pengelolaan rincian pekerjaan & pajak PMK 131/2024, dan cetak PDF/Word.',
+                'supports_write' => true,
+            ],
+            [
+                'key' => 'rekening_koran',
+                'label' => 'Rekening Koran',
+                'group' => 'Fitur Pelengkap',
+                'description' => 'Pencatatan mutasi rekening koran, custom template Word, dan arsip PDF/gambar rekening koran.',
                 'supports_write' => true,
             ],
             [
@@ -239,9 +267,13 @@ class PermissionCatalog
         if ($slug === 'kepala_sekolah') {
             $systemHidden = ['path_arkas', 'backup', 'network_settings', 'system_update', 'user_management'];
             foreach (self::modules() as $mod) {
-                $modules[$mod['key']] = in_array($mod['key'], $systemHidden, true)
-                    ? self::LEVEL_NONE
-                    : self::LEVEL_READ;
+                if ($mod['key'] === 'pbd_arkas') {
+                    $modules[$mod['key']] = self::LEVEL_WRITE;
+                } else {
+                    $modules[$mod['key']] = in_array($mod['key'], $systemHidden, true)
+                        ? self::LEVEL_NONE
+                        : self::LEVEL_READ;
+                }
             }
 
             return [
@@ -337,6 +369,8 @@ class PermissionCatalog
         if (str_starts_with($normalizedName, 'api.spj-templates.')) {
             if (in_array($spjTemplateType, SpjTemplate::LAPORAN_TYPES, true)) {
                 $module = 'laporan';
+            } elseif (in_array($spjTemplateType, SpjTemplate::REKAPITULASI_TYPES, true)) {
+                $module = 'penatausahaan';
             } elseif (in_array($spjTemplateType, SpjTemplate::TYPES, true)) {
                 $module = $spjTemplateType;
             } else {
@@ -422,6 +456,8 @@ class PermissionCatalog
             'rkas-perubahan' => 'penganggaran',
             'rkas' => 'penganggaran',
             'penatausahaan' => 'penatausahaan',
+            'rekapitulasi.custom.' => 'penatausahaan',
+            'api.rekapitulasi.' => 'penatausahaan',
             'bku-audit' => 'penatausahaan',
             'api.bku-audit' => 'penatausahaan',
             'bku' => 'penatausahaan',
@@ -436,12 +472,14 @@ class PermissionCatalog
             'bkp-rob' => 'penatausahaan',
             'bkp-reg' => 'penatausahaan',
             'ba.' => 'penatausahaan',
+            'lpkb.' => 'penatausahaan',
             'realisasi.' => 'penatausahaan',
             'rek-realisasi.' => 'penatausahaan',
             'bhp.' => 'penatausahaan',
             'bhm.' => 'penatausahaan',
             'api.bkp-' => 'penatausahaan',
             'api.ba.' => 'penatausahaan',
+            'api.lpkb.' => 'penatausahaan',
             'api.realisasi.' => 'penatausahaan',
             'api.bhp.' => 'penatausahaan',
             'api.bhm.' => 'penatausahaan',
@@ -449,6 +487,8 @@ class PermissionCatalog
             'api.sts' => 'sts',
             'arkas-tools' => 'arkas_tools',
             'referensi-kode' => 'referensi_kode',
+            'pbd-arkas' => 'pbd_arkas',
+            'api.pbd-arkas' => 'pbd_arkas',
             'sekolah-profile' => 'sekolah_profile',
             'kode-kegiatan' => 'kode_kegiatan',
             'rekening-belanja' => 'rekening_belanja',
@@ -461,6 +501,12 @@ class PermissionCatalog
             'api.bast' => 'bast',
             'surat-pesanan' => 'surat_pesanan',
             'api.surat-pesanan' => 'surat_pesanan',
+            'bap' => 'bap',
+            'api.bap' => 'bap',
+            'spk' => 'spk',
+            'api.spk' => 'spk',
+            'rekening-koran' => 'rekening_koran',
+            'api.rekening-koran' => 'rekening_koran',
             'dokumen' => 'dokumen',
             'api.dokumen' => 'dokumen',
             'sk-surat' => 'sk_surat',
@@ -503,7 +549,7 @@ class PermissionCatalog
 
     public static function stripVariantPrefix(string $routeName): string
     {
-        foreach (['kinerja-silpa-', 'kinerja-', 'silpa-'] as $prefix) {
+        foreach (VariantConfig::nonRegulerRoutePrefixes() as $prefix) {
             if (Str::startsWith($routeName, $prefix)) {
                 return substr($routeName, strlen($prefix));
             }

@@ -2,10 +2,13 @@ import { Brain, Clock, Copy, Download, History, Loader2, PencilLine } from 'luci
 
 interface RkasSecondaryActionBarProps {
     isPergeseranActive: boolean;
+    isArkasLocked?: boolean;
     lockReason?: string;
+    arkasLockReason?: string;
     pergeseranHistoryCount: number;
     onOpenPergeseranHistory: () => void;
     onOpenAiReview: () => void;
+    showAiReview?: boolean;
     // ARKAS sync (Bendahara/Admin saat belum terkunci)
     showArkasSync: boolean;
     isCheckingArkas: boolean;
@@ -27,10 +30,13 @@ interface RkasSecondaryActionBarProps {
  */
 export default function RkasSecondaryActionBar({
     isPergeseranActive,
+    isArkasLocked = false,
     lockReason = 'Selesaikan atau batalkan sesi Pergeseran terlebih dahulu',
+    arkasLockReason = 'Sedang menunggu pengesahan Kepala Sekolah',
     pergeseranHistoryCount,
     onOpenPergeseranHistory,
     onOpenAiReview,
+    showAiReview = true,
     showArkasSync,
     isCheckingArkas,
     onCheckArkas,
@@ -71,12 +77,8 @@ export default function RkasSecondaryActionBar({
                     <button
                         type="button"
                         onClick={onCheckArkas}
-                        disabled={isCheckingArkas || isPergeseranActive}
-                        title={
-                            isPergeseranActive
-                                ? lockReason
-                                : undefined
-                        }
+                        disabled={isCheckingArkas || isArkasLocked}
+                        title={isArkasLocked ? arkasLockReason : undefined}
                         className={`${baseBtn} border-emerald-200/90 bg-pastel-mint/75 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-400/20 dark:bg-mint/10 dark:text-emerald-300 dark:hover:bg-mint/20`}
                     >
                         {isCheckingArkas ? (
@@ -84,7 +86,9 @@ export default function RkasSecondaryActionBar({
                         ) : (
                             <Download className="h-3.5 w-3.5" />
                         )}
-                        Tarik dari ARKAS
+                        {isPergeseranActive && !isArkasLocked
+                            ? 'Tarik Pergeseran ARKAS'
+                            : 'Tarik dari ARKAS'}
                     </button>
                 )}
 
@@ -142,14 +146,16 @@ export default function RkasSecondaryActionBar({
             </div>
 
             {/* Telaah AI */}
-            <button
-                type="button"
-                onClick={onOpenAiReview}
-                className={`${baseBtn} border-brand-500/25 bg-pastel-lavender text-brand-700 hover:bg-brand-500/15 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25`}
-            >
-                <Brain className="h-3.5 w-3.5" />
-                Telaah AI
-            </button>
+            {showAiReview && (
+                <button
+                    type="button"
+                    onClick={onOpenAiReview}
+                    className={`${baseBtn} border-brand-500/25 bg-pastel-lavender text-brand-700 hover:bg-brand-500/15 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25`}
+                >
+                    <Brain className="h-3.5 w-3.5" />
+                    Telaah AI
+                </button>
+            )}
         </div>
     );
 }

@@ -32,6 +32,10 @@ trait HasBukuKasUmumBehavior
 
     abstract protected function suratPesananModelClass(): string;
 
+    abstract protected function bapModelClass(): string;
+
+    abstract protected function spkModelClass(): string;
+
     // ─── Fillable & Casts ──────────────────────────────────────────
 
     public function initializeHasBukuKasUmumBehavior(): void
@@ -41,6 +45,7 @@ trait HasBukuKasUmumBehavior
         $this->casts = array_merge($this->casts ?? [], [
             'tanggal_transaksi' => 'date',
             'is_bunga_record' => 'boolean',
+            'is_siplah' => 'boolean',
             'anggaran' => 'decimal:2',
             'total_transaksi_kotor' => 'decimal:2',
             'total_pajak' => 'decimal:2',
@@ -103,5 +108,17 @@ trait HasBukuKasUmumBehavior
     public function suratPesanan()
     {
         return $this->hasOne($this->suratPesananModelClass(), $this->bkuForeignKey());
+    }
+
+    // Standardized name across variants
+    public function bap()
+    {
+        return $this->hasOne($this->bapModelClass(), $this->bkuForeignKey());
+    }
+
+    // Standardized name across variants
+    public function spk()
+    {
+        return $this->hasOne($this->spkModelClass(), $this->bkuForeignKey());
     }
 }

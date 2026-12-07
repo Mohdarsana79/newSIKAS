@@ -129,6 +129,7 @@
 </head>
 
 <body>
+    @include('partials.doc_kop_surat', ['docKey' => 'pelengkap_bast', 'sekolah' => $bast->penganggaran->sekolah ?? null])
     <div class="title">BERITA ACARA SERAH TERIMA BARANG</div>
     <div class="subtitle">Nomor: {{ $bast->nomor_bast ?? '_______________________' }}</div>
 

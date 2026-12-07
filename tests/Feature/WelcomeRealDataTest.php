@@ -46,7 +46,7 @@ class WelcomeRealDataTest extends TestCase
                 ->where('welcomeData.stats.total_pagu', 0)
                 ->where('welcomeData.stats.total_realisasi', 0)
                 ->where('welcomeData.stats.persentase_serapan', 0)
-                ->has('welcomeData.variants', 4)
+                ->has('welcomeData.variants', 5)
                 ->where('welcomeData.variants.0.key', 'reguler')
                 ->where('welcomeData.variants.0.has_data', false)
                 ->where('welcomeData.variants.0.pagu_anggaran', 0)
@@ -60,6 +60,9 @@ class WelcomeRealDataTest extends TestCase
                 ->where('welcomeData.variants.3.key', 'kinerja_silpa')
                 ->where('welcomeData.variants.3.has_data', false)
                 ->where('welcomeData.variants.3.pagu_anggaran', 0)
+                ->where('welcomeData.variants.4.key', 'bosda')
+                ->where('welcomeData.variants.4.has_data', false)
+                ->where('welcomeData.variants.4.pagu_anggaran', 0)
                 ->has('welcomeData.variants.0.monthly_cumulative', 12)
             );
     }

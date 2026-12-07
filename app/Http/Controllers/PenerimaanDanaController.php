@@ -54,25 +54,43 @@ class PenerimaanDanaController extends Controller
 
         $fk = VariantConfig::penganggaranFk($this->variant);
         $penganggaranId = $request->input($fk) ?? $request->input('penganggaran_id');
+        $penganggaran = $penganggaranId ? ($this->Penganggaran)::find($penganggaranId) : null;
+        $validSumberDanaOptions = VariantConfig::sumberDanaOptions($this->variant);
+        $tahap1Carryover = VariantConfig::sumberDanaTahap1($this->variant);
 
         $validationRules = [
             'penganggaran_id' => 'required|exists:'.(new $this->Penganggaran)->getTable().',id',
-            'sumber_dana' => 'required|string|in:'.implode(',', VariantConfig::sumberDanaOptions($this->variant)),
+            'sumber_dana' => 'required|string|in:'.implode(',', $validSumberDanaOptions),
             'tanggal_terima' => 'required|date',
-            'jumlah_dana' => 'required|numeric',
+            'jumlah_dana' => 'required|numeric|min:0',
         ];
 
-        // Hanya validasi saldo_awal untuk varian yang punya konsep Tahap 1 (reguler/kinerja)
-        if (VariantConfig::sumberDanaTahap1($this->variant) !== null) {
-            $validationRules['saldo_awal'] = 'nullable|numeric';
+        // Hanya validasi saldo_awal untuk varian yang punya konsep Tahap 1 carryover
+        if ($tahap1Carryover !== null) {
+            $validationRules['saldo_awal'] = 'nullable|numeric|min:0';
             $validationRules['tanggal_saldo_awal'] = 'nullable|date';
         }
 
-        // Sanitize currency inputs before validation
+        // Sanitize currency inputs before validation (preserve '0' / 'Rp 0' as 0.0 instead of null)
+        $parseCurrencyInput = static function ($value): ?float {
+            if ($value === null || $value === '') {
+                return null;
+            }
+            if (is_int($value) || is_float($value)) {
+                return (float) $value;
+            }
+            $cleaned = trim(str_replace(['Rp', '.', ',', ' '], '', (string) $value));
+            if ($cleaned === '' || ! is_numeric($cleaned)) {
+                return null;
+            }
+
+            return (float) $cleaned;
+        };
+
         $request->merge([
             'penganggaran_id' => $penganggaranId,
-            'jumlah_dana' => $request->jumlah_dana ? (float) str_replace(['Rp', '.', ',', ' '], '', $request->jumlah_dana) : null,
-            'saldo_awal' => $request->has('saldo_awal') && $request->saldo_awal ? (float) str_replace(['Rp', '.', ',', ' '], '', $request->saldo_awal) : null,
+            'jumlah_dana' => $parseCurrencyInput($request->input('jumlah_dana')),
+            'saldo_awal' => $request->has('saldo_awal') ? $parseCurrencyInput($request->input('saldo_awal')) : null,
             'tanggal_saldo_awal' => $request->tanggal_saldo_awal ?: null,
         ]);
 
@@ -80,7 +98,7 @@ class PenerimaanDanaController extends Controller
 
         try {
             // Validasi tahun anggaran - pastikan sesuai dengan penganggaran_id
-            $penganggaran = ($this->Penganggaran)::find($penganggaranId);
+            $penganggaran = $penganggaran ?? ($this->Penganggaran)::find($penganggaranId);
             if (! $penganggaran) {
                 return response()->json([
                     'success' => false,
@@ -100,8 +118,8 @@ class PenerimaanDanaController extends Controller
                 ], 422);
             }
 
-            // saldo_awal hanya berlaku untuk Tahap 1 (reguler/kinerja); selain itu null
-            if ($validated['sumber_dana'] !== VariantConfig::sumberDanaTahap1($this->variant)) {
+            // saldo_awal hanya berlaku untuk Tahap 1 carryover; selain itu null
+            if ($validated['sumber_dana'] !== $tahap1Carryover) {
                 $validated['saldo_awal'] = null;
                 $validated['tanggal_saldo_awal'] = null;
             }
@@ -188,6 +206,16 @@ class PenerimaanDanaController extends Controller
      */
     public function checkArkas(int $penganggaranId, ArkasEngineService $arkasEngine): JsonResponse
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'exists' => false,
+                'unsupported_variant' => true,
+                'items' => [],
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data penerimaan dana dari database ARKAS.',
+            ], 422);
+        }
+
         $penganggaran = ($this->Penganggaran)::findOrFail($penganggaranId);
         $tahun = (int) $penganggaran->tahun_anggaran;
         $sumberDanaId = VariantConfig::arkasSumberDanaId($this->variant);
@@ -231,6 +259,10 @@ class PenerimaanDanaController extends Controller
             }
 
             $tahap = isset($item['tahap']) && is_numeric($item['tahap']) ? (int) $item['tahap'] : null;
+            $jenisRaw = strtolower(trim((string) ($item['jenis'] ?? '')));
+            if ($jenisRaw === 'silpa' || ($tahap2Option !== null && $tahap === 0)) {
+                continue;
+            }
             if ($tahap2Option !== null && count($sumberDanaOptions) >= 2) {
                 $mappedSumberDana = $tahap === 2 ? $sumberDanaOptions[1] : $sumberDanaOptions[0];
             } else {
@@ -253,14 +285,55 @@ class PenerimaanDanaController extends Controller
             ];
         }
 
-        $exists = (bool) ($result['exists'] ?? false) && count($mappedItems) > 0;
+        $rawZeroStages = is_array($result['zero_amount_stages'] ?? null) ? $result['zero_amount_stages'] : [];
+        $mappedZeroStages = [];
+        $infoNotes = [];
+        foreach ($rawZeroStages as $zeroItem) {
+            if (! is_array($zeroItem)) {
+                continue;
+            }
+
+            $tahap = isset($zeroItem['tahap']) && is_numeric($zeroItem['tahap']) ? (int) $zeroItem['tahap'] : null;
+            if ($tahap2Option !== null && count($sumberDanaOptions) >= 2) {
+                $mappedSumberDana = $tahap === 2 ? $sumberDanaOptions[1] : $sumberDanaOptions[0];
+            } else {
+                $mappedSumberDana = $sumberDanaOptions[0] ?? VariantConfig::title($this->variant);
+            }
+
+            $tglRaw = ! empty($zeroItem['tanggal_terima']) ? substr((string) $zeroItem['tanggal_terima'], 0, 10) : '';
+            $tglLabel = '';
+            if ($tglRaw !== '') {
+                $parsed = \DateTime::createFromFormat('Y-m-d', $tglRaw);
+                $tglLabel = $parsed ? $parsed->format('d/m/Y') : $tglRaw;
+            }
+
+            $note = $saldoAwal > 0
+                ? "Penerimaan {$mappedSumberDana} tercatat Rp 0 di ARKAS".($tglLabel !== '' ? " ({$tglLabel})" : '').' karena penyaluran terpotong penuh oleh Saldo Awal / SiLPA tahun sebelumnya (Rp '.number_format($saldoAwal, 0, ',', '.').'), sehingga tidak perlu diinput terpisah.'
+                : "Penerimaan {$mappedSumberDana} tercatat Rp 0 di ARKAS".($tglLabel !== '' ? " ({$tglLabel})" : '').'.';
+
+            $mappedZeroStages[] = [
+                'tahap' => $tahap,
+                'sumber_dana' => $mappedSumberDana,
+                'tanggal_terima' => $tglRaw,
+                'jumlah_dana' => 0.0,
+                'uraian' => trim((string) ($zeroItem['uraian'] ?? '')),
+                'note' => $note,
+            ];
+            $infoNotes[] = $note;
+        }
+
+        $exists = (bool) ($result['exists'] ?? false) && (count($mappedItems) > 0 || $saldoAwal > 0);
 
         return response()->json([
             'status' => 'success',
             'exists' => $exists,
             'tahun' => $tahun,
             'sumber_dana_label' => (string) ($result['sumber_dana'] ?? VariantConfig::title($this->variant)),
+            'saldo_awal' => $saldoAwal,
+            'tanggal_saldo_awal' => $tanggalSaldoAwal,
             'items' => $mappedItems,
+            'zero_amount_stages' => $mappedZeroStages,
+            'info_notes' => $infoNotes,
             'message' => $exists
                 ? null
                 : (string) ($result['message'] ?? "Tidak ditemukan data penerimaan dana di ARKAS untuk Tahun {$tahun}."),

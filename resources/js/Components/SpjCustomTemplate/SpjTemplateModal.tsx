@@ -23,8 +23,10 @@ import IconTile from '@/Components/ui/IconTile';
 import StatusBadge, { StatusTone } from '@/Components/ui/StatusBadge';
 import { cn } from '@/lib/utils';
 import {
+    formatSpjCustomVariableLabel,
     SPJ_CUSTOM_FORM_DOC_TYPES,
     SPJ_DOCUMENT_LABELS,
+    SPJ_REKAPITULASI_DOC_TYPES,
     SpjCustomTemplate,
     SpjDocumentType,
     SpjVariableGroup,
@@ -110,6 +112,9 @@ export default function SpjTemplateModal({
     const [deletingId, setDeletingId] = useState<number | null>(null);
     const [varSearch, setVarSearch] = useState('');
     const [copiedTag, setCopiedTag] = useState<string | null>(null);
+    const [editingCustomValuesId, setEditingCustomValuesId] = useState<number | null>(null);
+    const [customValuesDraft, setCustomValuesDraft] = useState<Record<string, string>>({});
+    const [savingCustomValuesId, setSavingCustomValuesId] = useState<number | null>(null);
 
     const fileInputRef = useRef<HTMLInputElement>(null);
     const modalContainerRef = useRef<HTMLDivElement>(null);
@@ -156,8 +161,53 @@ export default function SpjTemplateModal({
         setSubmitting(false);
         setVarSearch('');
         setCopiedTag(null);
+        setEditingCustomValuesId(null);
+        setCustomValuesDraft({});
+        setSavingCustomValuesId(null);
         clearCopyTimer();
     }, [show, docType, clearFormFields, clearCopyTimer]);
+
+    const openCustomValuesEditor = (tpl: SpjCustomTemplate) => {
+        if (editingCustomValuesId === tpl.id) {
+            setEditingCustomValuesId(null);
+            setCustomValuesDraft({});
+            return;
+        }
+        const initial: Record<string, string> = {};
+        const existing = tpl.default_custom_values ?? {};
+        for (const rawKey of tpl.detected_variables?.unrecognized ?? []) {
+            const key = String(rawKey ?? '').replace(/^\$\{?|\}?$/g, '').trim();
+            if (key) {
+                initial[key] = typeof existing[key] === 'string' ? existing[key] : '';
+            }
+        }
+        setEditingCustomValuesId(tpl.id);
+        setCustomValuesDraft(initial);
+        setErrorMessage('');
+        setSuccessMessage('');
+    };
+
+    const handleSaveCustomValues = async (tpl: SpjCustomTemplate) => {
+        if (!canManage) return;
+        setSavingCustomValuesId(tpl.id);
+        setErrorMessage('');
+        setSuccessMessage('');
+        try {
+            const response = await axios.patch(
+                route('api.spj-templates.custom-values', { type: docType, template: tpl.id }),
+                { default_custom_values: customValuesDraft },
+            );
+            if (response.data?.success) {
+                setSuccessMessage(`Nilai default tag kustom untuk "${tpl.nama}" berhasil disimpan.`);
+                setEditingCustomValuesId(null);
+                await onTemplatesChanged();
+            }
+        } catch (err) {
+            setErrorMessage(extractAxiosErrorMessage(err, 'Gagal menyimpan nilai default tag kustom.'));
+        } finally {
+            setSavingCustomValuesId(null);
+        }
+    };
 
     const startEdit = (tpl: SpjCustomTemplate) => {
         clearFormFields(tpl);
@@ -343,9 +393,10 @@ export default function SpjTemplateModal({
             .filter((group) => group.items.length > 0);
     }, [variableCatalog, varSearch]);
 
-    const isBusy = submitting || deletingId !== null;
+    const isBusy = submitting || deletingId !== null || savingCustomValuesId !== null;
     const isEditing = Boolean(editingTemplate);
     const supportsCustomFormInputs = SPJ_CUSTOM_FORM_DOC_TYPES.includes(docType);
+    const supportsDefaultCustomValues = SPJ_REKAPITULASI_DOC_TYPES.includes(docType);
 
     return (
         <Modal
@@ -682,12 +733,14 @@ export default function SpjTemplateModal({
                                                                 )}
                                                                 {unrecognized.length > 0 && (
                                                                     <StatusBadge
-                                                                        tone={supportsCustomFormInputs ? 'info' : 'warning'}
+                                                                        tone={supportsCustomFormInputs || supportsDefaultCustomValues ? 'info' : 'warning'}
                                                                         dot={false}
                                                                     >
                                                                         {supportsCustomFormInputs
                                                                             ? `${unrecognized.length} tag input form`
-                                                                            : `${unrecognized.length} tak dikenal`}
+                                                                            : supportsDefaultCustomValues
+                                                                              ? `${unrecognized.length} tag kustom`
+                                                                              : `${unrecognized.length} tak dikenal`}
                                                                     </StatusBadge>
                                                                 )}
                                                                 {unclosed.length > 0 && (
@@ -709,14 +762,16 @@ export default function SpjTemplateModal({
                                                                 <p
                                                                     className={cn(
                                                                         'mt-1.5 text-[10px] font-medium',
-                                                                        supportsCustomFormInputs
+                                                                        supportsCustomFormInputs || supportsDefaultCustomValues
                                                                             ? 'text-sky-600 dark:text-sky-400'
                                                                             : 'text-amber-600 dark:text-amber-400',
                                                                     )}
                                                                 >
                                                                     {supportsCustomFormInputs
                                                                         ? `Tag input form manual (diisi saat Tambah/Edit ${docLabel}): `
-                                                                        : 'Tag tidak dikenali: '}
+                                                                        : supportsDefaultCustomValues
+                                                                          ? 'Tag kustom tambahan (dapat diisi nilai default di bawah): '
+                                                                          : 'Tag tidak dikenali: '}
                                                                     {unrecognized.map((tagName) => `\${${tagName}}`).join(', ')}
                                                                 </p>
                                                             )}
@@ -739,6 +794,21 @@ export default function SpjTemplateModal({
                                                                 <Download className="h-3 w-3" />
                                                                 <span>Sumber</span>
                                                             </a>
+                                                            {canManage && supportsDefaultCustomValues && unrecognized.length > 0 && (
+                                                                <button
+                                                                    type="button"
+                                                                    disabled={isBusy}
+                                                                    onClick={() => openCustomValuesEditor(templateItem)}
+                                                                    className={cn(
+                                                                        'inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-[10.5px] font-bold transition disabled:opacity-40',
+                                                                        editingCustomValuesId === templateItem.id
+                                                                            ? 'border-sky-400 bg-sky-50 text-sky-700 dark:border-sky-400/40 dark:bg-sky-500/15 dark:text-sky-300'
+                                                                            : 'border-sky-200/80 bg-sky-50/70 text-sky-700 hover:bg-sky-100 dark:border-sky-400/20 dark:bg-sky-500/10 dark:text-sky-300',
+                                                                    )}
+                                                                >
+                                                                    <span>Nilai Tag</span>
+                                                                </button>
+                                                            )}
                                                             {canManage && (
                                                                 <>
                                                                     <button
@@ -784,6 +854,59 @@ export default function SpjTemplateModal({
                                                             )}
                                                         </div>
                                                     </div>
+
+                                                    {supportsDefaultCustomValues && editingCustomValuesId === templateItem.id && unrecognized.length > 0 && (
+                                                        <div className="mt-3 space-y-2.5 rounded-xl border border-sky-200/80 bg-sky-50/50 p-3 dark:border-sky-400/20 dark:bg-sky-500/5">
+                                                            <div className="flex items-center justify-between gap-2">
+                                                                <p className="text-[11px] font-extrabold text-sky-800 dark:text-sky-300">
+                                                                    Nilai Default Tag Kustom (otomatis terisi saat cetak Rekapitulasi & Cetak SPJ)
+                                                                </p>
+                                                            </div>
+                                                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                                                {unrecognized.map((rawKey) => {
+                                                                    const key = String(rawKey ?? '').replace(/^\$\{?|\}?$/g, '').trim();
+                                                                    if (!key) return null;
+                                                                    return (
+                                                                        <div key={key}>
+                                                                            <label className="mb-1 block text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                                                                {formatSpjCustomVariableLabel(key)}{' '}
+                                                                                <code className="rounded bg-white/80 px-1 py-0.5 text-[9.5px] text-sky-700 dark:bg-white/10 dark:text-sky-300">
+                                                                                    {`\${${key}}`}
+                                                                                </code>
+                                                                            </label>
+                                                                            <TextInput
+                                                                                type="text"
+                                                                                value={customValuesDraft[key] ?? ''}
+                                                                                onChange={(e) =>
+                                                                                    setCustomValuesDraft((prev) => ({
+                                                                                        ...prev,
+                                                                                        [key]: e.target.value,
+                                                                                    }))
+                                                                                }
+                                                                                placeholder={`Isi nilai untuk \${${key}}`}
+                                                                            />
+                                                                        </div>
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                            <div className="flex items-center justify-end gap-2 pt-1">
+                                                                <SecondaryButton
+                                                                    type="button"
+                                                                    onClick={() => setEditingCustomValuesId(null)}
+                                                                    disabled={savingCustomValuesId === templateItem.id}
+                                                                >
+                                                                    Tutup
+                                                                </SecondaryButton>
+                                                                <PrimaryButton
+                                                                    type="button"
+                                                                    onClick={() => handleSaveCustomValues(templateItem)}
+                                                                    disabled={savingCustomValuesId === templateItem.id}
+                                                                >
+                                                                    {savingCustomValuesId === templateItem.id ? 'Menyimpan...' : 'Simpan Nilai Tag'}
+                                                                </PrimaryButton>
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
                                             );
                                         })}

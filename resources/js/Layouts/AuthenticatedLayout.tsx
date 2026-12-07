@@ -4,7 +4,7 @@ import MobileAppLauncherSheet from '@/Components/Mobile/MobileAppLauncherSheet';
 import MobileBottomNav from '@/Components/Mobile/MobileBottomNav';
 import MobileTopBar from '@/Components/Mobile/MobileTopBar';
 import { PropsWithChildren, ReactNode, useEffect, useRef, useState } from 'react';
-import { usePage } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import { PageProps } from '@/types';
 import useVariantRoute from '@/Hooks/useVariantRoute';
 import ChangelogModal from '@/Components/ChangelogModal';
@@ -34,9 +34,15 @@ export default function Authenticated({
     );
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [copilotState, setCopilotState] = useState<CopilotWindowState>('closed');
-    const { auth } = usePage<PageProps>().props;
+    const { auth, externalStorage } = usePage<PageProps>().props;
     const vRoute = useVariantRoute();
     const canWriteBackup = auth?.permissions?.modules?.backup === 'write';
+    const isBendahara = Boolean(auth?.user?.is_bendahara || auth?.user?.role === 'bendahara');
+    const [dismissedStorageBanner, setDismissedStorageBanner] = useState(false);
+    const showExternalStorageBanner =
+        !dismissedStorageBanner &&
+        isBendahara &&
+        Boolean(externalStorage && (!externalStorage.configured || !externalStorage.available));
     const heartbeatInFlightRef = useRef(false);
 
     // Tutup / ciutkan sidebar otomatis hanya di bawah 1024px (HP/tablet); di laptop & PC (>= 1024px, skala 80%) biarkan terbuka.
@@ -143,6 +149,36 @@ export default function Authenticated({
 
                 <main className="flex-1 overflow-x-clip">
                     <div className="px-3 pb-28 pt-3 sm:px-4 sm:pt-4 lg:px-5 lg:pb-6 lg:pt-5">
+                        {showExternalStorageBanner && externalStorage && (
+                            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/80 bg-amber-50/95 px-4 py-3 text-xs text-amber-950 shadow-sm dark:border-amber-500/35 dark:bg-amber-500/15 dark:text-amber-100">
+                                <div className="min-w-0 flex-1">
+                                    <p className="font-extrabold">
+                                        {externalStorage.configured
+                                            ? 'Folder Penyimpanan Eksternal sedang tidak tersedia / offline.'
+                                            : 'Folder Penyimpanan Eksternal belum diatur.'}
+                                    </p>
+                                    <p className="mt-0.5 text-[11px] opacity-90">
+                                        {externalStorage.message ||
+                                            'Atur folder penyimpanan eksternal terlebih dahulu agar unggahan dokumen dan foto baru dapat disimpan.'}
+                                    </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                    <Link
+                                        href={`${vRoute('backup.index')}?tab=storage`}
+                                        className="inline-flex items-center rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-amber-700"
+                                    >
+                                        Atur Folder Penyimpanan
+                                    </Link>
+                                    <button
+                                        type="button"
+                                        onClick={() => setDismissedStorageBanner(true)}
+                                        className="rounded-lg px-2 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-200/60 dark:text-amber-200 dark:hover:bg-white/10"
+                                    >
+                                        Tutup
+                                    </button>
+                                </div>
+                            </div>
+                        )}
                         {children}
                     </div>
                 </main>

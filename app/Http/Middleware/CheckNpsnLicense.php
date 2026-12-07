@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\LicensedNpsnRegistry;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -32,7 +33,7 @@ class CheckNpsnLicense
         }
 
         $envNpsn = trim((string) config('license.npsn_code', ''));
-        $allowedNpsns = (array) config('license.allowed_npsn', []);
+        $allowedNpsns = LicensedNpsnRegistry::allowedWithConfig();
 
         // 1. Wajib ada APP_NPSN_CODE
         if (empty($envNpsn)) {

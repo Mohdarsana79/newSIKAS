@@ -33,6 +33,9 @@ class User extends Authenticatable
         'deepseek_api_key',
         'deepseek_model_reasoner',
         'deepseek_model_chat',
+        'tts_provider',
+        'gemini_api_key',
+        'openai_api_key',
     ];
 
     /**
@@ -45,6 +48,8 @@ class User extends Authenticatable
         'remember_token',
         'security_code', // Hide security code by default, explicitly show when needed
         'deepseek_api_key',
+        'gemini_api_key',
+        'openai_api_key',
     ];
 
     /**
@@ -60,6 +65,8 @@ class User extends Authenticatable
             'custom_permissions' => 'array',
             'is_security_code_enabled' => 'boolean',
             'deepseek_api_key' => 'encrypted',
+            'gemini_api_key' => 'encrypted',
+            'openai_api_key' => 'encrypted',
         ];
     }
 
@@ -89,6 +96,35 @@ class User extends Authenticatable
     public function hasDeepSeekKey(): bool
     {
         return ! empty($this->deepseek_api_key);
+    }
+
+    public function hasGeminiKey(): bool
+    {
+        return ! empty($this->gemini_api_key);
+    }
+
+    public function hasOpenAiKey(): bool
+    {
+        return ! empty($this->openai_api_key);
+    }
+
+    public function resolvedTtsProvider(): string
+    {
+        $provider = $this->tts_provider ?: 'browser';
+
+        if ($provider === 'edge') {
+            return 'edge';
+        }
+
+        if ($provider === 'gemini' && $this->hasGeminiKey()) {
+            return 'gemini';
+        }
+
+        if ($provider === 'openai' && $this->hasOpenAiKey()) {
+            return 'openai';
+        }
+
+        return 'browser';
     }
 
     public function isKepalaSekolah(): bool

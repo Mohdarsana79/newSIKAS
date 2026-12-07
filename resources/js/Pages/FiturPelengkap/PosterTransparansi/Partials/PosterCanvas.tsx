@@ -33,15 +33,16 @@ function formatCompactRupiah(value: number): string {
     return `${Math.round(value)}`;
 }
 
-function formatNip(nip?: string): string {
+function formatNip(nip?: string, jenisNip?: string): string {
+    const label = (jenisNip || 'NIP').trim().toUpperCase() || 'NIP';
     const trimmed = (nip || '').trim();
     if (trimmed === '' || trimmed === '-') {
-        return 'NIP. -';
+        return `${label}. -`;
     }
-    if (/^nip[\.\s]/i.test(trimmed)) {
+    if (/^(nip|niy|nuptk)[\.\s]/i.test(trimmed)) {
         return trimmed;
     }
-    return `NIP. ${trimmed}`;
+    return `${label}. ${trimmed}`;
 }
 
 /**
@@ -458,13 +459,13 @@ const PosterCanvas = forwardRef<HTMLDivElement, PosterCanvasProps>(function Post
                             <SignatureColumn
                                 role="Mengetahui, Kepala Sekolah"
                                 name={penanggung_jawab.kepala_sekolah}
-                                nip={hideNip ? 'Kepala Sekolah' : formatNip(penanggung_jawab.nip_kepala_sekolah)}
+                                nip={hideNip ? 'Kepala Sekolah' : formatNip(penanggung_jawab.nip_kepala_sekolah, penanggung_jawab.jenis_nip_kepala_sekolah)}
                                 compact={isCompact}
                             />
                             <SignatureColumn
                                 role="Bendahara Dana BOSP"
                                 name={penanggung_jawab.bendahara}
-                                nip={hideNip ? 'Bendahara BOSP' : formatNip(penanggung_jawab.nip_bendahara)}
+                                nip={hideNip ? 'Bendahara BOSP' : formatNip(penanggung_jawab.nip_bendahara, penanggung_jawab.jenis_nip_bendahara)}
                                 compact={isCompact}
                             />
                             <SignatureColumn

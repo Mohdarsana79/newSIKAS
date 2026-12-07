@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SpjTemplate;
 use App\Services\SpjTemplateService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -374,6 +375,8 @@ class LphController extends Controller
             'kepala_sekolah' => (object) [
                 'nama' => $lph->penganggaran->kepala_sekolah,
                 'nip' => $lph->penganggaran->nip_kepala_sekolah,
+                'jenis_nip' => OfficialIdLabel::normalize($lph->penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($lph->penganggaran->jenis_nip_kepala_sekolah ?? null),
             ],
             'tanggal_cetak' => $lph->tanggal_lph
                 ? Carbon::parse($lph->tanggal_lph)->locale('id')->isoFormat('D MMMM Y')

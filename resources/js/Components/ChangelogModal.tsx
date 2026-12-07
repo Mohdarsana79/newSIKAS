@@ -3,19 +3,27 @@ import IconTile from '@/Components/ui/IconTile';
 import type { PageProps } from '@/types';
 import { usePage } from '@inertiajs/react';
 import {
+    Activity,
     AlertCircle,
     ArrowLeftRight,
     Bell,
+    Building2,
     CheckCircle2,
     Database,
+    FileCheck2,
+    FileSpreadsheet,
     FileText,
+    FolderKanban,
     Globe,
+    HardDrive,
     Image,
+    Layers,
     LayoutGrid,
     Megaphone,
     MessageSquarePlus,
     Moon,
     Printer,
+    Receipt,
     Search,
     Smartphone,
     Sparkles,
@@ -37,10 +45,131 @@ interface ChangelogEntry {
     title: string;
     description: string;
     icon: LucideIcon;
+    isNew?: boolean;
 }
 
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
-    // Pembaruan (15)
+    // Pembaruan Fitur (Terbaru di paling atas)
+    {
+        id: 'pbd-arkas-module',
+        kind: 'update',
+        tag: 'PBD & ARKAS',
+        title: 'Modul PBD Rapor Pendidikan & ARKAS (AI)',
+        description:
+            'Impor Excel Rapor Pendidikan lengkap persis format asli (Laporan Rapor, 2.2 Prioritas, 2.1 Keseluruhan), analisis AI, penyusunan RKJP, dan Lembar Kerja ARKAS terintegrasi beserta ekspor PDF dan Workbook Excel.',
+        icon: Sparkles,
+        isNew: true,
+    },
+    {
+        id: 'pbd-ssh-dual-uraian',
+        kind: 'update',
+        tag: 'PBD & SSH',
+        title: 'Katalog SSH & Dual Uraian (ARKAS + SIKAS)',
+        description:
+            'Pemetaan item SSH ARKAS Tools (nomor rekening belanja, satuan, dan batas atas harga), pengisian otomatis Kegiatan ARKAS dari kode kegiatan, serta dua tampilan uraian (SSH & SIKAS) berkode rekening dengan opsi cetak PDF.',
+        icon: Database,
+        isNew: true,
+    },
+    {
+        id: 'ui-modal-neo-bento',
+        kind: 'update',
+        tag: 'Antarmuka',
+        title: 'UI Modal Neo-Bento (PBD ARKAS & SK Surat)',
+        description:
+            'Pembaruan seluruh modal SK & Surat (termasuk Buat/Edit Surat 2-kolom fullscreen) serta form fullscreen RKJP/ARKAS bergaya Neo-Bento, lengkap dengan input format Rupiah Indonesia (344.000) dan textarea yang dapat di-resize.',
+        icon: LayoutGrid,
+        isNew: true,
+    },
+    {
+        id: 'external-storage-db-backup',
+        kind: 'update',
+        tag: 'Penyimpanan',
+        title: 'Penyimpanan File Eksternal & Backup Database-Only',
+        description:
+            'Atur folder penyimpanan file (PDF, Gambar, Word) di direktori eksternal pilihan sendiri sehingga backup manual dan auto-backup hanya mencadangkan database agar tetap ringan dan tidak membengkak.',
+        icon: HardDrive,
+    },
+    {
+        id: 'sk-surat-5-varian',
+        kind: 'update',
+        tag: 'Dokumen',
+        title: 'SK & Surat 5 Varian Terisolasi',
+        description:
+            'Folder, master template Word (.docx), dokumen surat, dan arsip scan kini terpisah penuh pada 5 varian sumber dana (Reguler, Kinerja, SiLPA Reguler, SiLPA Kinerja, BOS Daerah) dengan sumber data tag dinamis terkunci otomatis.',
+        icon: FolderKanban,
+    },
+    {
+        id: 'varian-bosda',
+        kind: 'update',
+        tag: 'Sumber Dana',
+        title: 'Dukungan Varian BOS Daerah (BOSDA)',
+        description:
+            'Penambahan varian sumber dana ke-5 (BOS Daerah) secara penuh mulai dari Penganggaran, Penatausahaan/BKU, Fitur Pelengkap, Laporan, Cetak SPJ, hingga Portal Transparansi.',
+        icon: Layers,
+    },
+    {
+        id: 'bap-dokumentasi',
+        kind: 'update',
+        tag: 'Pelengkap',
+        title: 'Berita Acara Pembayaran (BAP) & Foto Dokumentasi',
+        description:
+            'Modul baru penyusunan dan cetak PDF Berita Acara Pembayaran (BAP) lengkap dengan unggah lampiran foto dokumentasi pada seluruh 5 varian.',
+        icon: FileCheck2,
+    },
+    {
+        id: 'spk-pekerjaan',
+        kind: 'update',
+        tag: 'Pelengkap',
+        title: 'Surat Perintah Kerja (SPK)',
+        description:
+            'Modul baru pembuatan dan cetak PDF Surat Perintah Kerja (SPK) lengkap dengan rincian pekerjaan serta perhitungan PPN otomatis pada seluruh 5 varian.',
+        icon: FileText,
+    },
+    {
+        id: 'rekening-koran',
+        kind: 'update',
+        tag: 'Pelengkap',
+        title: 'Arsip Rekening Koran (5 Varian)',
+        description:
+            'Menu khusus untuk mengunggah, mengelola, dan meninjau arsip mutasi rekening koran (PDF maupun gambar) secara terpisah per varian sumber dana.',
+        icon: Building2,
+    },
+    {
+        id: 'storage-health-optimizer',
+        kind: 'update',
+        tag: 'Sistem',
+        title: 'Monitor Kesehatan Storage & Optimasi Gambar',
+        description:
+            'Panel pemantauan ukuran dan kapasitas penyimpanan, peringatan berkas PDF berukuran besar, serta kompresi gambar otomatis saat unggah.',
+        icon: Activity,
+    },
+    {
+        id: 'rekapitulasi-custom-word',
+        kind: 'update',
+        tag: 'Pelaporan',
+        title: 'Template Word Kustom di Rekapitulasi',
+        description:
+            'Dukungan ekspor dan cetak laporan Rekapitulasi menggunakan template Word (.docx) kustom sesuai kebutuhan format sekolah.',
+        icon: FileSpreadsheet,
+    },
+    {
+        id: 'tarik-pergeseran-arkas',
+        kind: 'update',
+        tag: 'ARKAS',
+        title: 'Tarik Pergeseran Anggaran dari ARKAS',
+        description:
+            'Penarikan otomatis data pergeseran anggaran RKAS langsung dari database ARKAS ke newSIKAS agar pencatatan tetap selaras.',
+        icon: ArrowLeftRight,
+    },
+    {
+        id: 'kop-hybrid-dan-identitas',
+        kind: 'update',
+        tag: 'Profil & Anggaran',
+        title: 'Kop Surat Hybrid & Pilihan Jenis Identitas',
+        description:
+            'Upload gambar kop surat kembali tersedia berdampingan dengan Kop Surat Builder, ditambah pilihan jenis nomor identitas pejabat (NIP, NUPTK, NI PPPK, dll.) pada Penganggaran.',
+        icon: Image,
+    },
     {
         id: 'ui-ux',
         kind: 'update',
@@ -63,9 +192,9 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         id: 'sk-surat',
         kind: 'update',
         tag: 'Dokumen',
-        title: 'Fitur SK & Surat',
+        title: 'Generator Dokumen SK & Surat Word',
         description:
-            'Unggah templat dokumen Word (.docx) sendiri untuk SK, surat, atau lampiran LPJ; sistem membaca tag secara otomatis untuk pengisian formulir.',
+            'Unggah templat dokumen Word (.docx) sendiri untuk SK, surat, atau lampiran LPJ; sistem membaca tag otomatis dari data sekolah, BKU, penganggaran, dan PTK sesuai varian aktif.',
         icon: FileText,
     },
     {
@@ -119,7 +248,7 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         tag: 'Keamanan',
         title: 'Auto Backup Sistem',
         description:
-            'Pencadangan database otomatis secara berkala untuk menjaga keamanan data dan mencegah risiko kehilangan data.',
+            'Pencadangan database-only otomatis secara berkala yang cepat dan hemat ruang untuk menjaga keamanan data sekolah.',
         icon: Database,
     },
     {
@@ -176,15 +305,44 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
             'Mendukung proses pergeseran anggaran sesuai kode rekening belanja yang ditentukan.',
         icon: ArrowLeftRight,
     },
-    // Perbaikan (6)
+    // Perbaikan & Optimasi (Terbaru di paling atas)
     {
-        id: 'fix-upload-kop',
+        id: 'fix-fullscreen-modal-zoom-height',
         kind: 'fix',
-        tag: 'Profil',
-        title: 'Penonaktifan Upload Gambar Kop',
+        tag: 'Antarmuka',
+        title: 'Perbaikan Tinggi Modal Fullscreen & Posisi Tombol Simpan',
         description:
-            'Opsi unggah gambar kop sekolah dinonaktifkan dan digantikan sepenuhnya oleh fitur Kop Surat Builder.',
-        icon: Image,
+            'Mengatasi pemotongan tinggi modal fullscreen (max-h-screen/100dvh) pada mode skala 80% desktop di modul PBD ARKAS dan SK & Surat agar tombol simpan menempel rapi di tepi bawah layar dan form bebas terpotong.',
+        icon: LayoutGrid,
+        isNew: true,
+    },
+    {
+        id: 'fix-pbd-ai-rkjp-dan-validasi',
+        kind: 'fix',
+        tag: 'PBD & ARKAS',
+        title: 'Perbaikan AI Draft RKJP 422 & Validasi Form SSH',
+        description:
+            'Memperbaiki kegagalan 422 saat AI menyusun draf RKJP dengan pemulihan JSON terpotong, mengunci Uraian ARKAS dan No. Rekening sebagai read-only sesuai pilihan SSH, serta menambahkan validasi eksplisit sebelum simpan.',
+        icon: CheckCircle2,
+        isNew: true,
+    },
+    {
+        id: 'fix-uraian-bku-arkas',
+        kind: 'fix',
+        tag: 'Penatausahaan',
+        title: 'Perbaikan Uraian BKU & Tarik ARKAS Mode 2',
+        description:
+            'Menghapus penambahan awalan otomatis "Lunas Bayar" pada input/edit BKU serta merapikan uraian opsional saat tarik data dari ARKAS.',
+        icon: ArrowLeftRight,
+    },
+    {
+        id: 'fix-pdf-kwitansi-tanda-terima',
+        kind: 'fix',
+        tag: 'Cetak',
+        title: 'Perbaikan Nama File PDF Kwitansi & Tanda Terima',
+        description:
+            'Menyeragamkan penamaan berkas ekspor PDF Kwitansi serta memperbaiki fallback data pada 8 templat cetak Tanda Terima.',
+        icon: Receipt,
     },
     {
         id: 'fix-kop-dokumen',
@@ -192,7 +350,7 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         tag: 'Cetak',
         title: 'Kop Surat di Penganggaran & Penatausahaan',
         description:
-            'Dokumen penganggaran dan penatausahaan kini otomatis menggunakan pengaturan kop surat yang tersimpan pada Kop Surat Builder.',
+            'Dokumen penganggaran dan penatausahaan kini otomatis menggunakan pengaturan kop surat aktif (baik hasil upload gambar maupun Kop Surat Builder).',
         icon: FileText,
     },
     {
@@ -287,6 +445,11 @@ function ChangelogBentoCard({ entry }: { entry: ChangelogEntry }) {
                     <span className="rounded-md bg-white/80 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-600 ring-1 ring-slate-200/70 dark:bg-white/[0.06] dark:text-slate-300 dark:ring-white/10">
                         {entry.tag}
                     </span>
+                    {entry.isNew && (
+                        <span className="rounded-md bg-lime-400 px-1.5 py-0.5 text-[9.5px] font-black uppercase tracking-wider text-slate-950 shadow-sm">
+                            Terbaru
+                        </span>
+                    )}
                 </div>
 
                 <h4 className="mt-1.5 text-[13px] font-extrabold leading-snug text-slate-900 dark:text-white">
@@ -301,7 +464,8 @@ function ChangelogBentoCard({ entry }: { entry: ChangelogEntry }) {
 }
 
 export default function ChangelogModal() {
-    const { flash } = usePage<PageProps<{ flash?: { show_changelog?: boolean } }>>().props;
+    const { flash, systemUpdate } = usePage<PageProps<{ flash?: { show_changelog?: boolean } }>>().props;
+    const currentVersion = systemUpdate?.currentVersion || '2026.34';
     const [isOpen, setIsOpen] = useState(false);
     const [activeTab, setActiveTab] = useState<ChangelogTab>('all');
     const [searchQuery, setSearchQuery] = useState('');
@@ -389,7 +553,7 @@ export default function ChangelogModal() {
                                                 Informasi Rilis
                                             </h2>
                                             <span className="rounded-full bg-lime-400/15 px-2.5 py-0.5 text-[11px] font-extrabold text-lime-300 ring-1 ring-lime-400/30">
-                                                SIKAS V.2026.31
+                                                SIKAS V.{currentVersion}
                                             </span>
                                         </div>
                                         <p className="mt-0.5 text-xs leading-relaxed text-emerald-100/80">
@@ -475,7 +639,7 @@ export default function ChangelogModal() {
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Cari fitur (mis. ARKAS, SPJ, Android)..."
+                                placeholder="Cari fitur (mis. PBD, SSH, SK Surat, BOSDA, ARKAS)..."
                                 className="min-h-[42px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 py-1.5 pl-9 pr-9 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-[38px] dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
                             />
                             {searchQuery && (

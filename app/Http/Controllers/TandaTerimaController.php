@@ -128,15 +128,7 @@ class TandaTerimaController extends Controller
 
             // Filter pencarian
             if ($search) {
-                $query->where(function ($query) use ($search) {
-                    $query->whereHas('bukuKasUmum', function ($q) use ($search) {
-                        $q->where('uraian', 'ILIKE', "%{$search}%")
-                            ->orWhere('uraian_opsional', 'ILIKE', "%{$search}%");
-                    })
-                        ->orWhereHas('rekeningBelanja', function ($q) use ($search) {
-                            $q->where('kode_rekening', 'ILIKE', "%{$search}%");
-                        });
-                });
+                $this->applySearchFilter($query, (string) $search);
             }
 
             $tandaTerimas = $query->latest()->paginate(10);
@@ -200,15 +192,10 @@ class TandaTerimaController extends Controller
     public function checkAvailableData(Request $request)
     {
         try {
-            $year = $request->input('year');
+            $year = $request->input('tahun') ?? $request->input('year');
 
             // Only count records that have REQUIRED fields for TandaTerima
-            $query = ($this->BukuKasUmum)::whereDoesntHave('tandaTerima')
-                ->where('is_bunga_record', false)
-                ->whereNotNull('nama_penerima_pembayaran')
-                ->where('nama_penerima_pembayaran', '!=', '')
-                ->whereNotNull('kode_kegiatan_id')
-                ->whereNotNull('rekening_belanja_id');
+            $query = $this->applyEligibleBkuFilter(($this->BukuKasUmum)::query());
 
             if ($year) {
                 // Assuming year is penganggaran_id based on frontend
@@ -243,12 +230,7 @@ class TandaTerimaController extends Controller
             $offset = $request->input('offset', 0);
             $year = $request->input('tahun'); // Get year filter
 
-            $baseQuery = ($this->BukuKasUmum)::whereDoesntHave('tandaTerima')
-                ->where('is_bunga_record', false)
-                ->whereNotNull('nama_penerima_pembayaran')
-                ->where('nama_penerima_pembayaran', '!=', '')
-                ->whereNotNull('kode_kegiatan_id')
-                ->whereNotNull('rekening_belanja_id');
+            $baseQuery = $this->applyEligibleBkuFilter(($this->BukuKasUmum)::query());
 
             if ($year) {
                 $baseQuery->where(VariantConfig::penganggaranFk($this->variant), $year);
@@ -276,18 +258,13 @@ class TandaTerimaController extends Controller
             }
 
             // Re-apply filters for fetching batch
-            $query = ($this->BukuKasUmum)::with([
-                'penganggaran',
-                'kodeKegiatan',
-                'rekeningBelanja',
-            ])
-                ->whereDoesntHave('tandaTerima')
-                ->where('is_bunga_record', false)
-                ->whereNotNull('nama_penerima_pembayaran')
-                ->where('nama_penerima_pembayaran', '!=', '')
-                ->whereNotNull('kode_kegiatan_id')
-                ->whereNotNull('rekening_belanja_id')
-                ->orderBy('id');
+            $query = $this->applyEligibleBkuFilter(
+                ($this->BukuKasUmum)::with([
+                    'penganggaran',
+                    'kodeKegiatan',
+                    'rekeningBelanja',
+                ])
+            )->orderBy('id');
 
             if ($year) {
                 $query->where(VariantConfig::penganggaranFk($this->variant), $year);
@@ -324,8 +301,10 @@ class TandaTerimaController extends Controller
                     try {
                         $existing = ($this->TandaTerima)::where(VariantConfig::bkuFk($this->variant), $bukuKasUmum->id)->first();
                         if (! $existing) {
-                            if (empty($bukuKasUmum->nama_penerima_pembayaran)) {
-                                Log::warning("Skipping BKU ID {$bukuKasUmum->id}: No receiver name");
+                            $hasPenerima = trim((string) ($bukuKasUmum->nama_penerima_pembayaran ?? '')) !== '';
+                            $hasToko = trim((string) ($bukuKasUmum->nama_toko ?? '')) !== '';
+                            if (! $hasPenerima && ! $hasToko) {
+                                Log::warning("Skipping BKU ID {$bukuKasUmum->id}: No receiver or shop name");
                                 $failed++;
                                 $processed++;
 
@@ -347,7 +326,7 @@ class TandaTerimaController extends Controller
                                 // Fallback logic from user code
                                 $penerimaanDana = ($this->PenerimaanDana)::create([
                                     VariantConfig::penganggaranFk($this->variant) => $bukuKasUmum->{VariantConfig::penganggaranFk($this->variant)},
-                                    'sumber_dana' => 'BOSP Reguler',
+                                    'sumber_dana' => VariantConfig::sumberDanaTahap1($this->variant) ?? VariantConfig::sumberDanaOptions($this->variant)[0] ?? VariantConfig::title($this->variant),
                                     'jumlah_dana' => 0,
                                     'tanggal_terima' => now(),
                                 ]);
@@ -391,12 +370,7 @@ class TandaTerimaController extends Controller
                 $progress = min(100, (int) round(($totalProcessedSoFar / $totalWithoutTandaTerima) * 100));
             }
 
-            $remainingQuery = ($this->BukuKasUmum)::whereDoesntHave('tandaTerima')
-                ->where('is_bunga_record', false)
-                ->whereNotNull('nama_penerima_pembayaran')
-                ->where('nama_penerima_pembayaran', '!=', '')
-                ->whereNotNull('kode_kegiatan_id')
-                ->whereNotNull('rekening_belanja_id');
+            $remainingQuery = $this->applyEligibleBkuFilter(($this->BukuKasUmum)::query());
 
             if ($year) {
                 $remainingQuery->where(VariantConfig::penganggaranFk($this->variant), $year);
@@ -561,15 +535,7 @@ class TandaTerimaController extends Controller
                 });
             }
             if ($search) {
-                $query->where(function ($query) use ($search) {
-                    $query->whereHas('bukuKasUmum', function ($q) use ($search) {
-                        $q->where('uraian', 'ILIKE', "%{$search}%")
-                            ->orWhere('uraian_opsional', 'ILIKE', "%{$search}%");
-                    })
-                        ->orWhereHas('rekeningBelanja', function ($q) use ($search) {
-                            $q->where('kode_rekening', 'ILIKE', "%{$search}%");
-                        });
-                });
+                $this->applySearchFilter($query, (string) $search);
             }
 
             $tandaTerimas = $query->latest()->get();
@@ -905,6 +871,31 @@ class TandaTerimaController extends Controller
                 @unlink($pdfPath);
             }
         }
+    }
+
+    private function applySearchFilter($query, string $search): void
+    {
+        $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
+        $query->where(function ($query) use ($search, $likeOp) {
+            $query->whereHas('bukuKasUmum', function ($q) use ($search, $likeOp) {
+                $q->where('uraian', $likeOp, "%{$search}%")
+                    ->orWhere('uraian_opsional', $likeOp, "%{$search}%")
+                    ->orWhere('nama_penerima_pembayaran', $likeOp, "%{$search}%")
+                    ->orWhere('nama_toko', $likeOp, "%{$search}%");
+            })
+                ->orWhereHas('rekeningBelanja', function ($q) use ($search, $likeOp) {
+                    $q->where('kode_rekening', $likeOp, "%{$search}%");
+                });
+        });
+    }
+
+    private function applyEligibleBkuFilter($query)
+    {
+        return $query->whereDoesntHave('tandaTerima')
+            ->where('is_bunga_record', false)
+            ->whereRaw("(TRIM(COALESCE(nama_penerima_pembayaran, '')) != '' OR TRIM(COALESCE(nama_toko, '')) != '')")
+            ->whereNotNull('kode_kegiatan_id')
+            ->whereNotNull('rekening_belanja_id');
     }
 
     protected function loadTandaTerimaForCustom(int|string $id)

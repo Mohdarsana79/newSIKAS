@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\KwitansiTemplateException;
 use App\Models\KwitansiTemplate;
+use App\Services\ExternalStorageService;
 use App\Services\KwitansiTemplateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -85,7 +86,12 @@ class KwitansiTemplateController extends Controller
         }
 
         $storedName = Str::uuid().'.docx';
-        $storedPath = $file->storeAs('kwitansi_templates', $storedName, 'local');
+        $storedPath = app(ExternalStorageService::class)->storeUploadedFile(
+            $file,
+            'kwitansi_templates',
+            ExternalStorageService::VISIBILITY_PRIVATE,
+            $storedName,
+        );
         if (! is_string($storedPath) || $storedPath === '') {
             return response()->json([
                 'success' => false,
@@ -113,7 +119,7 @@ class KwitansiTemplateController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
         } catch (\Throwable $e) {
-            Storage::disk('local')->delete($storedPath);
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $storedPath);
             Log::error('Failed to persist kwitansi template record: '.$e->getMessage());
 
             return response()->json([
@@ -187,7 +193,12 @@ class KwitansiTemplateController extends Controller
             }
 
             $storedName = Str::uuid().'.docx';
-            $storedPath = $file->storeAs('kwitansi_templates', $storedName, 'local');
+            $storedPath = app(ExternalStorageService::class)->storeUploadedFile(
+                $file,
+                'kwitansi_templates',
+                ExternalStorageService::VISIBILITY_PRIVATE,
+                $storedName,
+            );
             if (! is_string($storedPath) || $storedPath === '') {
                 return response()->json([
                     'success' => false,
@@ -214,7 +225,7 @@ class KwitansiTemplateController extends Controller
             $template->update($updatePayload);
         } catch (\Throwable $e) {
             if ($newStoredPath !== null) {
-                Storage::disk('local')->delete($newStoredPath);
+                app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $newStoredPath);
             }
             Log::error('Failed to update kwitansi template record: '.$e->getMessage());
 
@@ -224,8 +235,8 @@ class KwitansiTemplateController extends Controller
             ], 500);
         }
 
-        if ($oldPath !== null && $oldPath !== $template->file_path && Storage::disk('local')->exists($oldPath)) {
-            Storage::disk('local')->delete($oldPath);
+        if ($oldPath !== null && $oldPath !== $template->file_path) {
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $oldPath);
         }
 
         $template->load('creator:id,name');
@@ -245,8 +256,8 @@ class KwitansiTemplateController extends Controller
         $filePath = $template->file_path;
         $template->delete();
 
-        if ($filePath && Storage::disk('local')->exists($filePath)) {
-            Storage::disk('local')->delete($filePath);
+        if ($filePath) {
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $filePath);
         }
 
         return response()->json([
@@ -260,8 +271,10 @@ class KwitansiTemplateController extends Controller
      */
     public function downloadSource(KwitansiTemplate $template): BinaryFileResponse|JsonResponse
     {
-        $disk = Storage::disk('local');
-        if (! $template->file_path || ! $disk->exists($template->file_path)) {
+        $fullPath = $template->file_path
+            ? app(ExternalStorageService::class)->resolveReadPath(ExternalStorageService::VISIBILITY_PRIVATE, $template->file_path)
+            : null;
+        if ($fullPath === null) {
             return response()->json([
                 'success' => false,
                 'message' => 'File sumber template tidak ditemukan di penyimpanan.',
@@ -271,7 +284,7 @@ class KwitansiTemplateController extends Controller
         $safeName = (Str::slug($template->nama ?: 'template-kwitansi', '_') ?: 'template_kwitansi').'.docx';
 
         return response()->download(
-            $disk->path($template->file_path),
+            $fullPath,
             $safeName,
             ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
         );

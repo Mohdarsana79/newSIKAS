@@ -108,15 +108,16 @@
 </head>
 
 <body>
-    @if(isset($suratPesanan->penganggaran->sekolah->kop_surat) && $suratPesanan->penganggaran->sekolah->kop_surat)
-        <div class="header-kop" style="text-align: center; margin-bottom: 20px;">
-            <img src="{{ public_path('storage/' . $suratPesanan->penganggaran->sekolah->kop_surat) }}" alt="Kop Surat" style="width: 100%; object-fit: contain;">
-            @include('partials.kop_border', ['border' => $suratPesanan->penganggaran->sekolah->kop_border ?? 'double'])
-        </div>
+    @php
+        $spSekolah = $suratPesanan->penganggaran->sekolah ?? \App\Models\SekolahProfile::first();
+        $spHasCustomKop = $spSekolah && method_exists($spSekolah, 'hasKopForDoc') && $spSekolah->hasKopForDoc('pelengkap_surat_pesanan');
+    @endphp
+    @if($spHasCustomKop)
+        @include('partials.doc_kop_surat', ['docKey' => 'pelengkap_surat_pesanan', 'sekolah' => $spSekolah])
     @else
         <div class="header">
-            <div class="header-title">{{ $suratPesanan->penganggaran->sekolah->nama_sekolah ?? 'SEKOLAH' }}</div>
-            <div>{{ $suratPesanan->penganggaran->sekolah->alamat ?? 'Alamat Sekolah' }}</div>
+            <div class="header-title">{{ $spSekolah->nama_sekolah ?? 'SEKOLAH' }}</div>
+            <div>{{ $spSekolah->alamat ?? 'Alamat Sekolah' }}</div>
         </div>
     @endif
 
@@ -134,7 +135,7 @@
             </tr>
             @if(!empty($suratPesanan->pihak_kesatu_nip))
             <tr>
-                <td>NIP</td>
+                <td>{{ $jenisNipKepalaSekolah ?? 'NIP' }}</td>
                 <td>:</td>
                 <td>{{ $suratPesanan->pihak_kesatu_nip }}</td>
             </tr>
@@ -233,7 +234,7 @@
                 <li><strong>Waktu Pengiriman:</strong> {{ $suratPesanan->waktu_pengiriman ?? 'Barang harus dikirimkan selambat-lambatnya setelah Surat Pesanan ini disetujui.' }}</li>
                 <li><strong>Kondisi Barang:</strong> {{ $suratPesanan->kondisi_barang ?? 'Barang yang dikirim harus dalam keadaan baru, tidak cacat, dan sesuai dengan spesifikasi yang tertera. PIHAK KESATU berhak menolak barang yang tidak sesuai.' }}</li>
                 <li><strong>Ketentuan Pembayaran:</strong> {{ $suratPesanan->ketentuan_pembayaran ?? 'Pembayaran akan ditransfer ke rekening PIHAK KEDUA setelah seluruh barang diterima dengan baik yang dibuktikan dengan penandatanganan Berita Acara Serah Terima (BAST).' }}</li>
-                <li><strong>Sumber Dana:</strong> {{ $suratPesanan->sumber_dana ?? 'Pembiayaan pengadaan barang ini dibebankan pada dana BOSP.' }}</li>
+                <li><strong>Sumber Dana:</strong> {{ $suratPesanan->sumber_dana ?? 'Pembiayaan pengadaan barang ini dibebankan pada dana ' . (($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOSP') . '.' }}</li>
             </ol>
 
             <p>Demikian Surat Pesanan ini dibuat untuk dapat dilaksanakan dengan penuh tanggung jawab.</p>
@@ -253,7 +254,7 @@
                             <br><br><br><br><br>
                             <u>{{ $suratPesanan->pihak_kesatu_nama ?? '_________________________' }}</u>
                             @if(!empty($suratPesanan->pihak_kesatu_nip))
-                            <br>NIP. {{ $suratPesanan->pihak_kesatu_nip }}
+                            <br>{{ $jenisNipKepalaSekolah ?? 'NIP' }}. {{ $suratPesanan->pihak_kesatu_nip }}
                             @endif
                         </td>
                     </tr>

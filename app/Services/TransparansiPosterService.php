@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Config\VariantConfig;
 use App\Models\SekolahProfile;
+use App\Support\OfficialIdLabel;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Storage;
 
@@ -296,8 +297,12 @@ class TransparansiPosterService
             'penanggung_jawab' => [
                 'kepala_sekolah' => $penganggaran?->kepala_sekolah ?: 'Belum diisi',
                 'nip_kepala_sekolah' => $penganggaran?->nip_kepala_sekolah ?: '-',
+                'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
                 'bendahara' => $penganggaran?->bendahara ?: 'Belum diisi',
                 'nip_bendahara' => $penganggaran?->nip_bendahara ?: '-',
+                'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
+                'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
                 'komite' => $penganggaran?->komite ?: 'Ketua Komite Sekolah',
             ],
         ];
@@ -368,19 +373,11 @@ class TransparansiPosterService
             return null;
         }
 
-        $disk = Storage::disk('public');
-        if (! $disk->exists($cleanPath)) {
-            return null;
-        }
-
-        $rootReal = realpath($disk->path(''));
-        $fullReal = realpath($disk->path($cleanPath));
-        if ($rootReal === false || $fullReal === false) {
-            return null;
-        }
-
-        $normalizedRoot = rtrim($rootReal, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR;
-        if (! str_starts_with($fullReal, $normalizedRoot) || ! is_file($fullReal)) {
+        $fullReal = app(ExternalStorageService::class)->resolveReadPath(
+            ExternalStorageService::VISIBILITY_PUBLIC,
+            $cleanPath,
+        );
+        if ($fullReal === null || ! is_file($fullReal)) {
             return null;
         }
 

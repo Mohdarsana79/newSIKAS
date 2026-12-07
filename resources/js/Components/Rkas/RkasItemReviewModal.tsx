@@ -44,6 +44,8 @@ interface RkasItemReviewModalProps {
     } | null;
     routePrefix?: string;
     isKepalaSekolah: boolean;
+    canReview?: boolean;
+    canWrite?: boolean;
     onSuccess: (itemId: number, updatedReview: RkasItemReviewData | null, deleted?: boolean) => void;
 }
 
@@ -53,6 +55,8 @@ export default function RkasItemReviewModal({
     item,
     routePrefix = '',
     isKepalaSekolah,
+    canReview,
+    canWrite,
     onSuccess,
 }: RkasItemReviewModalProps) {
     const [status, setStatus] = useState<'disetujui' | 'perlu_revisi' | null>('disetujui');
@@ -82,9 +86,11 @@ export default function RkasItemReviewModal({
     if (!item) return null;
 
     const isFullySpent = (item.dibelanjakan ?? 0) >= item.dianggaran;
-    const canKepsekEdit = isKepalaSekolah && !isFullySpent;
+    const effectiveCanReview = canReview ?? isKepalaSekolah;
+    const effectiveCanWrite = canWrite ?? !isKepalaSekolah;
+    const canKepsekEdit = effectiveCanReview && !isFullySpent;
     const canBendaharaResubmit =
-        !isKepalaSekolah &&
+        effectiveCanWrite &&
         !isFullySpent &&
         Boolean(item.review?.id) &&
         (item.review?.status === 'perlu_revisi' || item.review?.status === 'sudah_diperbaiki');
@@ -182,7 +188,7 @@ export default function RkasItemReviewModal({
     return (
         <Modal show={show} onClose={() => !loading && !deleting && onClose()} maxWidth="lg">
             <form
-                onSubmit={isKepalaSekolah ? handleKepsekSubmit : handleBendaharaResubmit}
+                onSubmit={effectiveCanReview ? handleKepsekSubmit : handleBendaharaResubmit}
                 className="relative flex max-h-[90vh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
             >
                 <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
@@ -208,7 +214,7 @@ export default function RkasItemReviewModal({
                                 )}
                             </div>
                             <p className="mt-0.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
-                                {isKepalaSekolah
+                                {effectiveCanReview
                                     ? 'Berikan status persetujuan item belanja atau catatan revisi untuk Bendahara.'
                                     : 'Rincian arahan Kepala Sekolah dan pengajuan perbaikan oleh Bendahara.'}
                             </p>
@@ -342,7 +348,7 @@ export default function RkasItemReviewModal({
 
                         <div>
                             <label className="mb-1.5 block text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                Catatan / Arahan {isKepalaSekolah ? 'Anda' : 'Kepala Sekolah'}
+                                Catatan / Arahan {effectiveCanReview ? 'Anda' : 'Kepala Sekolah'}
                             </label>
                             {canKepsekEdit ? (
                                 <textarea

@@ -142,6 +142,78 @@ export interface SkDataSourceOptions {
     }>;
 }
 
+export interface SkVariantOption {
+    value: string;
+    label: string;
+}
+
+export const DEFAULT_SK_VARIANT_OPTIONS: SkVariantOption[] = [
+    { value: 'reguler', label: 'BOSP Reguler' },
+    { value: 'kinerja', label: 'BOSP Kinerja' },
+    { value: 'silpa', label: 'SiLPA BOSP Reguler' },
+    { value: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja' },
+    { value: 'bosda', label: 'BOS Daerah' },
+];
+
+export function getSkVariantBadge(variant?: string | null): {
+    key: string;
+    label: string;
+    shortLabel: string;
+    tone: 'info' | 'violet' | 'warning' | 'success' | 'neutral';
+    mobileClass: string;
+} {
+    switch (variant) {
+        case 'reguler':
+            return {
+                key: 'reguler',
+                label: 'BOSP Reguler',
+                shortLabel: 'Reguler',
+                tone: 'info',
+                mobileClass: 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
+            };
+        case 'kinerja':
+            return {
+                key: 'kinerja',
+                label: 'BOSP Kinerja',
+                shortLabel: 'Kinerja',
+                tone: 'violet',
+                mobileClass: 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300',
+            };
+        case 'silpa':
+            return {
+                key: 'silpa',
+                label: 'SiLPA BOSP Reguler',
+                shortLabel: 'SiLPA Reg',
+                tone: 'warning',
+                mobileClass: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+            };
+        case 'kinerja_silpa':
+            return {
+                key: 'kinerja_silpa',
+                label: 'SiLPA BOSP Kinerja',
+                shortLabel: 'SiLPA Kin',
+                tone: 'warning',
+                mobileClass: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+            };
+        case 'bosda':
+            return {
+                key: 'bosda',
+                label: 'BOS Daerah',
+                shortLabel: 'BOS Daerah',
+                tone: 'success',
+                mobileClass: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+            };
+        default:
+            return {
+                key: 'umum',
+                label: 'Umum',
+                shortLabel: 'Umum',
+                tone: 'neutral',
+                mobileClass: 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300',
+            };
+    }
+}
+
 /**
  * RBAC helper: selaras dengan backend canAccessModule('sk_surat', 'write'),
  * dengan fallback aman bila prop permissions tidak tersedia.

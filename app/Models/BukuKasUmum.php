@@ -56,4 +56,14 @@ class BukuKasUmum extends Model
     {
         return SuratPesanan::class;
     }
+
+    protected function bapModelClass(): string
+    {
+        return Bap::class;
+    }
+
+    protected function spkModelClass(): string
+    {
+        return Spk::class;
+    }
 }

@@ -31,7 +31,7 @@ export interface BastSpYear {
 }
 
 export interface MobileBastSpViewProps {
-    docType: 'bast' | 'surat_pesanan';
+    docType: 'bast' | 'surat_pesanan' | 'bap' | 'spk';
     items: any[];
     loading: boolean;
     totalCount: number;
@@ -48,9 +48,10 @@ export interface MobileBastSpViewProps {
     onPreview: (item: any) => void;
     onPrint: (item: any) => void;
     onDownloadDocx?: (item: any) => void;
-    onDetail: (item: any) => void;
+    onDetail?: (item: any) => void;
     onEdit: (item: any) => void;
     onDelete: (id: number) => void;
+    canWrite?: boolean;
 }
 
 const BAST_VARIANTS = [
@@ -58,6 +59,7 @@ const BAST_VARIANTS = [
     { key: 'kinerja', prefix: 'kinerja-', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-bast.index' },
     { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-bast.index' },
     { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-bast.index' },
+    { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-bast.index' },
 ];
 
 const SP_VARIANTS = [
@@ -65,6 +67,23 @@ const SP_VARIANTS = [
     { key: 'kinerja', prefix: 'kinerja-', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-surat-pesanan.index' },
     { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-surat-pesanan.index' },
     { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-surat-pesanan.index' },
+    { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-surat-pesanan.index' },
+];
+
+const BAP_VARIANTS = [
+    { key: 'reguler', prefix: '', shortLabel: 'Reguler', fullLabel: 'BOSP Reguler', routeName: 'bap.index' },
+    { key: 'kinerja', prefix: 'kinerja-', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-bap.index' },
+    { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-bap.index' },
+    { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-bap.index' },
+    { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-bap.index' },
+];
+
+const SPK_VARIANTS = [
+    { key: 'reguler', prefix: '', shortLabel: 'Reguler', fullLabel: 'BOSP Reguler', routeName: 'spk.index' },
+    { key: 'kinerja', prefix: 'kinerja-', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-spk.index' },
+    { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-spk.index' },
+    { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-spk.index' },
+    { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-spk.index' },
 ];
 
 /**
@@ -95,15 +114,18 @@ export default function MobileBastSpView({
     onDetail,
     onEdit,
     onDelete,
+    canWrite = true,
 }: MobileBastSpViewProps) {
     const routePrefix = usePage<any>().props.routePrefix || '';
     const [yearSheetOpen, setYearSheetOpen] = useState(false);
     const [selectedItem, setSelectedItem] = useState<any | null>(null);
 
     const isBast = docType === 'bast';
-    const docLabel = isBast ? 'BAST' : 'Surat Pesanan';
-    const docShort = isBast ? 'No. BAST' : 'No. SP';
-    const variants = isBast ? BAST_VARIANTS : SP_VARIANTS;
+    const isBap = docType === 'bap';
+    const isSpk = docType === 'spk';
+    const docLabel = isBast ? 'BAST' : isBap ? 'BAP' : isSpk ? 'SPK' : 'Surat Pesanan';
+    const docShort = isBast ? 'No. BAST' : isBap ? 'No. BAP' : isSpk ? 'No. SPK' : 'No. SP';
+    const variants = isBast ? BAST_VARIANTS : isBap ? BAP_VARIANTS : isSpk ? SPK_VARIANTS : SP_VARIANTS;
     const activeVariant = variants.find((v) => v.prefix === routePrefix) ?? variants[0];
 
     const selectedYearObj = years.find((y) => String(y.id) === String(selectedYear));
@@ -137,32 +159,37 @@ export default function MobileBastSpView({
             });
         }
 
-        list.push(
-            {
+        if (onDetail) {
+            list.push({
                 id: 'detail',
                 label: `Rincian Barang ${docLabel}`,
                 icon: <List className="h-4 w-4" />,
                 tone: 'secondary',
                 onClick: () => onDetail(selectedItem),
-            },
-            {
-                id: 'edit',
-                label: `Edit ${docLabel}`,
-                icon: <Edit className="h-4 w-4" />,
-                tone: 'amber',
-                onClick: () => onEdit(selectedItem),
-            },
-            {
-                id: 'delete',
-                label: `Hapus ${docLabel}`,
-                icon: <Trash2 className="h-4 w-4" />,
-                tone: 'danger',
-                onClick: () => onDelete(selectedItem.id),
-            },
-        );
+            });
+        }
+
+        if (canWrite) {
+            list.push(
+                {
+                    id: 'edit',
+                    label: `Edit ${docLabel}`,
+                    icon: <Edit className="h-4 w-4" />,
+                    tone: 'amber',
+                    onClick: () => onEdit(selectedItem),
+                },
+                {
+                    id: 'delete',
+                    label: `Hapus ${docLabel}`,
+                    icon: <Trash2 className="h-4 w-4" />,
+                    tone: 'danger',
+                    onClick: () => onDelete(selectedItem.id),
+                },
+            );
+        }
 
         return list;
-    }, [activeTemplateName, docLabel, onDelete, onDetail, onDownloadDocx, onEdit, onPreview, onPrint, selectedItem]);
+    }, [activeTemplateName, canWrite, docLabel, onDelete, onDetail, onDownloadDocx, onEdit, onPreview, onPrint, selectedItem]);
 
     const switchVariant = (routeName: string) => {
         try {
@@ -172,7 +199,8 @@ export default function MobileBastSpView({
         }
     };
 
-    const getDocNumber = (item: any) => (isBast ? item?.nomor_bast : item?.nomor_sp) || '-';
+    const getDocNumber = (item: any) =>
+        (isBast ? item?.nomor_bast : isBap ? item?.nomor_bap : isSpk ? item?.nomor_spk : item?.nomor_sp) || '-';
 
     return (
         <div className="space-y-4 pb-20 md:hidden">
@@ -263,7 +291,7 @@ export default function MobileBastSpView({
                     </div>
 
                     {/* 2 Bento Micro-Tiles */}
-                    <div className="grid grid-cols-2 gap-2.5">
+                    <div className={canWrite ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-1 gap-2.5'}>
                         <motion.button
                             type="button"
                             whileTap={TAP_CARD}
@@ -288,29 +316,31 @@ export default function MobileBastSpView({
                             </div>
                         </motion.button>
 
-                        <motion.button
-                            type="button"
-                            whileTap={TAP_CARD}
-                            onClick={onOpenTemplates}
-                            className="flex flex-col justify-between rounded-[20px] border border-white/15 bg-white/[0.10] p-3.5 text-left backdrop-blur-md transition active:bg-white/[0.16]"
-                        >
-                            <div className="flex items-center justify-between gap-2">
-                                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime-400/20 text-lime-200 ring-1 ring-lime-300/30">
-                                    <FileText className="h-4 w-4" />
-                                </span>
-                                <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-lime-200">
-                                    Word
-                                </span>
-                            </div>
-                            <div className="mt-2">
-                                <p className="text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-emerald-100/75">
-                                    Template Kustom
-                                </p>
-                                <p className="sikas-num mt-0.5 text-[15px] font-black text-white">
-                                    {customTemplatesCount} Desain
-                                </p>
-                            </div>
-                        </motion.button>
+                        {canWrite && (
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_CARD}
+                                onClick={onOpenTemplates}
+                                className="flex flex-col justify-between rounded-[20px] border border-white/15 bg-white/[0.10] p-3.5 text-left backdrop-blur-md transition active:bg-white/[0.16]"
+                            >
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-lime-400/20 text-lime-200 ring-1 ring-lime-300/30">
+                                        <FileText className="h-4 w-4" />
+                                    </span>
+                                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-lime-200">
+                                        Word
+                                    </span>
+                                </div>
+                                <div className="mt-2">
+                                    <p className="text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-emerald-100/75">
+                                        Template Kustom
+                                    </p>
+                                    <p className="sikas-num mt-0.5 text-[15px] font-black text-white">
+                                        {customTemplatesCount} Desain
+                                    </p>
+                                </div>
+                            </motion.button>
+                        )}
                     </div>
                 </div>
             </motion.section>
@@ -383,17 +413,19 @@ export default function MobileBastSpView({
             </AnimatePresence>
 
             {/* 5. Sticky Action Bar */}
-            <StickyMobileActionBar>
-                <motion.button
-                    type="button"
-                    whileTap={TAP_BUTTON}
-                    onClick={onOpenCreate}
-                    className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2.5 text-[13px] font-extrabold text-white shadow-md"
-                >
-                    <Plus className="h-4 w-4" />
-                    <span>Tambah {docLabel}</span>
-                </motion.button>
-            </StickyMobileActionBar>
+            {canWrite && (
+                <StickyMobileActionBar>
+                    <motion.button
+                        type="button"
+                        whileTap={TAP_BUTTON}
+                        onClick={onOpenCreate}
+                        className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2.5 text-[13px] font-extrabold text-white shadow-md"
+                    >
+                        <Plus className="h-4 w-4" />
+                        <span>Tambah {docLabel}</span>
+                    </motion.button>
+                </StickyMobileActionBar>
+            )}
 
             {/* 6. Year Picker Bottom Sheet */}
             <BottomSheet

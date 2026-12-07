@@ -512,7 +512,7 @@
                             <p>{{ $tanggalLunas ?? '-' }}</p>
                             <p class="role">Bendahara {{ $sumberDana ?? 'BOSP Reguler' }}</p>
                             <p class="name">{{$kwitansi->silpaPenganggaran->bendahara}}</p>
-                            <p class="nip">NIP. {{$kwitansi->silpaPenganggaran->nip_bendahara}}</p>
+                            <p class="nip">{{ $kwitansi->silpaPenganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $kwitansi->silpaPenganggaran->nip_bendahara}}</p>
                         </div>
                     </td>
                     <td>
@@ -533,7 +533,7 @@
             <p>Mengetahui,</p>
             <p class="role">Kepala Sekolah</p>
             <p class="name">{{$kwitansi->silpaPenganggaran->kepala_sekolah}}</p>
-            <p class="nip">NIP. {{ $kwitansi->silpaPenganggaran->nip_kepala_sekolah }}</p>
+            <p class="nip">{{ $kwitansi->silpaPenganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $kwitansi->silpaPenganggaran->nip_kepala_sekolah }}</p>
         </div>
     </div>
 </body>

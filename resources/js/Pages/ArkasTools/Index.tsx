@@ -17,6 +17,7 @@ import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import PillTabs from '@/Components/ui/PillTabs';
 import MobileArkasToolsView from '@/Components/Mobile/MobileArkasToolsView';
+import usePermission from '@/Hooks/usePermission';
 
 interface PaginatedData {
     data: any[];
@@ -40,6 +41,8 @@ interface Props {
 }
 
 export default function Index({ auth, initialData, defaultYear = '2026', activeYears, localStats }: Props) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('arkas_tools');
     const resolvedActiveYears = activeYears && activeYears.length > 0 ? activeYears : [defaultYear];
     const [keyword, setKeyword] = useState('');
     const [year, setYear] = useState(defaultYear);
@@ -283,10 +286,13 @@ export default function Index({ auth, initialData, defaultYear = '2026', activeY
                 onPerPageChange={handlePerPageChange}
                 isEmptyDb={isEmptyDb}
                 lastSyncResult={lastSyncResult}
-                onOpenSyncModal={() => setShowSyncModal(true)}
+                onOpenSyncModal={() => {
+                    if (canWrite) setShowSyncModal(true);
+                }}
                 onExportCsv={exportToCSV}
                 isExporting={isExporting}
                 onOpenAiModal={() => setIsAiModalOpen(true)}
+                canWrite={canWrite}
             />
 
             {/* Tampilan Desktop Neo-Bento (>= md) */}
@@ -456,14 +462,16 @@ export default function Index({ auth, initialData, defaultYear = '2026', activeY
                                         </PrimaryButton>
 
                                         {/* Tombol Sync Database (Langsung tanpa tarik data ke browser) */}
-                                        <PrimaryButton
-                                            type="button"
-                                            onClick={() => setShowSyncModal(true)}
-                                            disabled={loading}
-                                            title="Sinkronkan langsung referensi ARKAS ke database lokal"
-                                        >
-                                            Sync Database
-                                        </PrimaryButton>
+                                        {canWrite && (
+                                            <PrimaryButton
+                                                type="button"
+                                                onClick={() => setShowSyncModal(true)}
+                                                disabled={loading}
+                                                title="Sinkronkan langsung referensi ARKAS ke database lokal"
+                                            >
+                                                Sync Database
+                                            </PrimaryButton>
+                                        )}
 
                                         {/* Tombol Export CSV */}
                                         <SecondaryButton
@@ -721,14 +729,16 @@ export default function Index({ auth, initialData, defaultYear = '2026', activeY
             </div>
 
             {/* Modal Sinkronisasi Database Langsung Neo-Bento */}
-            <ArkasSyncModal
-                show={showSyncModal}
-                onClose={() => setShowSyncModal(false)}
-                defaultYear={year}
-                activeYears={resolvedActiveYears}
-                localStats={localStats}
-                onSyncComplete={handleSyncComplete}
-            />
+            {canWrite && (
+                <ArkasSyncModal
+                    show={showSyncModal}
+                    onClose={() => setShowSyncModal(false)}
+                    defaultYear={year}
+                    activeYears={resolvedActiveYears}
+                    localStats={localStats}
+                    onSyncComplete={handleSyncComplete}
+                />
+            )}
 
             {/* Modal Diagnosa & Rekonsiliasi AI */}
             <ArkasDiagnosticModal

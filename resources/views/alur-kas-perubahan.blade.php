@@ -154,7 +154,7 @@
 
     <div style="margin-bottom: 10px;">
         <h4 class="uppercase font-bold">ALUR KAS</h4>
-        <h5 class="uppercase font-bold">BANTUAN OPERASIONAL SATUAN PENDIDIKAN (BOSP)</h5>
+        <h5 class="uppercase font-bold">{{ str_contains((string) ($anggaran->sumber_dana ?? ($anggaran['sumber_dana'] ?? '')), 'BOS Daerah') ? 'BANTUAN OPERASIONAL SEKOLAH DAERAH (BOS DAERAH)' : 'BANTUAN OPERASIONAL SATUAN PENDIDIKAN (BOSP)' }}</h5>
         <h5 class="uppercase font-bold">TAHUN ANGGARAN {{ $anggaran->tahun_anggaran }}</h5>
     </div>
 
@@ -282,13 +282,13 @@
                 <br>
                 <div style="margin-bottom: 60px;">Mengetahui,<br>Kepala Sekolah</div>
                 <div class="font-bold uppercase" style="text-decoration: underline;">{{ $anggaran->kepala_sekolah ?? '......................' }}</div>
-                <div>NIP. {{ $anggaran->nip_kepala_sekolah ?? '-' }}</div>
+                <div>{{ $anggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $anggaran->nip_kepala_sekolah ?? '-' }}</div>
             </td>
             <td style="width: 50%; text-align: center; vertical-align: top;">
                 <div>{{ $anggaran->sekolah->kabupaten_kota ?? '...' }}, {{ $anggaran->tanggal_perubahan ? \Carbon\Carbon::parse($anggaran->tanggal_perubahan)->locale('id')->translatedFormat('d F Y') : '' }}</div>
-                <div style="margin-bottom: 60px;">Bendahara BOSP</div>
+                <div style="margin-bottom: 60px;">{{ str_contains((string) ($anggaran->sumber_dana ?? ($anggaran['sumber_dana'] ?? '')), 'BOS Daerah') ? 'Bendahara BOS Daerah' : 'Bendahara BOSP' }}</div>
                 <div class="font-bold uppercase" style="text-decoration: underline;">{{ $anggaran->bendahara ?? '......................' }}</div>
-                <div>NIP. {{ $anggaran->nip_bendahara ?? '-' }}</div>
+                <div>{{ $anggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $anggaran->nip_bendahara ?? '-' }}</div>
             </td>
         </tr>
     </table>

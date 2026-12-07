@@ -18,12 +18,17 @@ use App\Services\ArkasBkuSyncService;
 use App\Services\ArkasEngineService;
 use App\Services\BkuArkasDisplayService;
 use App\Services\BukuKasService;
+use App\Services\RekapPajakSettingService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Maatwebsite\Excel\Facades\Excel;
 use Symfony\Component\Process\Process;
@@ -226,7 +231,7 @@ class BukuKasUmumController extends Controller
         $penganggaran = ($this->Penganggaran)::query()->where('tahun_anggaran', $tahun)->first();
 
         if (! $penganggaran) {
-            return redirect()->route('penatausahaan.index') // CORRECTED ROUTE NAME
+            return redirect()->route(VariantConfig::routeName($this->variant, 'penatausahaan.index'))
                 ->with('error', 'Data penganggaran untuk tahun '.$tahun.' tidak ditemukan');
         }
 
@@ -500,6 +505,9 @@ class BukuKasUmumController extends Controller
                 'pajak_daerah' => 'nullable|string',
                 'persen_pajak_daerah' => 'nullable', // Allow string or number
                 'total_pajak_daerah' => 'nullable|numeric',
+                'is_siplah' => 'nullable|boolean',
+                'id_transaksi_arkas' => 'nullable|string|max:100',
+                'nomor_nota_arkas' => 'nullable|string|max:100',
                 'bulan' => 'required|string',
                 'total_transaksi_kotor' => 'nullable|numeric',
             ]);
@@ -524,13 +532,20 @@ class BukuKasUmumController extends Controller
             }
 
             // Validasi tambahan: pastikan tanggal nota sesuai dengan bulan yang dipilih
+            $penganggaranId = (int) $validated[VariantConfig::penganggaranFk($this->variant)];
             $bulanTarget = $validated['bulan'];
             $bulanAngka = $this->convertBulanToNumber($bulanTarget);
-            $tahunAnggaran = ($this->Penganggaran)::query()->find($validated[VariantConfig::penganggaranFk($this->variant)])->tahun_anggaran;
+            $tahunAnggaran = ($this->Penganggaran)::query()->find($penganggaranId)->tahun_anggaran;
 
             $tanggalNota = Carbon::parse($validated['tanggal_nota']);
             if ($tanggalNota->month != $bulanAngka || $tanggalNota->year != $tahunAnggaran) {
+                DB::rollBack();
+
                 return redirect()->back()->withErrors(['tanggal_nota' => 'Tanggal nota harus dalam bulan '.$bulanTarget.' tahun '.$tahunAnggaran]);
+            }
+
+            if ($balanceResponse = $this->rejectZeroBalanceJenisTransaksi($request, $penganggaranId, $validated['jenis_transaksi'])) {
+                return $balanceResponse;
             }
 
             // Hitung total yang dibelanjakan
@@ -560,7 +575,7 @@ class BukuKasUmumController extends Controller
 
                 // Dapatkan data rekening belanja untuk uraian
                 $rekeningBelanja = RekeningBelanja::query()->find($rekeningId, ['*']);
-                $uraianText = 'Lunas Bayar '.$rekeningBelanja->rincian_objek;
+                $uraianText = $this->resolveDefaultBkuUraian($rekeningBelanja);
 
                 // Dapatkan total anggaran untuk rekening belanja di bulan tersebut
                 $penganggaranId = (int) $validated[VariantConfig::penganggaranFk($this->variant)];
@@ -572,6 +587,12 @@ class BukuKasUmumController extends Controller
                     ->where('bulan', '=', $bulanTarget, 'and')
                     ->sum(DB::raw('harga_satuan * jumlah'));
 
+                // Belanja SIPLah langsung dipotong & disetorkan pajaknya oleh mitra SIPLah (otomatis setor ntpn '-')
+                $isSiplah = (bool) ($validated['is_siplah'] ?? false);
+                $totalPajakRow = (float) ($validated['total_pajak'] ?? 0);
+                $autoNtpn = ($isSiplah && $totalPajakRow > 0) ? '-' : null;
+                $autoTanggalLapor = ($isSiplah && $totalPajakRow > 0) ? $validated['tanggal_nota'] : null;
+
                 // Simpan data Buku Kas Umum
                 $bku = ($this->BukuKasUmum)::create([
                     VariantConfig::penganggaranFk($this->variant) => $penganggaranId,
@@ -580,22 +601,27 @@ class BukuKasUmumController extends Controller
                     'tanggal_transaksi' => $validated['tanggal_nota'],
                     'jenis_transaksi' => $validated['jenis_transaksi'],
                     'id_transaksi' => $nomorNota,
+                    'id_transaksi_arkas' => ! empty($validated['id_transaksi_arkas']) ? trim((string) $validated['id_transaksi_arkas']) : null,
+                    'nomor_nota_arkas' => ! empty($validated['nomor_nota_arkas']) ? trim((string) $validated['nomor_nota_arkas']) : null,
                     'nama_toko' => $validated['nama_toko'],           // kolom DB: nama_toko
                     'nama_penerima_pembayaran' => $validated['nama_penerima_pembayaran'],
                     'alamat_toko' => $validated['alamat_toko'],                // kolom DB: alamat_toko
                     'npwp' => $validated['npwp'],
                     'uraian' => $uraianText,
-                    'uraian_opsional' => $validated['uraian_opsional'],
+                    'uraian_opsional' => trim((string) ($validated['uraian_opsional'] ?? '')) ?: null,
                     'uraian_arkas' => $rekeningBelanja?->rincian_objek,
                     'anggaran' => $totalAnggaran,
                     'dibelanjakan' => $totalKegiatanSetelahPajak,
                     'total_transaksi_kotor' => $totalKegiatan,
                     'pajak' => $validated['pajak'] ?? null,
                     'persen_pajak' => $validated['persen_pajak'] ?? null,
-                    'total_pajak' => $validated['total_pajak'] ?? 0,
+                    'total_pajak' => $totalPajakRow,
+                    'ntpn' => $autoNtpn,
+                    'tanggal_lapor' => $autoTanggalLapor,
                     'pajak_daerah' => $validated['pajak_daerah'] ?? null,
                     'persen_pajak_daerah' => $validated['persen_pajak_daerah'] ?? null,
                     'total_pajak_daerah' => $validated['total_pajak_daerah'] ?? 0,
+                    'is_siplah' => $isSiplah,
                 ]);
 
                 // SIMPAN DETAIL URAIAN (alokasi FIFO lintas bulan agar tautan RKAS/RKAS Perubahan tetap akurat)
@@ -670,18 +696,28 @@ class BukuKasUmumController extends Controller
                 'pajak_daerah' => 'nullable|string',
                 'persen_pajak_daerah' => 'nullable',
                 'total_pajak_daerah' => 'nullable|numeric',
+                'is_siplah' => 'nullable|boolean',
+                'id_transaksi_arkas' => 'nullable|string|max:100',
+                'nomor_nota_arkas' => 'nullable|string|max:100',
                 'bulan' => 'required|string',
                 'total_transaksi_kotor' => 'nullable|numeric',
             ]);
 
             // Validasi tambahan: pastikan tanggal nota sesuai dengan bulan yang dipilih
+            $penganggaranId = (int) $validated[VariantConfig::penganggaranFk($this->variant)];
             $bulanTarget = $validated['bulan'];
             $bulanAngka = $this->convertBulanToNumber($bulanTarget);
-            $tahunAnggaran = ($this->Penganggaran)::query()->find($validated[VariantConfig::penganggaranFk($this->variant)])->tahun_anggaran;
+            $tahunAnggaran = ($this->Penganggaran)::query()->find($penganggaranId)->tahun_anggaran;
 
             $tanggalNota = Carbon::parse($validated['tanggal_nota']);
             if ($tanggalNota->month != $bulanAngka || $tanggalNota->year != $tahunAnggaran) {
+                DB::rollBack();
+
                 return redirect()->back()->withErrors(['tanggal_nota' => 'Tanggal nota harus dalam bulan '.$bulanTarget.' tahun '.$tahunAnggaran]);
+            }
+
+            if ($balanceResponse = $this->rejectZeroBalanceJenisTransaksi($request, $penganggaranId, $validated['jenis_transaksi'], $bku->jenis_transaksi)) {
+                return $balanceResponse;
             }
 
             $kegiatanId = $validated['kode_kegiatan_id'][0];
@@ -698,9 +734,8 @@ class BukuKasUmumController extends Controller
             }
 
             $rekeningBelanja = RekeningBelanja::query()->find($rekeningId, ['*']);
-            $uraianText = 'Lunas Bayar '.$rekeningBelanja->rincian_objek;
+            $uraianText = $this->resolveDefaultBkuUraian($rekeningBelanja);
 
-            $penganggaranId = (int) $validated[VariantConfig::penganggaranFk($this->variant)];
             $pool = $this->resolveRkasPool($penganggaranId, $bulanTarget);
             $model = $pool['model'];
             $detailRkasFk = $pool['detail_rkas_fk'];
@@ -731,8 +766,10 @@ class BukuKasUmumController extends Controller
                 }
             }
 
-            // Update header BKU
-            $bku->update([
+            $isSiplah = (bool) ($validated['is_siplah'] ?? false);
+            $totalPajakUpdate = (float) ($validated['total_pajak'] ?? 0);
+
+            $updateData = [
                 VariantConfig::penganggaranFk($this->variant) => $penganggaranId,
                 'kode_kegiatan_id' => $kegiatanId,
                 'rekening_belanja_id' => $rekeningId,
@@ -744,18 +781,38 @@ class BukuKasUmumController extends Controller
                 'alamat_toko' => $validated['alamat_toko'],
                 'npwp' => $validated['npwp'],
                 'uraian' => $uraianText,
-                'uraian_opsional' => $validated['uraian_opsional'],
+                'uraian_opsional' => trim((string) ($validated['uraian_opsional'] ?? '')) ?: null,
                 'uraian_arkas' => $this->resolveFirstNonEmptyString([$rekeningBelanja?->rincian_objek, $bku->uraian_arkas]),
                 'anggaran' => $totalAnggaran,
                 'dibelanjakan' => $totalKegiatan,
                 'total_transaksi_kotor' => $totalKegiatan,
                 'pajak' => $validated['pajak'] ?? null,
                 'persen_pajak' => $validated['persen_pajak'] ?? null,
-                'total_pajak' => $validated['total_pajak'] ?? 0,
+                'total_pajak' => $totalPajakUpdate,
                 'pajak_daerah' => $validated['pajak_daerah'] ?? null,
                 'persen_pajak_daerah' => $validated['persen_pajak_daerah'] ?? null,
                 'total_pajak_daerah' => $validated['total_pajak_daerah'] ?? 0,
-            ]);
+                'is_siplah' => $isSiplah,
+            ];
+
+            if (! empty($validated['id_transaksi_arkas'])) {
+                $updateData['id_transaksi_arkas'] = trim((string) $validated['id_transaksi_arkas']);
+            }
+            if (! empty($validated['nomor_nota_arkas'])) {
+                $updateData['nomor_nota_arkas'] = trim((string) $validated['nomor_nota_arkas']);
+            }
+
+            // Auto-setor pajak SIPLah jika dicentang dan belum ada NTPN; jika dilepas centangnya pada marker '-', kembalikan ke belum setor
+            if ($isSiplah && $totalPajakUpdate > 0 && empty($bku->ntpn)) {
+                $updateData['ntpn'] = '-';
+                $updateData['tanggal_lapor'] = $validated['tanggal_nota'];
+            } elseif (array_key_exists('is_siplah', $validated) && ! $isSiplah && $bku->ntpn === '-') {
+                $updateData['ntpn'] = null;
+                $updateData['tanggal_lapor'] = null;
+            }
+
+            // Update header BKU
+            $bku->update($updateData);
 
             // Hapus rincian lama
             ($this->BukuKasUmumUraianDetail)::where(VariantConfig::bkuFk($this->variant), $bku->id)->delete();
@@ -788,6 +845,43 @@ class BukuKasUmumController extends Controller
 
             return redirect()->back()->with('error', 'Gagal memperbarui data: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Tolak transaksi BKU jika saldo pada jenis transaksi terpilih bernilai nol.
+     * Mode edit tetap diizinkan apabila jenis transaksi tidak berubah dari record asal.
+     */
+    private function rejectZeroBalanceJenisTransaksi(
+        Request $request,
+        int $penganggaranId,
+        string $jenisTransaksi,
+        ?string $existingJenisTransaksi = null,
+    ): JsonResponse|RedirectResponse|null {
+        $normalizedJenis = strtolower(trim($jenisTransaksi));
+        if ($existingJenisTransaksi !== null && strtolower(trim($existingJenisTransaksi)) === $normalizedJenis) {
+            return null;
+        }
+
+        $saldo = $this->hitungSaldoTunaiNonTunai($penganggaranId);
+        $availableSaldo = $normalizedJenis === 'tunai'
+            ? (float) ($saldo['tunai'] ?? 0)
+            : (float) ($saldo['non_tunai'] ?? 0);
+
+        if ($availableSaldo > 0) {
+            return null;
+        }
+
+        $message = 'Belum ada penerimaan pada jenis transaksi ini';
+        DB::rollBack();
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $message,
+                'errors' => ['jenis_transaksi' => [$message]],
+            ], 422);
+        }
+
+        return redirect()->back()->withErrors(['jenis_transaksi' => $message]);
     }
 
     private function updateSaldoSetelahTransaksi($penganggaran_id, $totalDibelanjakan, $jenis_transaksi)
@@ -901,18 +995,35 @@ class BukuKasUmumController extends Controller
 
     public function laporPajak(Request $request, int|string $id)
     {
-        $request->validate([
+        $validated = $request->validate([
             'tanggal_lapor' => 'required|date',
-            'kode_masa_pajak' => 'required|string',
+            'disable_kode_masa_pajak' => 'nullable|boolean',
+            'kode_masa_pajak' => 'required_unless:disable_kode_masa_pajak,true,1|nullable|string|max:50',
             'ntpn' => 'required|string',
+        ], [
+            'tanggal_lapor.required' => 'Tanggal lapor wajib diisi.',
+            'tanggal_lapor.date' => 'Format tanggal lapor tidak valid.',
+            'kode_masa_pajak.required_unless' => 'Kode masa pajak wajib diisi kecuali dinonaktifkan.',
+            'ntpn.required' => 'NTPN wajib diisi.',
         ]);
+
+        $disableKodeMasa = $request->boolean('disable_kode_masa_pajak');
+        $kodeMasaPajak = $disableKodeMasa
+            ? '-'
+            : trim((string) ($validated['kode_masa_pajak'] ?? ''));
+
+        if (! $disableKodeMasa && $kodeMasaPajak === '') {
+            throw ValidationException::withMessages([
+                'kode_masa_pajak' => ['Kode masa pajak wajib diisi kecuali dinonaktifkan.'],
+            ]);
+        }
 
         try {
             $bku = ($this->BukuKasUmum)::findOrFail($id);
             $bku->update([
-                'tanggal_lapor' => $request->tanggal_lapor,
-                'kode_masa_pajak' => $request->kode_masa_pajak,
-                'ntpn' => $request->ntpn,
+                'tanggal_lapor' => $validated['tanggal_lapor'],
+                'kode_masa_pajak' => $kodeMasaPajak,
+                'ntpn' => trim((string) $validated['ntpn']),
             ]);
 
             return redirect()->back()->with('success', 'Data Pajak berhasil dilaporkan.');
@@ -1425,13 +1536,20 @@ class BukuKasUmumController extends Controller
                 // Hitung saldo awal dengan method yang diperbaiki
                 $saldoAwal = $this->hitungSaldoBankSebelumBulan($penganggaran->id, $bulanAngka);
 
+                $setorTunaisBank = ($this->SetorTunai)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                    ->whereMonth('tanggal_setor', $bulanAngka)
+                    ->whereYear('tanggal_setor', $tahun)
+                    ->orderBy('tanggal_setor', 'asc')
+                    ->get();
+
                 // Hitung total untuk summary
                 $totalPenerimaanDana = $penerimaanDanas->sum('jumlah_dana');
+                $totalSetorTunai = $setorTunaisBank->sum('jumlah_setor');
                 $totalPenarikan = $penarikanTunais->sum('jumlah_penarikan');
                 $totalBunga = $bungaRecord ? $bungaRecord->bunga_bank : 0;
                 $totalPajak = $bungaRecord ? $bungaRecord->pajak_bunga_bank : 0;
 
-                $totalPenerimaan = $saldoAwal + $totalPenerimaanDana + $totalBunga;
+                $totalPenerimaan = $saldoAwal + $totalPenerimaanDana + $totalSetorTunai + $totalBunga;
                 $totalPengeluaran = $totalPenarikan + $totalPajak;
                 $currentSaldo = $totalPenerimaan - $totalPengeluaran;
 
@@ -1482,6 +1600,10 @@ class BukuKasUmumController extends Controller
                     $html = view('laporan.partials.bkp-umum-table', [
                         'items' => $items,
                         'saldoAwal' => $data['saldo_awal'],
+                        'saldoAwalBank' => $data['saldo_awal_bank'] ?? $data['saldo_awal'],
+                        'saldoAwalTunai' => $data['saldo_awal_tunai'] ?? 0,
+                        'uraianSaldoAwalBank' => $data['uraian_saldo_awal_bank'] ?? null,
+                        'uraianSaldoAwalTunai' => $data['uraian_saldo_awal_tunai'] ?? null,
                         'totalPenerimaan' => $data['total_penerimaan'], // Note: This should match what view expects
                         'totalPengeluaran' => $data['total_pengeluaran'],
                         'saldoAkhir' => $data['saldo_akhir'],
@@ -1593,15 +1715,16 @@ class BukuKasUmumController extends Controller
                 ->orderBy('id', 'asc')
                 ->get();
 
+            $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
             $bkuPajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                 ->with(['rekeningBelanja'])
-                ->whereMonth('tanggal_lapor', $bulanAngka)
-                ->whereYear('tanggal_lapor', $tahun)
+                ->whereMonth($setorDateCol, $bulanAngka)
+                ->whereYear($setorDateCol, $tahun)
                 ->whereNotNull('ntpn')
                 ->where(function ($query) {
                     $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
                 })
-                ->orderBy('tanggal_lapor', 'asc')
+                ->orderBy($setorDateCol, 'asc')
                 ->get();
 
             $bungaRecord = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
@@ -1636,7 +1759,7 @@ class BukuKasUmumController extends Controller
 
             // CEK DAN TAMBAHKAN SALDO AWAL TAHUN LALU (Jika Ada) KE SALDO AWAL
             foreach ($penerimaanDanas as $pd) {
-                if ($pd->sumber_dana === 'Bosp Reguler Tahap 1' && $pd->saldo_awal > 0) {
+                if (VariantConfig::isInitialCarryoverStage($this->variant, $pd->sumber_dana) && $pd->saldo_awal > 0) {
                     $tglSaldo = Carbon::parse($pd->tanggal_saldo_awal);
                     if ($tglSaldo->month == $bulanAngka && $tglSaldo->year == $tahun) {
                         $saldoAwal += $pd->saldo_awal;
@@ -1700,18 +1823,22 @@ class BukuKasUmumController extends Controller
                 'sekolah' => $sekolah->toArray(),
                 // Map Kepala Sekolah & Bendahara
                 'kepala_sekolah' => [
-                    'nama' => $sekolah->nama_kepala_sekolah,
-                    'nip' => $sekolah->nip_kepala_sekolah,
+                    'nama' => $penganggaran->kepala_sekolah ?? $sekolah->nama_kepala_sekolah,
+                    'nip' => $penganggaran->nip_kepala_sekolah ?? $sekolah->nip_kepala_sekolah,
+                    'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                 ],
                 'bendahara' => [
-                    'nama' => $sekolah->nama_bendahara,
-                    'nip' => $sekolah->nip_bendahara,
+                    'nama' => $penganggaran->bendahara ?? $sekolah->nama_bendahara,
+                    'nip' => $penganggaran->nip_bendahara ?? $sekolah->nip_bendahara,
+                    'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
                 ],
                 // Items
                 'items' => $rowsData,
                 // Totals
                 'data' => [
                     'saldo_awal' => $saldoAwal + $saldoAwalTunai,
+                    'saldo_awal_bank' => $saldoAwal,
+                    'saldo_awal_tunai' => $saldoAwalTunai,
                     'total_penerimaan' => $totalPenerimaan,
                     'total_pengeluaran' => $totalPengeluaran,
                     'saldo_akhir' => $currentSaldo,
@@ -1739,16 +1866,11 @@ class BukuKasUmumController extends Controller
         }
     }
 
-    private function siapkanDataRowsBkpUmum(int $penganggaran_id, int|string $tahun, string $bulan, int $bulanAngka, float $saldoAwal, float $saldoAwalTunai, mixed $penerimaanDanas, mixed $penarikanTunais, mixed $terimaTunais, mixed $setorTunais, mixed $bkuData, mixed $bungaRecord, mixed $stsRecords = [], mixed $trkSaldoAwal = null, mixed $bkuPajakDisetor = [], bool $isArkasMode = false): array
+    /**
+     * @return array{bank: string, tunai: string}
+     */
+    private function buildUraianSaldoAwalBkpUmum(int|string $tahun, int $bulanAngka): array
     {
-        $displayService = app(BkuArkasDisplayService::class);
-        $rkasMaps = $isArkasMode ? $displayService->loadRkasArkasMaps($this->variant, $penganggaran_id) : null;
-        $rowsData = [];
-
-        // BARIS 1: Saldo Awal (GABUNGAN BANK + TUNAI)
-        $totalSaldoAwal = $saldoAwal + $saldoAwalTunai;
-
-        // LOGIKA PENENTUAN URAIAN SALDO AWAL (Bulan Sebelumnya)
         $bulanList = [
             1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
             5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
@@ -1756,29 +1878,51 @@ class BukuKasUmumController extends Controller
         ];
 
         if ($bulanAngka == 1) {
-            $uraianSaldoAwal = 'Saldo Bank bulan Desember '.($tahun - 1);
+            $suffix = 'Desember '.((int) $tahun - 1);
         } else {
-            $uraianSaldoAwal = 'Saldo Bank bulan '.$bulanList[$bulanAngka - 1].' '.$tahun;
+            $suffix = ($bulanList[$bulanAngka - 1] ?? 'Desember').' '.$tahun;
         }
 
+        return [
+            'bank' => 'Saldo Bank Bulan '.$suffix,
+            'tunai' => 'Saldo Tunai Bulan '.$suffix,
+        ];
+    }
+
+    private function siapkanDataRowsBkpUmum(int $penganggaran_id, int|string $tahun, string $bulan, int $bulanAngka, float $saldoAwal, float $saldoAwalTunai, mixed $penerimaanDanas, mixed $penarikanTunais, mixed $terimaTunais, mixed $setorTunais, mixed $bkuData, mixed $bungaRecord, mixed $stsRecords = [], mixed $trkSaldoAwal = null, mixed $bkuPajakDisetor = [], bool $isArkasMode = false): array
+    {
+        $displayService = app(BkuArkasDisplayService::class);
+        $rkasMaps = $isArkasMode ? $displayService->loadRkasArkasMaps($this->variant, $penganggaran_id) : null;
+        $rowsData = [];
+
+        $uraianSaldoAwal = $this->buildUraianSaldoAwalBkpUmum($tahun, $bulanAngka);
+        $tanggalAwal = Carbon::create($tahun, $bulanAngka, 1)->format('Y-m-d');
+
+        // BARIS 1: Saldo Awal Bank (selalu tampil meski Rp 0)
         $rowsData[] = [
-            'tanggal' => Carbon::create($tahun, $bulanAngka, 1)->format('Y-m-d'), // Use Y-m-d for sorting consistency
+            'tanggal' => $tanggalAwal,
             'kode_rekening' => '-',
             'no_bukti' => '-',
-            'uraian' => $uraianSaldoAwal,
-            'penerimaan' => $totalSaldoAwal,
+            'uraian' => $uraianSaldoAwal['bank'],
+            'penerimaan' => $saldoAwal,
             'pengeluaran' => 0,
             'is_saldo_awal' => true,
             'sort_order' => 1,
             'group_id' => 0,
         ];
 
-        /*
-        // BARIS 2: Saldo Kas Tunai (MERGED INTO BARIS 1)
-        if ($saldoAwalTunai > 0) {
-             // Logic removed to prevent double counting or 0-value row
-        }
-        */
+        // BARIS 2: Saldo Awal Tunai (selalu tampil meski Rp 0)
+        $rowsData[] = [
+            'tanggal' => $tanggalAwal,
+            'kode_rekening' => '-',
+            'no_bukti' => '-',
+            'uraian' => $uraianSaldoAwal['tunai'],
+            'penerimaan' => $saldoAwalTunai,
+            'pengeluaran' => 0,
+            'is_saldo_awal_tunai' => true,
+            'sort_order' => 2,
+            'group_id' => 0,
+        ];
 
         // TRK SALDO AWAL (Jika Ada)
         if ($trkSaldoAwal) {
@@ -1789,7 +1933,7 @@ class BukuKasUmumController extends Controller
                 'uraian' => 'Penarikan Saldo Awal',
                 'penerimaan' => 0,
                 'pengeluaran' => $trkSaldoAwal['jumlah'],
-                'sort_order' => 2,
+                'sort_order' => 3,
                 'group_id' => 0,
             ];
         }
@@ -1836,7 +1980,7 @@ class BukuKasUmumController extends Controller
         // DATA PENARIKAN TUNAI
         foreach ($penarikanTunais as $penarikan) {
             $tgl = Carbon::parse($penarikan->tanggal_penarikan);
-            $sumberDana = ($tgl->month <= 6) ? 'BOSP Tahap 1' : 'BOSP Tahap 2';
+            $sumberDana = VariantConfig::title($this->variant).' '.(($tgl->month <= 6) ? 'Tahap 1' : 'Tahap 2');
             $rowsData[] = [
                 'tanggal' => $penarikan->tanggal_penarikan,
                 'kode_rekening' => '-',
@@ -1852,7 +1996,7 @@ class BukuKasUmumController extends Controller
         // DATA TERIMA TUNAI
         foreach ($terimaTunais as $terima) {
             $tgl = Carbon::parse($terima->tanggal_penarikan);
-            $sumberDana = ($tgl->month <= 6) ? 'BOSP Tahap 1' : 'BOSP Tahap 2';
+            $sumberDana = VariantConfig::title($this->variant).' '.(($tgl->month <= 6) ? 'Tahap 1' : 'Tahap 2');
             $rowsData[] = [
                 'tanggal' => $terima->tanggal_penarikan,
                 'kode_rekening' => '-',
@@ -1865,7 +2009,7 @@ class BukuKasUmumController extends Controller
             ];
         }
 
-        // DATA SETOR TUNAI
+        // DATA SETOR TUNAI (Keluar dari Kas Tunai -> Masuk ke Rekening Bank, net kas total = 0)
         foreach ($setorTunais as $setor) {
             $rowsData[] = [
                 'tanggal' => $setor->tanggal_setor,
@@ -1875,6 +2019,17 @@ class BukuKasUmumController extends Controller
                 'penerimaan' => 0,
                 'pengeluaran' => $setor->jumlah_setor,
                 'sort_order' => 5,
+                'group_id' => 0,
+            ];
+
+            $rowsData[] = [
+                'tanggal' => $setor->tanggal_setor,
+                'kode_rekening' => '-',
+                'no_bukti' => '-',
+                'uraian' => 'Terima Setor Tunai di Bank',
+                'penerimaan' => $setor->jumlah_setor,
+                'pengeluaran' => 0,
+                'sort_order' => 6,
                 'group_id' => 0,
             ];
         }
@@ -1952,6 +2107,7 @@ class BukuKasUmumController extends Controller
         }
 
         // DATA PAJAK DISETOR (Setor Pajak Saja)
+        $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
         foreach ($bkuPajakDisetor as $transaksi) {
             $currentGroupId = $groupMap[$transaksi->id] ?? null;
             if (! $currentGroupId) {
@@ -1967,7 +2123,7 @@ class BukuKasUmumController extends Controller
                 $uraianPajak = 'Setor Pajak '.($transaksi->pajak ?? '').' '.$pct.'%';
 
                 $rowsData[] = [
-                    'tanggal' => $transaksi->tanggal_lapor,
+                    'tanggal' => $transaksi->{$setorDateCol},
                     'kode_rekening' => '-',
                     'no_bukti' => $transaksi->ntpn ?? '-',
                     'uraian' => $uraianPajak.' '.$headerUraian,
@@ -1984,7 +2140,7 @@ class BukuKasUmumController extends Controller
                 $uraianPajak = 'Setor Pajak Daerah '.($transaksi->pajak_daerah ?? '').' '.$pct.'%';
 
                 $rowsData[] = [
-                    'tanggal' => $transaksi->tanggal_lapor,
+                    'tanggal' => $transaksi->{$setorDateCol},
                     'kode_rekening' => '-',
                     'no_bukti' => '-',
                     'uraian' => $uraianPajak.' '.$headerUraian,
@@ -2100,15 +2256,16 @@ class BukuKasUmumController extends Controller
                 ->orderBy('id', 'asc')
                 ->get();
 
+            $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
             $bkuPajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                 ->with(['rekeningBelanja'])
-                ->whereMonth('tanggal_lapor', $bulanAngka)
-                ->whereYear('tanggal_lapor', $tahun)
+                ->whereMonth($setorDateCol, $bulanAngka)
+                ->whereYear($setorDateCol, $tahun)
                 ->whereNotNull('ntpn')
                 ->where(function ($query) {
                     $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
                 })
-                ->orderBy('tanggal_lapor', 'asc')
+                ->orderBy($setorDateCol, 'asc')
                 ->get();
 
             Log::info('Counts Found:', [
@@ -2131,7 +2288,7 @@ class BukuKasUmumController extends Controller
 
             // CEK DAN TAMBAHKAN SALDO AWAL TAHUN LALU (Jika Ada) KE SALDO AWAL
             foreach ($penerimaanDanas as $pd) {
-                if ($pd->sumber_dana === 'Bosp Reguler Tahap 1' && $pd->saldo_awal > 0) {
+                if (VariantConfig::isInitialCarryoverStage($this->variant, $pd->sumber_dana) && $pd->saldo_awal > 0) {
                     $tglSaldo = Carbon::parse($pd->tanggal_saldo_awal);
                     if ($tglSaldo->month == $bulanAngka && $tglSaldo->year == $tahun) {
                         $saldoAwal += $pd->saldo_awal;
@@ -2197,11 +2354,13 @@ class BukuKasUmumController extends Controller
             $saldoTunaiBulanIni = $this->hitungSaldoTunaiSebelumBulan($penganggaran->id, $bulanAngka + 1);
 
             // Filter items for frontend
-            // Exclude 'is_saldo_awal' (General Saldo Awal) because React renders it manually in the first row.
-            // INCLUDE 'is_saldo_awal_tunai' because React does NOT render it manually, and it is part of the list in the image.
+            // Exclude both 'is_saldo_awal' and 'is_saldo_awal_tunai' because React and DOCX template builder render them manually.
             $frontendItems = array_values(array_filter($items, function ($item) {
-                return ! ($item['is_saldo_awal'] ?? false);
+                return ! ($item['is_saldo_awal'] ?? false) && ! ($item['is_saldo_awal_tunai'] ?? false);
             }));
+
+            $uraianSaldoAwal = $this->buildUraianSaldoAwalBkpUmum($tahun, $bulanAngka);
+            $tanggalSaldoAwal = Carbon::create($tahun, $bulanAngka, 1)->format('Y-m-d');
 
             Log::info('Frontend Items Count:', ['count' => count($frontendItems)]);
 
@@ -2209,6 +2368,11 @@ class BukuKasUmumController extends Controller
                 'success' => true,
                 'data' => [
                     'saldo_awal' => $saldoAwal + $saldoAwalTunai,
+                    'saldo_awal_bank' => $saldoAwal,
+                    'saldo_awal_tunai' => $saldoAwalTunai,
+                    'uraian_saldo_awal_bank' => $uraianSaldoAwal['bank'],
+                    'uraian_saldo_awal_tunai' => $uraianSaldoAwal['tunai'],
+                    'tanggal_saldo_awal' => $tanggalSaldoAwal,
                     'total_penerimaan' => $totalPenerimaan,
                     'total_pengeluaran' => $totalPengeluaran,
                     'saldo_akhir' => $saldoAkhir,
@@ -2232,10 +2396,12 @@ class BukuKasUmumController extends Controller
                 'kepala_sekolah' => [
                     'nama' => $penganggaran->kepala_sekolah ?? $penganggaran->sekolah->nama_kepala_sekolah,
                     'nip' => $penganggaran->nip_kepala_sekolah ?? $penganggaran->sekolah->nip_kepala_sekolah,
+                    'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                 ],
                 'bendahara' => [
                     'nama' => $penganggaran->bendahara ?? $penganggaran->sekolah->nama_bendahara,
                     'nip' => $penganggaran->nip_bendahara ?? $penganggaran->sekolah->nip_bendahara,
+                    'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
                 ],
                 'items' => $frontendItems,
             ]);
@@ -2327,6 +2493,7 @@ class BukuKasUmumController extends Controller
                 'paperSize' => $paperSize,
                 'orientation' => $orientation,
                 'fontSize' => $fontSize,
+                'sumberDana' => VariantConfig::title($this->variant),
             ]);
 
             $pdf->setPaper(
@@ -2401,7 +2568,7 @@ class BukuKasUmumController extends Controller
                 return response('Data tidak ditemukan', 404);
             }
 
-            return Excel::download(new BkpUmumExport($reportData), "BKP_Umum_{$bulan}_{$tahun}.xlsx");
+            return Excel::download(new BkpUmumExport($reportData, VariantConfig::title($this->variant)), "BKP_Umum_{$bulan}_{$tahun}.xlsx");
 
         } catch (\Exception $e) {
             Log::error('Error generating BKP Umum Excel: '.$e->getMessage());
@@ -2460,14 +2627,15 @@ class BukuKasUmumController extends Controller
             ->orderBy('id_transaksi', 'asc')
             ->get();
 
+        $setorDateColPdf = app(RekapPajakSettingService::class)->setorPajakDateColumn();
         $bkuPajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
             ->with(['rekeningBelanja'])
-            ->whereMonth('tanggal_lapor', $bulanAngka)->whereYear('tanggal_lapor', $tahun)
+            ->whereMonth($setorDateColPdf, $bulanAngka)->whereYear($setorDateColPdf, $tahun)
             ->whereNotNull('ntpn')
             ->where(function ($query) {
                 $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
             })
-            ->orderBy('tanggal_lapor', 'asc')
+            ->orderBy($setorDateColPdf, 'asc')
             ->get();
         $bungaRecord = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
             ->whereMonth('tanggal_transaksi', $bulanAngka)->whereYear('tanggal_transaksi', $tahun)
@@ -2480,7 +2648,7 @@ class BukuKasUmumController extends Controller
 
         // CEK DAN TAMBAHKAN SALDO AWAL TAHUN LALU (Jika Ada) KE SALDO AWAL
         foreach ($penerimaanDanas as $pd) {
-            if ($pd->sumber_dana === 'Bosp Reguler Tahap 1' && $pd->saldo_awal > 0) {
+            if (VariantConfig::isInitialCarryoverStage($this->variant, $pd->sumber_dana) && $pd->saldo_awal > 0) {
                 $tglSaldo = Carbon::parse($pd->tanggal_saldo_awal);
                 if ($tglSaldo->month == $bulanAngka && $tglSaldo->year == $tahun) {
                     $saldoAwal += $pd->saldo_awal;
@@ -2531,18 +2699,14 @@ class BukuKasUmumController extends Controller
         // Saldo Tunai akhir bulan ini = Saldo Tunai sebelum bulan berikutnya (bulan + 1)
         $saldoTunai = $this->hitungSaldoTunaiSebelumBulan($penganggaran->id, $bulanAngka + 1);
 
-        // Filter items for PDF
-        // SHOW Saldo Awal in PDF explicitly as specific row
-        $pdfItems = array_values(array_filter($items, function ($item) {
-            // We want Saldo Awal to appear in PDF table
-            // Remove only 'is_saldo_awal_tunai' if it exists and is intended to be hidden
-            // Keep 'is_saldo_awal'
-            return ! ($item['is_saldo_awal_tunai'] ?? false);
-        }));
+        // Keep both opening balance rows ('is_saldo_awal' and 'is_saldo_awal_tunai') for PDF & Excel
+        $pdfItems = array_values($items);
 
         return [
             'data' => [
                 'saldo_awal' => $saldoAwal + $saldoAwalTunai,
+                'saldo_awal_bank' => $saldoAwal,
+                'saldo_awal_tunai' => $saldoAwalTunai,
                 'total_penerimaan' => $totalPenerimaan,
                 'total_pengeluaran' => $totalPengeluaran,
                 'saldo_akhir' => $saldoAkhir,
@@ -2564,10 +2728,12 @@ class BukuKasUmumController extends Controller
             'kepala_sekolah' => [
                 'nama' => $penganggaran->kepala_sekolah ?? $penganggaran->sekolah->nama_kepala_sekolah,
                 'nip' => $penganggaran->nip_kepala_sekolah ?? $penganggaran->sekolah->nip_kepala_sekolah,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
             ],
             'bendahara' => [
                 'nama' => $penganggaran->bendahara ?? $penganggaran->sekolah->nama_bendahara,
                 'nip' => $penganggaran->nip_bendahara ?? $penganggaran->sekolah->nip_bendahara,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
             ],
         ];
     }
@@ -3340,14 +3506,9 @@ class BukuKasUmumController extends Controller
     /**
      * Menentukan id_ref_sumber_dana ARKAS berdasarkan varian newSIKAS aktif.
      */
-    private function getArkasSumberDanaId(): int
+    private function getArkasSumberDanaId(): ?int
     {
-        return match ($this->variant) {
-            'kinerja' => 12,
-            'silpa' => 33,
-            'kinerja_silpa' => 35,
-            default => 1, // reguler
-        };
+        return VariantConfig::arkasSumberDanaId($this->variant);
     }
 
     /**
@@ -3367,6 +3528,15 @@ class BukuKasUmumController extends Controller
      */
     public function checkArkasBkuYearly(Request $request, $penganggaranId)
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'exists' => false,
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data BKU dari database ARKAS.',
+            ], 422);
+        }
+
         try {
             $penganggaran = ($this->Penganggaran)::findOrFail($penganggaranId);
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
@@ -3420,6 +3590,15 @@ class BukuKasUmumController extends Controller
      */
     public function checkArkasBkuMonthly(Request $request, $penganggaranId, $bulan)
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'exists' => false,
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data BKU dari database ARKAS.',
+            ], 422);
+        }
+
         try {
             $penganggaran = ($this->Penganggaran)::findOrFail($penganggaranId);
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
@@ -3479,10 +3658,304 @@ class BukuKasUmumController extends Controller
     }
 
     /**
+     * Deteksi daftar nota belanja SIPLah (is_beli_di_siplah = 1) di database ARKAS untuk bulan aktif
+     * sekaligus mencocokkan item-nya terhadap pool RKAS/RKAS Perubahan SIKAS agar siap auto-isi di modal BKU.
+     */
+    public function checkArkasSiplah(Request $request): JsonResponse
+    {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'success' => true,
+                'supports_arkas' => false,
+                'items' => [],
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak terhubung dengan database ARKAS. Anda tetap dapat mencatat belanja SIPLah secara manual.',
+            ]);
+        }
+
+        $tahun = (int) $request->query('tahun');
+        $bulan = trim((string) $request->query('bulan', ''));
+
+        if ($tahun <= 0 || $bulan === '') {
+            return response()->json([
+                'success' => false,
+                'supports_arkas' => true,
+                'items' => [],
+                'message' => 'Parameter tahun dan bulan diperlukan.',
+            ], 422);
+        }
+
+        try {
+            $penganggaran = ($this->Penganggaran)::where('tahun_anggaran', $tahun)->first();
+            if (! $penganggaran) {
+                return response()->json([
+                    'success' => false,
+                    'supports_arkas' => true,
+                    'items' => [],
+                    'message' => "Data penganggaran tahun {$tahun} tidak ditemukan.",
+                ], 404);
+            }
+
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+            $bulanAngka = $this->convertBulanToNumber($bulan);
+            $sumberDanaId = $this->getArkasSumberDanaId();
+
+            $dump = $this->runArkasBkuEngine(['dump', (string) $tahun, (string) $sumberDanaId, $bulan]);
+            $siplahTxs = array_values(array_filter(
+                $dump['transaksi_belanja'] ?? [],
+                static fn (array $tx): bool => ! empty($tx['is_siplah'])
+            ));
+
+            if (empty($siplahTxs)) {
+                return response()->json([
+                    'success' => true,
+                    'supports_arkas' => true,
+                    'tahun' => $tahun,
+                    'bulan' => $bulan,
+                    'items' => [],
+                    'message' => "Belum ada nota belanja SIPLah di database ARKAS untuk bulan {$bulan} {$tahun}.",
+                ]);
+            }
+
+            // Ambil BKU bulan ini yang sudah tercatat untuk penanda already_recorded
+            $existingBkus = ($this->BukuKasUmum)::query()
+                ->where($penganggaranFk, $penganggaran->id)
+                ->whereYear('tanggal_transaksi', $tahun)
+                ->whereMonth('tanggal_transaksi', $bulanAngka)
+                ->where('is_bunga_record', false)
+                ->get(['id', 'id_transaksi', 'id_transaksi_arkas', 'nomor_nota', 'nomor_nota_arkas', 'tanggal_transaksi', 'nama_toko', 'total_transaksi_kotor']);
+
+            // Preload master kegiatan & rekening tahun ini
+            $normalizeKode = static function (?string $kode): string {
+                $parts = array_filter(explode('.', trim((string) $kode)), static fn ($p) => $p !== '');
+
+                return implode('.', array_map(static fn ($p) => str_pad((string) (int) $p, 2, '0', STR_PAD_LEFT), $parts));
+            };
+
+            $kegiatanByExact = [];
+            $kegiatanByNorm = [];
+            foreach (KodeKegiatan::query()->where('tahun', $tahun)->get(['id', 'kode']) as $k) {
+                $kegiatanByExact[trim((string) $k->kode)] = (int) $k->id;
+                $kegiatanByNorm[$normalizeKode($k->kode)] = (int) $k->id;
+            }
+
+            $rekeningByKode = [];
+            foreach (RekeningBelanja::query()->where('tahun', $tahun)->get(['id', 'kode_rekening']) as $r) {
+                $rekeningByKode[trim((string) $r->kode_rekening)] = (int) $r->id;
+            }
+
+            // Preload pool RKAS/RKAS Perubahan sampai bulan ini + hitung sisa volume per grup item
+            $pool = $this->resolveRkasPool((int) $penganggaran->id, $bulan);
+            $modelClass = $pool['model'];
+            $usageFk = $pool['detail_rkas_fk'];
+            $allMonths = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+            $allowedMonths = array_slice($allMonths, 0, max(1, $bulanAngka));
+
+            $planItems = $modelClass::query()
+                ->where($penganggaranFk, $penganggaran->id)
+                ->whereIn('bulan', $allowedMonths)
+                ->orderBy('id')
+                ->get();
+
+            $planIds = $planItems->pluck('id')->all();
+            $usageByPlanId = [];
+            if (! empty($planIds)) {
+                $usages = ($this->BukuKasUmumUraianDetail)::query()
+                    ->whereIn($usageFk, $planIds)
+                    ->get([$usageFk, 'volume']);
+                foreach ($usages as $u) {
+                    $pid = (int) $u->{$usageFk};
+                    $usageByPlanId[$pid] = ($usageByPlanId[$pid] ?? 0.0) + (float) $u->volume;
+                }
+            }
+
+            $groupedRkas = [];
+            foreach ($planItems as $item) {
+                $groupKey = $item->kode_id.'|'.$item->kode_rekening_id.'|'.md5(strtolower(trim((string) $item->uraian)).$item->satuan.$item->harga_satuan);
+                if (! isset($groupedRkas[$groupKey])) {
+                    $groupedRkas[$groupKey] = [
+                        'id' => (int) $item->id,
+                        'kegiatan_id' => (int) $item->kode_id,
+                        'rekening_id' => (int) $item->kode_rekening_id,
+                        'uraian' => (string) $item->uraian,
+                        'uraian_arkas' => trim((string) ($item->uraian_arkas ?? '')),
+                        'satuan' => (string) ($item->satuan ?? ''),
+                        'harga_satuan' => (float) $item->harga_satuan,
+                        'total_plan' => 0.0,
+                        'total_used' => 0.0,
+                    ];
+                }
+                $groupedRkas[$groupKey]['id'] = (int) $item->id;
+                $groupedRkas[$groupKey]['total_plan'] += (float) $item->jumlah;
+                $groupedRkas[$groupKey]['total_used'] += (float) ($usageByPlanId[(int) $item->id] ?? 0.0);
+                if ($groupedRkas[$groupKey]['uraian_arkas'] === '' && trim((string) ($item->uraian_arkas ?? '')) !== '') {
+                    $groupedRkas[$groupKey]['uraian_arkas'] = trim((string) $item->uraian_arkas);
+                }
+            }
+            $rkasGroups = array_values(array_map(static function (array $g): array {
+                $g['sisa_volume'] = max(0.0, $g['total_plan'] - $g['total_used']);
+
+                return $g;
+            }, $groupedRkas));
+
+            $formattedSiplah = [];
+            foreach ($siplahTxs as $tx) {
+                $txNoBukti = trim((string) ($tx['no_bukti'] ?? ''));
+                $txNoNota = trim((string) ($tx['no_nota'] ?? ''));
+                $txDate = substr((string) ($tx['tanggal_transaksi'] ?? ''), 0, 10);
+                $txTotal = (float) ($tx['total_transaksi_kotor'] ?? 0);
+                $txTokoLower = mb_strtolower(trim((string) ($tx['nama_toko'] ?? '')), 'UTF-8');
+
+                $alreadyRecorded = $existingBkus->contains(function ($b) use ($txNoBukti, $txNoNota, $txDate, $txTotal, $txTokoLower) {
+                    if ($txNoBukti !== '' && strcasecmp(trim((string) ($b->id_transaksi_arkas ?? '')), $txNoBukti) === 0) {
+                        return true;
+                    }
+                    if ($txNoNota !== '' && strcasecmp(trim((string) ($b->nomor_nota_arkas ?? '')), $txNoNota) === 0) {
+                        return true;
+                    }
+                    $bDate = $b->tanggal_transaksi ? Carbon::parse($b->tanggal_transaksi)->format('Y-m-d') : '';
+                    $bToko = mb_strtolower(trim((string) ($b->nama_toko ?? '')), 'UTF-8');
+
+                    return $bDate === $txDate
+                        && $bToko !== ''
+                        && $bToko === $txTokoLower
+                        && abs((float) $b->total_transaksi_kotor - $txTotal) < 1.0;
+                });
+
+                $txKegRaw = trim((string) ($tx['kode_kegiatan'] ?? ''));
+                $txRekRaw = trim((string) ($tx['kode_rekening'] ?? ''));
+                $headerKegId = $kegiatanByExact[$txKegRaw] ?? ($kegiatanByNorm[$normalizeKode($txKegRaw)] ?? null);
+                $headerRekId = $rekeningByKode[$txRekRaw] ?? null;
+
+                $resolvedItems = [];
+                $unmatchedCount = 0;
+
+                foreach ($tx['items'] ?? [] as $it) {
+                    $itKegRaw = trim((string) ($it['kode_kegiatan'] ?? $txKegRaw));
+                    $itRekRaw = trim((string) ($it['kode_rekening'] ?? $txRekRaw));
+                    $itKegId = $kegiatanByExact[$itKegRaw] ?? ($kegiatanByNorm[$normalizeKode($itKegRaw)] ?? $headerKegId);
+                    $itRekId = $rekeningByKode[$itRekRaw] ?? $headerRekId;
+                    $itUraian = mb_strtolower(trim((string) ($it['uraian'] ?? '')), 'UTF-8');
+                    $itRapbsUraian = mb_strtolower(trim((string) ($it['rapbs_uraian'] ?? '')), 'UTF-8');
+                    $itHarga = (float) ($it['harga_satuan'] ?? 0);
+                    $itVol = (float) ($it['volume'] ?? 1);
+                    $itTotal = (float) ($it['item_total'] ?? round($itVol * $itHarga, 2));
+
+                    $bestGroup = null;
+                    $bestScore = -1;
+                    foreach ($rkasGroups as $g) {
+                        if ($itKegId && $g['kegiatan_id'] !== $itKegId) {
+                            continue;
+                        }
+                        if ($itRekId && $g['rekening_id'] !== $itRekId) {
+                            continue;
+                        }
+
+                        $score = 0;
+                        $gUraian = mb_strtolower(trim($g['uraian']), 'UTF-8');
+                        $gArkas = mb_strtolower(trim($g['uraian_arkas']), 'UTF-8');
+                        if ($itUraian !== '' && ($gArkas === $itUraian || $gUraian === $itUraian)) {
+                            $score += 50;
+                        } elseif ($itRapbsUraian !== '' && ($gArkas === $itRapbsUraian || $gUraian === $itRapbsUraian)) {
+                            $score += 45;
+                        } elseif ($itUraian !== '' && ($gArkas !== '' && (str_contains($gArkas, $itUraian) || str_contains($itUraian, $gArkas)) || str_contains($gUraian, $itUraian) || str_contains($itUraian, $gUraian))) {
+                            $score += 25;
+                        }
+                        if (abs($g['harga_satuan'] - $itHarga) < 1.0) {
+                            $score += 30;
+                        }
+                        if ($g['sisa_volume'] >= $itVol) {
+                            $score += 10;
+                        }
+
+                        if ($score > $bestScore) {
+                            $bestScore = $score;
+                            $bestGroup = $g;
+                        }
+                    }
+
+                    if ($bestGroup && $bestScore >= 30) {
+                        $resolvedItems[] = [
+                            'rkas_id' => $bestGroup['id'],
+                            'uraian' => $bestGroup['uraian'],
+                            'uraian_arkas' => $bestGroup['uraian_arkas'] !== '' ? $bestGroup['uraian_arkas'] : (string) ($it['uraian'] ?? ''),
+                            'volume' => $itVol,
+                            'sisa_volume_limit' => $bestGroup['sisa_volume'],
+                            'satuan' => $bestGroup['satuan'] !== '' ? $bestGroup['satuan'] : (string) ($it['satuan'] ?? 'buah'),
+                            'harga_satuan' => $itHarga,
+                            'total' => $itTotal,
+                            'kegiatan_id' => (string) $bestGroup['kegiatan_id'],
+                            'rekening_id' => (string) $bestGroup['rekening_id'],
+                        ];
+                        if (! $headerKegId) {
+                            $headerKegId = $bestGroup['kegiatan_id'];
+                        }
+                        if (! $headerRekId) {
+                            $headerRekId = $bestGroup['rekening_id'];
+                        }
+                    } else {
+                        $unmatchedCount++;
+                    }
+                }
+
+                $formattedSiplah[] = [
+                    'no_bukti' => $txNoBukti,
+                    'no_nota' => $txNoNota,
+                    'tanggal_transaksi' => $txDate,
+                    'jenis_transaksi' => strtolower((string) ($tx['jenis_transaksi'] ?? 'tunai')) === 'non-tunai' ? 'Nontunai' : 'Tunai',
+                    'nama_toko' => (string) ($tx['nama_toko'] ?? ''),
+                    'alamat_toko' => (string) ($tx['alamat_toko'] ?? ''),
+                    'nomor_telepon' => (string) ($tx['nomor_telepon'] ?? ''),
+                    'npwp' => (string) ($tx['npwp'] ?? ''),
+                    'siplah_marketplace' => (string) ($tx['siplah_marketplace'] ?? ''),
+                    'siplah_invoice' => (string) ($tx['siplah_invoice'] ?? ''),
+                    'uraian' => (string) ($tx['uraian'] ?? ''),
+                    'total_transaksi_kotor' => $txTotal,
+                    'pajak' => (string) ($tx['pajak'] ?? 'Tanpa Pajak'),
+                    'persen_pajak' => (float) ($tx['persen_pajak'] ?? 0),
+                    'total_pajak' => (float) ($tx['total_pajak'] ?? 0),
+                    'already_recorded' => $alreadyRecorded,
+                    'kegiatan_id' => $headerKegId ? (string) $headerKegId : '',
+                    'rekening_id' => $headerRekId ? (string) $headerRekId : '',
+                    'item_count' => count($tx['items'] ?? []),
+                    'matched_item_count' => count($resolvedItems),
+                    'unmatched_item_count' => $unmatchedCount,
+                    'resolved_items' => $resolvedItems,
+                ];
+            }
+
+            return response()->json([
+                'success' => true,
+                'supports_arkas' => true,
+                'tahun' => $tahun,
+                'bulan' => $bulan,
+                'items' => $formattedSiplah,
+                'message' => null,
+            ]);
+        } catch (\Exception $e) {
+            Log::error('❌ [CHECK ARKAS SIPLAH] Error: '.$e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'supports_arkas' => true,
+                'items' => [],
+                'message' => $e->getMessage(),
+            ], 500);
+        }
+    }
+
+    /**
      * Menarik seluruh data BKU dalam setahun penuh dari ARKAS.
      */
     public function pullArkasBkuYearly(Request $request, $penganggaranId)
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data BKU dari database ARKAS.',
+            ], 422);
+        }
+
         try {
             $penganggaran = ($this->Penganggaran)::findOrFail($penganggaranId);
             $tahun = (int) $penganggaran->tahun_anggaran;
@@ -3514,6 +3987,14 @@ class BukuKasUmumController extends Controller
      */
     public function pullArkasBkuMonthly(Request $request, $penganggaranId, $bulan)
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data BKU dari database ARKAS.',
+            ], 422);
+        }
+
         try {
             $penganggaran = ($this->Penganggaran)::findOrFail($penganggaranId);
             $tahun = (int) $penganggaran->tahun_anggaran;
@@ -3696,5 +4177,15 @@ PROMPT;
             'uraian' => $cleanUraian,
             'variant_index' => $variantIndex,
         ]);
+    }
+
+    /**
+     * Resolusi uraian default BKU dari nama rincian objek rekening belanja tanpa awalan "Lunas Bayar".
+     */
+    private function resolveDefaultBkuUraian(?RekeningBelanja $rekeningBelanja): string
+    {
+        $rincianObjek = trim((string) ($rekeningBelanja?->rincian_objek ?? ''));
+
+        return $rincianObjek !== '' ? $rincianObjek : 'Belanja';
     }
 }

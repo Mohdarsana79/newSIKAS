@@ -222,7 +222,7 @@
                     Kepala Sekolah
                     <div class="signature-space"></div>
                     <span class="bold uppercase" style="border-bottom: 1px solid black; padding-bottom: 1px; display: inline-block;">{{ $penganggaran->kepala_sekolah ?? '.........................' }}</span><br>
-                    <div style="margin-top: 3px;">NIP. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}</div>
+                    <div style="margin-top: 3px;">{{ $penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}</div>
                 </td>
                 <td width="20%"></td>
                 <td width="40%" class="text-center" style="vertical-align: top;">
@@ -230,7 +230,7 @@
                     Bendahara / Penanggungjawab Kegiatan
                     <div class="signature-space"></div>
                     <span class="bold uppercase" style="border-bottom: 1px solid black; padding-bottom: 4px; display: inline-block;">{{ $penganggaran->bendahara ?? '.........................' }}</span><br>
-                    <div style="margin-top: 3px;">NIP. {{ $penganggaran->nip_bendahara ?? '.........................' }}</div>
+                    <div style="margin-top: 3px;">{{ $penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $penganggaran->nip_bendahara ?? '.........................' }}</div>
                 </td>
             </tr>
         </table>

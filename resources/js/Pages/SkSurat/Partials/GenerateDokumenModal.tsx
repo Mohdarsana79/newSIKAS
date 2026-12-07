@@ -1,17 +1,15 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import DatePicker from '@/Components/DatePicker';
+import PrimaryButton from '@/Components/PrimaryButton';
+import SecondaryButton from '@/Components/SecondaryButton';
+import TextInput from '@/Components/TextInput';
+import StatusBadge from '@/Components/ui/StatusBadge';
+import { Calendar } from '@/Components/ui/calendar';
+import useVariantRoute from '@/Hooks/useVariantRoute';
+import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
+import { router, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
-import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
-import Modal from '@/Components/Modal';
-import TextInput from '@/Components/TextInput';
-import DatePicker from '@/Components/DatePicker';
-import { Calendar } from '@/Components/ui/calendar';
-import PrimaryButton from '@/Components/PrimaryButton';
-import SecondaryButton from '@/Components/SecondaryButton';
-import IconTile from '@/Components/ui/IconTile';
-import ModernSelect, { ModernSelectGroup, ModernSelectOption } from './ModernSelect';
-import { router } from '@inertiajs/react';
 import {
     AlertCircle,
     BookOpen,
@@ -33,7 +31,11 @@ import {
     Wand2,
     X,
 } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ModernSelect, { ModernSelectGroup, ModernSelectOption } from './ModernSelect';
+import { SK_LABEL_CLASS, SK_TEXTAREA_CLASS, SkModalShell } from './SkModalShell';
 import {
+    getSkVariantBadge,
     SkDataSourceOptions,
     SkDokumen,
     SkSumberDataState,
@@ -50,17 +52,13 @@ interface Props {
     templates: SkTemplate[];
     schoolData: Record<string, string>;
     tagCatalog?: SkTagGroup[];
+    activeVariant?: string;
     dokumen?: SkDokumen | null;
     canWrite?: boolean;
     isKepalaSekolah?: boolean;
     onOpenManageTemplates?: () => void;
     onOpenTagReference?: () => void;
 }
-
-const LABEL_CLASS =
-    'mb-1.5 block text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500';
-const TEXTAREA_CLASS =
-    'w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2 text-[12px] font-semibold text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10';
 
 const BULAN_OPTIONS: ModernSelectOption[] = [
     { value: '', label: 'Semua Bulan' },
@@ -79,7 +77,7 @@ const BULAN_OPTIONS: ModernSelectOption[] = [
 ];
 
 const EMPTY_SUMBER_DATA: SkSumberDataState = {
-    variant: 'reguler',
+    variant: '',
     penganggaran_id: null,
     bku_id: null,
     bku_ids: [],
@@ -204,12 +202,17 @@ export default function GenerateDokumenModal({
     templates = [],
     schoolData = {},
     tagCatalog = [],
+    activeVariant,
     dokumen = null,
     canWrite,
     isKepalaSekolah = false,
     onOpenManageTemplates,
     onOpenTagReference,
 }: Props) {
+    const { variant: pageVariant } = usePage<any>().props;
+    const vRoute = useVariantRoute();
+    const resolvedActiveVariant: string = activeVariant || pageVariant || 'reguler';
+    const activeVariantBadge = getSkVariantBadge(resolvedActiveVariant);
     const allowWrite = canWrite !== undefined ? canWrite : !isKepalaSekolah;
     const isEdit = Boolean(dokumen);
 
@@ -403,16 +406,6 @@ export default function GenerateDokumenModal({
         [templates]
     );
 
-    const variantSelectOptions: ModernSelectOption[] = useMemo(() => {
-        const list = sourceOptions?.variants ?? [
-            { value: 'reguler', label: 'BOSP Reguler' },
-            { value: 'kinerja', label: 'BOSP Kinerja' },
-            { value: 'silpa', label: 'SiLPA BOSP Reguler' },
-            { value: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja' },
-        ];
-        return list.map((v) => ({ value: v.value, label: v.label }));
-    }, [sourceOptions]);
-
     const penganggaranSelectOptions: ModernSelectOption[] = useMemo(
         () =>
             (sourceOptions?.penganggarans ?? []).map((p) => ({
@@ -550,7 +543,7 @@ export default function GenerateDokumenModal({
 
             const sd = dokumen.sumber_data ?? {};
             setSumberData({
-                variant: sd.variant || 'reguler',
+                variant: resolvedActiveVariant,
                 penganggaran_id: sd.penganggaran_id ?? null,
                 bku_id: sd.bku_id ?? null,
                 bku_ids: Array.isArray(sd.bku_ids) ? sd.bku_ids : [],
@@ -577,12 +570,15 @@ export default function GenerateDokumenModal({
                 blankIsian[v] = '';
             });
             setDataIsian(blankIsian);
-            setSumberData(EMPTY_SUMBER_DATA);
+            setSumberData({
+                ...EMPTY_SUMBER_DATA,
+                variant: resolvedActiveVariant,
+            });
             setPreviewTables(EMPTY_TABLES);
             // Pre-populate dropdown choices from saved template mapping, but keep unchecked until user turns on Referensi Tag!
             loadMappingIntoState(defaultTpl?.tag_mappings ?? null, false);
         }
-    }, [show, dokumen, templates, schoolData, loadMappingIntoState]);
+    }, [show, dokumen, templates, schoolData, resolvedActiveVariant, loadMappingIntoState]);
 
     const shouldLoadSikasData =
         show && (showRefPanel || activeSources.length > 0 || enabledImages.length > 0);
@@ -590,16 +586,14 @@ export default function GenerateDokumenModal({
     // Fetch source options whenever panel is open OR any dynamic source is active
     const fetchSourceOptions = useCallback(
         async (params: {
-            variant: string;
             penganggaran_id?: number | null;
             bulan?: string;
             ptk_tahun?: string;
         }) => {
             setLoadingOptions(true);
             try {
-                const res = await axios.get<SkDataSourceOptions>(route('sk-surat.data-sources.options'), {
+                const res = await axios.get<SkDataSourceOptions>(vRoute('sk-surat.data-sources.options'), {
                     params: {
-                        variant: params.variant,
                         penganggaran_id: params.penganggaran_id ?? undefined,
                         bulan: params.bulan || undefined,
                         ptk_tahun: params.ptk_tahun || undefined,
@@ -661,26 +655,26 @@ export default function GenerateDokumenModal({
                 setLoadingOptions(false);
             }
         },
-        [ptkTahunFilter, needsSingleBku, needsPenerimaan, needsSinglePtk]
+        [ptkTahunFilter, needsSingleBku, needsPenerimaan, needsSinglePtk, vRoute]
     );
 
     useEffect(() => {
         if (!shouldLoadSikasData) return;
         fetchSourceOptions({
-            variant: sumberData.variant,
             penganggaran_id: sumberData.penganggaran_id,
             bulan: bulanFilter,
             ptk_tahun: ptkTahunFilter,
         });
     }, [
         shouldLoadSikasData,
-        sumberData.variant,
+        resolvedActiveVariant,
         sumberData.penganggaran_id,
         bulanFilter,
         ptkTahunFilter,
         needsSingleBku,
         needsPenerimaan,
         needsSinglePtk,
+        fetchSourceOptions,
     ]);
 
     // Fetch resolved tag values (with server-side auto_default so even the very first response has zero empty BKU/PTK values!)
@@ -693,8 +687,8 @@ export default function GenerateDokumenModal({
                 table_rows: SkTableRowsPreview;
                 has_images: Record<string, boolean>;
                 resolved_context?: Partial<SkSumberDataState>;
-            }>(route('sk-surat.data-sources.resolve'), {
-                variant: sumberData.variant,
+            }>(vRoute('sk-surat.data-sources.resolve'), {
+                variant: resolvedActiveVariant,
                 penganggaran_id: sumberData.penganggaran_id,
                 bku_id: sumberData.bku_id,
                 bku_ids: sumberData.bku_ids,
@@ -825,18 +819,6 @@ export default function GenerateDokumenModal({
         });
         setDataIsian(blank);
         loadMappingIntoState(tpl?.tag_mappings ?? null, false);
-    };
-
-    const handleVariantChange = (nextVariant: string) => {
-        if (!nextVariant) return;
-        setSumberData((prev) => ({
-            ...prev,
-            variant: nextVariant,
-            penganggaran_id: null,
-            bku_id: null,
-            bku_ids: [],
-            penerimaan_id: null,
-        }));
     };
 
     const handlePenganggaranChange = (nextId: number | null) => {
@@ -984,7 +966,7 @@ export default function GenerateDokumenModal({
                 enabled_images: enabledImages,
             };
             const res = await axios.put<{ success: boolean; message?: string }>(
-                route('sk-surat.template.tag-mapping', selectedTemplate.id),
+                vRoute('sk-surat.template.tag-mapping', selectedTemplate.id),
                 payload
             );
             setSyncNotice(res.data.message || 'Pemetaan tag berhasil disimpan ke master template.');
@@ -1073,36 +1055,23 @@ export default function GenerateDokumenModal({
             enabled_images: enabledImages,
         };
 
-        const hasAnySyncSetup =
-            enabledTags.length > 0 ||
-            enabledTables.length > 0 ||
-            enabledImages.length > 0 ||
-            Object.keys(tagTextMap).length > 0 ||
-            sumberData.bku_id !== null ||
-            sumberData.bku_ids.length > 0 ||
-            sumberData.penerimaan_id !== null ||
-            sumberData.ptk_id !== null ||
-            sumberData.ptk_ids.length > 0;
-
-        const payloadSumberData = hasAnySyncSetup
-            ? {
-                  variant: sumberData.variant,
-                  penganggaran_id: sumberData.penganggaran_id,
-                  bku_id: sumberData.bku_id,
-                  bku_ids: sumberData.bku_ids,
-                  penerimaan_id: sumberData.penerimaan_id,
-                  ptk_id: sumberData.ptk_id,
-                  ptk_ids: sumberData.ptk_ids,
-                  tag_mappings: mappingPayload,
-                  enabled_tables: enabledTables,
-                  enabled_images: enabledImages,
-              }
-            : null;
+        const payloadSumberData = {
+            variant: resolvedActiveVariant,
+            penganggaran_id: sumberData.penganggaran_id,
+            bku_id: sumberData.bku_id,
+            bku_ids: sumberData.bku_ids,
+            penerimaan_id: sumberData.penerimaan_id,
+            ptk_id: sumberData.ptk_id,
+            ptk_ids: sumberData.ptk_ids,
+            tag_mappings: mappingPayload,
+            enabled_tables: enabledTables,
+            enabled_images: enabledImages,
+        };
 
         setLoading(true);
         if (isEdit && dokumen) {
             router.put(
-                route('sk-surat.dokumen.update', dokumen.id),
+                vRoute('sk-surat.dokumen.update', dokumen.id),
                 {
                     perihal,
                     nomor_surat: nomorSurat || null,
@@ -1120,7 +1089,7 @@ export default function GenerateDokumenModal({
             );
         } else {
             router.post(
-                route('sk-surat.dokumen.store', folderId),
+                vRoute('sk-surat.dokumen.store', folderId),
                 {
                     template_id: selectedTemplateId,
                     perihal,
@@ -1140,1113 +1109,774 @@ export default function GenerateDokumenModal({
         }
     };
 
-    return (
-        <Modal show={show} onClose={onClose} maxWidth="full">
-            <form onSubmit={handleSubmit} className="relative flex h-[100dvh] flex-col overflow-hidden bg-slate-50/40 dark:bg-[#15131F]">
-                {/* Header Bar */}
-                <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-slate-200/80 bg-white px-4 py-3 sm:gap-3 sm:px-6 sm:py-3.5 dark:border-white/10 dark:bg-[#15131F]">
-                    <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
-                        <IconTile tone="lime" size="lg">
-                            <Sparkles className="h-4 w-4" />
-                        </IconTile>
-                        <div className="min-w-0">
-                            <h3 className="truncate text-[14px] sm:text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
-                                {isEdit ? 'Edit Dokumen Surat Dinamis' : 'Buat Dokumen Surat dari Word'}
-                            </h3>
-                            <p className="hidden sm:block text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                Klik <span className="font-bold text-brand-600 dark:text-brand-300">Gunakan Referensi Tag</span> untuk menghubungkan tag surat ke data newSIKAS — form kiri akan langsung menyesuaikan secara live.
-                            </p>
+    const metadataCard = (
+        <div className="rounded-[22px] border border-white bg-white p-4 shadow-card dark:border-white/10 dark:bg-white/[0.03]">
+            <div className="mb-3 flex items-center gap-2">
+                <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-brand-600 text-[11px] font-black text-white dark:bg-lime-400 dark:text-slate-950">
+                    1
+                </span>
+                <h4 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
+                    Informasi Dasar Dokumen
+                </h4>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                <div className={showRefPanel ? 'sm:col-span-5' : 'sm:col-span-12'}>
+                    <label className={SK_LABEL_CLASS}>
+                        Perihal / Judul Surat <span className="text-rose-500">*</span>
+                    </label>
+                    <TextInput
+                        type="text"
+                        value={perihal}
+                        onChange={(e) => setPerihal(e.target.value)}
+                        placeholder="Contoh: Surat Pesanan ATK Bulan Maret"
+                        required
+                        disabled={!allowWrite}
+                    />
+                    {errors.perihal && (
+                        <p className="mt-1 text-[11px] font-semibold text-rose-600">{errors.perihal}</p>
+                    )}
+                </div>
+                <div className={showRefPanel ? 'sm:col-span-3' : 'sm:col-span-6'}>
+                    <label className={SK_LABEL_CLASS}>Nomor Surat</label>
+                    <TextInput
+                        type="text"
+                        value={nomorSurat}
+                        onChange={(e) => setNomorSurat(e.target.value)}
+                        placeholder="421/001/2026"
+                        disabled={!allowWrite}
+                    />
+                </div>
+                <div className={showRefPanel ? 'sm:col-span-4' : 'sm:col-span-6'}>
+                    <label className={SK_LABEL_CLASS}>Tanggal Surat</label>
+                    <div className="flex items-center gap-1.5">
+                        <DatePicker
+                            value={tanggalSurat || undefined}
+                            onChange={(date) =>
+                                setTanggalSurat(date ? format(date, 'yyyy-MM-dd') : '')
+                            }
+                            placeholder="Pilih tanggal surat"
+                            inputDisabled={!allowWrite}
+                        />
+                        {tanggalSurat && allowWrite && (
+                            <button
+                                type="button"
+                                onClick={() => setTanggalSurat('')}
+                                title="Kosongkan tanggal"
+                                className="inline-flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-400 transition hover:bg-slate-50 hover:text-slate-700 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
+                            >
+                                <X className="h-3.5 w-3.5" />
+                            </button>
+                        )}
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+
+    const dataSourceCard = hasActiveDataPickers ? (
+        <div className="space-y-3.5 rounded-[22px] border border-brand-300/70 bg-pastel-lavender/35 p-4 shadow-card dark:border-brand-400/25 dark:bg-brand-500/[0.07]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-brand-600 text-[11px] font-black text-white dark:bg-lime-400 dark:text-slate-950">
+                        2
+                    </span>
+                    <div>
+                        <h4 className="text-[12px] font-extrabold text-slate-900 dark:text-white">
+                            Sumber Data Sistem Aktif
+                        </h4>
+                        <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                            Ubah pilihan di bawah ini — seluruh kolom tag sistem ikut berubah otomatis.
+                        </p>
+                    </div>
+                </div>
+                {(loadingPreview || loadingOptions) && (
+                    <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-brand-600 dark:text-lime-300">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Menyinkronkan...
+                    </span>
+                )}
+            </div>
+
+            {needsPenganggaran && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                        <label className={SK_LABEL_CLASS}>Varian Sumber Dana</label>
+                        <div className="flex min-h-[42px] items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-white/85 px-3.5 py-2 dark:border-white/10 dark:bg-white/[0.04]">
+                            <StatusBadge tone={activeVariantBadge.tone}>
+                                {activeVariantBadge.label}
+                            </StatusBadge>
+                            <span className="text-[10px] font-semibold text-slate-400 dark:text-slate-500">
+                                Varian aktif
+                            </span>
                         </div>
                     </div>
+                    <div>
+                        <label className={SK_LABEL_CLASS}>Tahun Anggaran / Pagu</label>
+                        <ModernSelect
+                            value={sumberData.penganggaran_id ? String(sumberData.penganggaran_id) : ''}
+                            onChange={(val) => handlePenganggaranChange(val ? Number(val) : null)}
+                            options={penganggaranSelectOptions}
+                            placeholder={
+                                penganggaranSelectOptions.length === 0
+                                    ? 'Belum ada penganggaran di varian ini'
+                                    : '-- Pilih Tahun Anggaran --'
+                            }
+                            searchable={penganggaranSelectOptions.length > 5}
+                            disabled={!allowWrite}
+                        />
+                    </div>
+                </div>
+            )}
 
-                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                        {allowWrite && selectedTemplate && (
+            {needsSingleBku && (
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03] sm:grid-cols-12">
+                    <div className="sm:col-span-4">
+                        <label className={SK_LABEL_CLASS}>Filter Bulan BKU</label>
+                        <ModernSelect
+                            value={bulanFilter}
+                            onChange={setBulanFilter}
+                            options={BULAN_OPTIONS}
+                            placeholder="Semua Bulan"
+                            searchable={false}
+                            disabled={!allowWrite}
+                        />
+                    </div>
+                    <div className="sm:col-span-8">
+                        <label className={SK_LABEL_CLASS}>Pilih Transaksi Belanja BKU</label>
+                        <ModernSelect
+                            value={sumberData.bku_id ? String(sumberData.bku_id) : ''}
+                            onChange={(val) =>
+                                setSumberData((prev) => ({
+                                    ...prev,
+                                    bku_id: val ? Number(val) : null,
+                                }))
+                            }
+                            options={bkuSelectOptions}
+                            placeholder="-- Pilih Transaksi Belanja BKU --"
+                            searchPlaceholder="Cari nomor bukti, uraian, toko, rekening..."
+                            disabled={!allowWrite}
+                        />
+                    </div>
+                </div>
+            )}
+
+            {needsMultiBku && (
+                <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                            Daftar Transaksi Belanja untuk Tabel ({sumberData.bku_ids.length} dipilih)
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="w-36">
+                                <ModernSelect
+                                    value={bulanFilter}
+                                    onChange={setBulanFilter}
+                                    options={BULAN_OPTIONS}
+                                    placeholder="Semua Bulan"
+                                    searchable={false}
+                                    compact
+                                />
+                            </div>
+                            <input
+                                type="text"
+                                value={bkuSearch}
+                                onChange={(e) => setBkuSearch(e.target.value)}
+                                placeholder="Cari transaksi..."
+                                className="w-36 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold dark:border-white/10 dark:bg-white/5 dark:text-white"
+                            />
                             <button
                                 type="button"
                                 onClick={() =>
-                                    setShowRefPanel((v) => {
-                                        const next = !v;
-                                        setMobilePane(next ? 'ref' : 'form');
-                                        return next;
-                                    })
+                                    setSumberData((prev) => ({
+                                        ...prev,
+                                        bku_ids: filteredBkuOptions.map((b) => b.id),
+                                    }))
                                 }
-                                className={`inline-flex min-h-[38px] sm:min-h-0 items-center gap-1.5 rounded-xl px-3 py-1.5 sm:px-3.5 sm:py-2 text-[11px] sm:text-[11.5px] font-extrabold shadow-sm transition ${
-                                    showRefPanel
-                                        ? 'bg-brand-600 text-white hover:bg-brand-700 dark:bg-brand-500'
-                                        : 'bg-lime-400 text-slate-950 hover:bg-lime-300'
-                                }`}
+                                className="rounded-lg bg-sky-100 px-2.5 py-1 text-[10px] font-extrabold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300"
                             >
-                                <Database className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                                <span className="hidden sm:inline">{showRefPanel ? 'Tutup Panel Referensi Tag' : 'Gunakan Referensi Tag'}</span>
-                                <span className="sm:hidden">{showRefPanel ? 'Tutup Tag' : 'Referensi Tag'}</span>
-                                {selectedSyncCount > 0 && (
-                                    <span className="ml-0.5 rounded-full bg-black/15 px-1.5 py-0.5 text-[10px]">
-                                        {selectedSyncCount}
-                                    </span>
-                                )}
+                                Pilih Semua ({filteredBkuOptions.length})
                             </button>
-                        )}
-
-                        {onOpenTagReference && (
-                            <button
-                                type="button"
-                                onClick={onOpenTagReference}
-                                className="inline-flex min-h-[38px] sm:min-h-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] font-extrabold text-slate-700 transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
-                            >
-                                <BookOpen className="h-3.5 w-3.5 text-brand-500" />
-                                <span className="hidden sm:inline">Katalog Tag</span>
-                            </button>
-                        )}
-
-                        <button
-                            type="button"
-                            onClick={onClose}
-                            aria-label="Tutup modal"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10"
-                        >
-                            <X className="h-5 w-5" />
-                        </button>
-                    </div>
-                </div>
-
-                {/* Template Selector Strip */}
-                <div className="relative z-20 shrink-0 border-b border-slate-200/70 bg-slate-50/90 px-4 py-2.5 sm:px-6 sm:py-3 dark:border-white/10 dark:bg-white/[0.02]">
-                    <div className="mx-auto flex max-w-[1600px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                        {!isEdit ? (
-                            <div className="flex flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
-                                <label className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                                    Master Template <span className="text-rose-500">*</span>
-                                </label>
-                                <div className="flex-1 sm:max-w-xl">
-                                    <ModernSelect
-                                        value={selectedTemplateId}
-                                        onChange={handleTemplateSelect}
-                                        options={templateSelectOptions}
-                                        placeholder="-- Pilih Master Template Word --"
-                                        searchPlaceholder="Cari judul template..."
-                                        searchable={templates.length > 4}
-                                        icon={<FileText className="h-4 w-4 text-brand-500" />}
-                                    />
-                                </div>
-                                {errors.template_id && (
-                                    <p className="text-[11px] font-semibold text-rose-600">{errors.template_id}</p>
-                                )}
-                            </div>
-                        ) : (
-                            <div className="flex items-center gap-2 text-[12px] font-bold text-slate-700 dark:text-slate-200">
-                                <FileText className="h-4 w-4 text-brand-500" />
-                                <span>Template: {selectedTemplate?.judul || '-'}</span>
-                                <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-extrabold text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                                    {detectedVariables.length} tag
-                                </span>
-                            </div>
-                        )}
-
-                        <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
-                            {selectedSyncCount > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
-                                    <CheckCircle2 className="h-3 w-3" />
-                                    {selectedSyncCount} Tag Terhubung ke SIKAS
-                                </span>
-                            )}
-                            {enabledTables.length > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                                    <TableIcon className="h-3 w-3" />
-                                    {enabledTables.length} Tabel Dinamis Aktif
-                                </span>
-                            )}
-                            {enabledImages.length > 0 && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
-                                    <ImageIcon className="h-3 w-3" />
-                                    {enabledImages.length} Gambar Aktif
-                                </span>
+                            {sumberData.bku_ids.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSumberData((prev) => ({ ...prev, bku_ids: [] }))}
+                                    className="rounded-lg bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-700 dark:bg-white/10 dark:text-slate-300"
+                                >
+                                    Bersihkan
+                                </button>
                             )}
                         </div>
                     </div>
+                    <div className="sikas-scroll max-h-36 space-y-1 overflow-y-auto pr-1">
+                        {filteredBkuOptions.length === 0 ? (
+                            <p className="py-2 text-center text-[10.5px] italic text-slate-400">
+                                Belum ada transaksi belanja pada filter ini.
+                            </p>
+                        ) : (
+                            filteredBkuOptions.map((b) => {
+                                const checked = sumberData.bku_ids.includes(b.id);
+                                return (
+                                    <label
+                                        key={b.id}
+                                        className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] ${
+                                            checked
+                                                ? 'bg-sky-50 font-bold text-sky-900 dark:bg-sky-500/15 dark:text-sky-200'
+                                                : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5'
+                                        }`}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => toggleMultiId('bku_ids', b.id)}
+                                            className="rounded border-slate-300 text-brand-600"
+                                        />
+                                        <span className="truncate">{b.label}</span>
+                                    </label>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+            )}
+
+            {needsPenerimaan && (
+                <div className="rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
+                    <label className={SK_LABEL_CLASS}>Pilih Data Penerimaan Dana</label>
+                    <ModernSelect
+                        value={sumberData.penerimaan_id ? String(sumberData.penerimaan_id) : ''}
+                        onChange={(val) =>
+                            setSumberData((prev) => ({
+                                ...prev,
+                                penerimaan_id: val ? Number(val) : null,
+                            }))
+                        }
+                        options={penerimaanSelectOptions}
+                        placeholder="-- Pilih Data Penerimaan Dana --"
+                        searchable={penerimaanSelectOptions.length > 4}
+                        disabled={!allowWrite}
+                    />
+                </div>
+            )}
+
+            {needsSinglePtk && (
+                <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03] sm:grid-cols-12">
+                    {ptkYearSelectOptions.length > 0 && (
+                        <div className="sm:col-span-4">
+                            <label className={SK_LABEL_CLASS}>Tahun PTK</label>
+                            <ModernSelect
+                                value={ptkTahunFilter}
+                                onChange={setPtkTahunFilter}
+                                options={ptkYearSelectOptions}
+                                searchable={false}
+                                disabled={!allowWrite}
+                            />
+                        </div>
+                    )}
+                    <div className={ptkYearSelectOptions.length > 0 ? 'sm:col-span-8' : 'sm:col-span-12'}>
+                        <label className={SK_LABEL_CLASS}>Pilih Data PTK / Guru &amp; Tendik</label>
+                        <ModernSelect
+                            value={sumberData.ptk_id ? String(sumberData.ptk_id) : ''}
+                            onChange={(val) =>
+                                setSumberData((prev) => ({
+                                    ...prev,
+                                    ptk_id: val ? Number(val) : null,
+                                }))
+                            }
+                            options={ptkSelectOptions}
+                            placeholder="-- Pilih Data PTK --"
+                            searchPlaceholder="Cari nama, NUPTK, atau jenis PTK..."
+                            disabled={!allowWrite}
+                        />
+                    </div>
+                </div>
+            )}
+
+            {needsMultiPtk && (
+                <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                            Daftar PTK untuk Tabel ({sumberData.ptk_ids.length} dipilih)
+                        </label>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {ptkYearSelectOptions.length > 0 && (
+                                <div className="w-32">
+                                    <ModernSelect
+                                        value={ptkTahunFilter}
+                                        onChange={setPtkTahunFilter}
+                                        options={ptkYearSelectOptions}
+                                        searchable={false}
+                                        compact
+                                    />
+                                </div>
+                            )}
+                            <input
+                                type="text"
+                                value={ptkSearch}
+                                onChange={(e) => setPtkSearch(e.target.value)}
+                                placeholder="Cari PTK..."
+                                className="w-36 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold dark:border-white/10 dark:bg-white/5 dark:text-white"
+                            />
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setSumberData((prev) => ({
+                                        ...prev,
+                                        ptk_ids: filteredPtkOptions.map((p) => p.id),
+                                    }))
+                                }
+                                className="rounded-lg bg-sky-100 px-2.5 py-1 text-[10px] font-extrabold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300"
+                            >
+                                Pilih Semua
+                            </button>
+                            {sumberData.ptk_ids.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setSumberData((prev) => ({ ...prev, ptk_ids: [] }))}
+                                    className="rounded-lg bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-700 dark:bg-white/10 dark:text-slate-300"
+                                >
+                                    Bersihkan
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                    <div className="sikas-scroll max-h-36 space-y-1 overflow-y-auto pr-1">
+                        {filteredPtkOptions.length === 0 ? (
+                            <p className="py-2 text-center text-[10.5px] italic text-slate-400">
+                                Belum ada data PTK aktif pada tahun ini.
+                            </p>
+                        ) : (
+                            filteredPtkOptions.map((p) => {
+                                const checked = sumberData.ptk_ids.includes(p.id);
+                                return (
+                                    <label
+                                        key={p.id}
+                                        className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] ${
+                                            checked
+                                                ? 'bg-sky-50 font-bold text-sky-900 dark:bg-sky-500/15 dark:text-sky-200'
+                                                : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5'
+                                        }`}
+                                    >
+                                        <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => toggleMultiId('ptk_ids', p.id)}
+                                            className="rounded border-slate-300 text-brand-600"
+                                        />
+                                        <span className="truncate">{p.label}</span>
+                                    </label>
+                                );
+                            })
+                        )}
+                    </div>
+                </div>
+            )}
+        </div>
+    ) : null;
+
+    const manualModeBanner =
+        !showRefPanel && selectedSyncCount === 0 && allowWrite && selectedTemplate && detectedVariables.length > 0 ? (
+            <div className="flex flex-col items-start justify-between gap-3 rounded-[22px] border border-brand-200/80 bg-pastel-lavender/45 p-4 shadow-sm sm:flex-row sm:items-center dark:border-brand-400/20 dark:bg-brand-500/10">
+                <div className="flex items-start gap-2.5">
+                    <Database className="mt-0.5 h-4 w-4 shrink-0 text-brand-600 dark:text-lime-300" />
+                    <div className="text-[11px] text-slate-700 dark:text-slate-200">
+                        <p className="font-extrabold text-slate-900 dark:text-white">
+                            Mode Input Manual Aktif
+                        </p>
+                        <p className="mt-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
+                            Ingin mengisi tag otomatis dari data Sekolah, Penganggaran, Belanja BKU, Penerimaan, atau PTK? Klik{' '}
+                            <span className="font-bold">Gunakan Referensi Tag</span>.
+                        </p>
+                    </div>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setShowRefPanel(true);
+                        setMobilePane('ref');
+                    }}
+                    className="inline-flex min-h-[38px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-brand-700 sm:w-auto"
+                >
+                    <Link2 className="h-3.5 w-3.5" />
+                    Gunakan Referensi Tag
+                </button>
+            </div>
+        ) : null;
+
+    const variablesCard =
+        selectedTemplate && detectedVariables.length > 0 ? (
+            <div className="rounded-[22px] border border-white bg-white p-4 shadow-card dark:border-white/10 dark:bg-white/[0.03]">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                        <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-600 text-[11px] font-black text-white dark:bg-mint dark:text-slate-950">
+                            {hasActiveDataPickers ? 3 : 2}
+                        </span>
+                        <h4 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
+                            Isian Variabel Dokumen ({detectedVariables.length})
+                        </h4>
+                    </div>
+                    <span className="text-[10.5px] font-semibold text-slate-400">
+                        Tag hijau otomatis dari SIKAS &bull; Tag abu-abu diisi manual
+                    </span>
                 </div>
 
-                {/* Mobile Split Switcher (< lg saat panel Referensi Tag aktif) */}
-                {showRefPanel && (
-                    <div className="flex shrink-0 items-center gap-1.5 border-b border-slate-200/80 bg-white px-4 py-2 lg:hidden dark:border-white/10 dark:bg-[#191625]">
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                    {detectedVariables.map((raw) => {
+                        const long = isLongField(raw);
+                        const dateLike = !long && isDateField(raw);
+                        const mappedRefKey = tagTextMap[raw] || '';
+                        const isSystemActive = enabledTags.includes(raw) && Boolean(mappedRefKey);
+                        const meta = mappedRefKey ? catalogMetaByKey[mappedRefKey] : undefined;
+
+                        if (isSystemActive) {
+                            const currentVal = dataIsian[raw] ?? '';
+                            return (
+                                <div
+                                    key={raw}
+                                    className={`rounded-2xl border border-emerald-300/80 bg-emerald-50/40 p-3 transition dark:border-emerald-400/30 dark:bg-emerald-500/[0.06] ${
+                                        long ? 'sm:col-span-2' : ''
+                                    }`}
+                                >
+                                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className="text-[11px] font-extrabold text-slate-900 dark:text-white">
+                                                {formatTagLabel(raw)}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200">
+                                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                                {meta ? `${meta.sourceLabel}: ${meta.label}` : mappedRefKey}
+                                            </span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5">
+                                            <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-emerald-700 ring-1 ring-emerald-200 dark:bg-white/10 dark:text-emerald-300 dark:ring-emerald-400/20">
+                                                {`\${${raw}}`}
+                                            </code>
+                                            {allowWrite && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDetachToManual(raw)}
+                                                    title="Lepas ikatan sistem & ubah secara manual"
+                                                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[9.5px] font-extrabold text-slate-600 ring-1 ring-slate-200 transition hover:bg-amber-50 hover:text-amber-700 hover:ring-amber-300 dark:bg-white/10 dark:text-slate-300 dark:ring-white/10"
+                                                >
+                                                    <Link2Off className="h-2.5 w-2.5" />
+                                                    Manual
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    <div className="rounded-xl border border-emerald-200/80 bg-white px-3 py-2 text-[12px] font-bold text-slate-800 dark:border-white/10 dark:bg-[#12101C] dark:text-emerald-100">
+                                        {currentVal !== '' ? (
+                                            <span className="whitespace-pre-wrap break-words">{currentVal}</span>
+                                        ) : mappedRefKey === 'nomor_surat' ? (
+                                            <span className="text-[11px] font-medium italic text-slate-400">
+                                                Mengikuti kolom Nomor Surat (ketik Nomor Surat untuk mengisi)
+                                            </span>
+                                        ) : mappedRefKey === 'perihal' ? (
+                                            <span className="text-[11px] font-medium italic text-slate-400">
+                                                Mengikuti kolom Perihal
+                                            </span>
+                                        ) : loadingPreview || loadingOptions ? (
+                                            <span className="text-[11px] font-medium italic text-slate-400">
+                                                Memuat nilai dari database SIKAS...
+                                            </span>
+                                        ) : (
+                                            <span className="text-[11px] font-medium italic text-amber-600 dark:text-amber-400">
+                                                Data sumber belum tersedia
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        }
+
+                        return (
+                            <div key={raw} className={long ? 'sm:col-span-2' : ''}>
+                                <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <label className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
+                                            {formatTagLabel(raw)}
+                                        </label>
+                                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9.5px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-400">
+                                            Manual
+                                        </span>
+                                    </div>
+                                    <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                                        {`\${${raw}}`}
+                                    </code>
+                                </div>
+
+                                {long ? (
+                                    <textarea
+                                        rows={3}
+                                        value={dataIsian[raw] ?? ''}
+                                        onChange={(e) =>
+                                            setDataIsian((prev) => ({
+                                                ...prev,
+                                                [raw]: e.target.value,
+                                            }))
+                                        }
+                                        placeholder={`Ketik nilai untuk ${formatTagLabel(raw)}...`}
+                                        className={SK_TEXTAREA_CLASS}
+                                        disabled={!allowWrite}
+                                    />
+                                ) : dateLike ? (
+                                    <div className="flex items-center gap-1.5">
+                                        <TextInput
+                                            type="text"
+                                            value={dataIsian[raw] ?? ''}
+                                            onChange={(e) =>
+                                                setDataIsian((prev) => ({
+                                                    ...prev,
+                                                    [raw]: e.target.value,
+                                                }))
+                                            }
+                                            placeholder="Pilih kalender atau ketik bebas..."
+                                            disabled={!allowWrite}
+                                        />
+                                        <InlineCalendarPicker
+                                            disabled={!allowWrite}
+                                            onPickDate={(formatted) =>
+                                                setDataIsian((prev) => ({
+                                                    ...prev,
+                                                    [raw]: formatted,
+                                                }))
+                                            }
+                                        />
+                                    </div>
+                                ) : (
+                                    <TextInput
+                                        type="text"
+                                        value={dataIsian[raw] ?? ''}
+                                        onChange={(e) =>
+                                            setDataIsian((prev) => ({
+                                                ...prev,
+                                                [raw]: e.target.value,
+                                            }))
+                                        }
+                                        placeholder={`Ketik nilai untuk ${formatTagLabel(raw)}...`}
+                                        disabled={!allowWrite}
+                                    />
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+        ) : selectedTemplate ? (
+            <div className="flex items-start gap-2.5 rounded-[22px] border border-amber-200 bg-amber-50/70 p-4 text-[11px] text-amber-800 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="space-y-1">
+                    <p className="font-bold">
+                        Belum ada tag variabel {'${...}'} yang terdeteksi pada template ini.
+                    </p>
+                    <p className="text-[10.5px]">
+                        Dokumen tetap bisa disimpan dan diunduh apa adanya, atau kelola master template untuk memperbarui file Word.
+                    </p>
+                    {onOpenManageTemplates && (
                         <button
                             type="button"
-                            onClick={() => setMobilePane('form')}
-                            className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-[11.5px] font-extrabold transition ${
-                                mobilePane === 'form'
-                                    ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
-                                    : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'
-                            }`}
+                            onClick={onOpenManageTemplates}
+                            className="mt-1 inline-flex items-center gap-1 font-extrabold underline"
                         >
-                            Form &amp; Isian Surat
+                            <Settings className="h-3.5 w-3.5" />
+                            Buka Kelola Master Template
                         </button>
-                        <button
-                            type="button"
-                            onClick={() => setMobilePane('ref')}
-                            className={`flex-1 min-h-[38px] rounded-xl px-3 py-1.5 text-[11.5px] font-extrabold transition ${
-                                mobilePane === 'ref'
-                                    ? 'bg-brand-600 text-white shadow-sm dark:bg-brand-500'
-                                    : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'
-                            }`}
-                        >
-                            Pemetaan Tag ({selectedSyncCount})
-                        </button>
+                    )}
+                </div>
+            </div>
+        ) : null;
+
+    const previewTablesCard =
+        enabledTables.length > 0 || enabledImages.length > 0 ? (
+            <div className="space-y-3 rounded-[22px] border border-sky-200/80 bg-pastel-sky/35 p-4 shadow-card dark:border-sky-400/20 dark:bg-sky-500/[0.05]">
+                <h4 className="flex items-center gap-2 text-[11.5px] font-extrabold text-slate-900 dark:text-white">
+                    <TableIcon className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                    Pratinjau Tabel Dinamis &amp; Gambar yang Akan Dicetak
+                </h4>
+
+                {enabledImages.length > 0 && (
+                    <div className="flex flex-wrap gap-2">
+                        {enabledImages.map((imgKey) => {
+                            const ready = hasImages[imgKey];
+                            return (
+                                <span
+                                    key={imgKey}
+                                    className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[10.5px] font-bold ${
+                                        ready
+                                            ? 'bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200'
+                                            : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                    }`}
+                                >
+                                    <ImageIcon className="h-3.5 w-3.5" />
+                                    <code className="font-mono">{`\${${imgKey}}`}</code>
+                                    <span>{ready ? '• Siap disisipkan' : '• Belum diunggah di Profil Sekolah'}</span>
+                                </span>
+                            );
+                        })}
                     </div>
                 )}
 
-                {/* Main Fullscreen Split Workspace */}
-                <div className="relative flex-1 overflow-hidden">
-                    <div
-                        className={`grid h-full grid-cols-1 ${
-                            showRefPanel ? 'lg:grid-cols-12' : ''
-                        }`}
-                    >
-                        {/* LEFT PANE: Adaptive Form */}
+                {enabledTables.map((tg) => {
+                    const rows = previewTables[tg] ?? [];
+                    const title =
+                        tg === 'item'
+                            ? 'Tabel Rincian Item BKU'
+                            : tg === 'ptk'
+                              ? 'Tabel Daftar PTK'
+                              : 'Tabel Daftar Belanja BKU';
+                    return (
                         <div
-                            className={`sikas-scroll h-full overflow-y-auto px-4 py-4 sm:px-6 sm:py-5 ${
+                            key={tg}
+                            className="rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]"
+                        >
+                            <div className="mb-2 flex items-center justify-between">
+                                <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
+                                    {title}
+                                </span>
+                                <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                                    {rows.length} baris
+                                </span>
+                            </div>
+                            {rows.length === 0 ? (
+                                <p className="text-[10.5px] italic text-amber-600 dark:text-amber-400">
+                                    Pilih minimal 1 data pada kotak Sumber Data Sistem Aktif.
+                                </p>
+                            ) : (
+                                <div className="sikas-scroll max-h-36 overflow-auto rounded-lg border border-slate-100 dark:border-white/10">
+                                    <table className="w-full text-left text-[10.5px]">
+                                        <thead className="bg-slate-50 text-[9.5px] font-extrabold uppercase text-slate-500 dark:bg-white/5 dark:text-slate-400">
+                                            <tr>
+                                                {Object.keys(rows[0])
+                                                    .slice(0, 5)
+                                                    .map((col) => (
+                                                        <th key={col} className="px-2.5 py-1.5">
+                                                            {col.replace(/_/g, ' ')}
+                                                        </th>
+                                                    ))}
+                                            </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100 dark:divide-white/5">
+                                            {rows.slice(0, 5).map((r, idx) => (
+                                                <tr key={idx}>
+                                                    {Object.keys(rows[0])
+                                                        .slice(0, 5)
+                                                        .map((col) => (
+                                                            <td
+                                                                key={col}
+                                                                className="max-w-[160px] truncate px-2.5 py-1.5 text-slate-700 dark:text-slate-300"
+                                                            >
+                                                                {r[col]}
+                                                            </td>
+                                                        ))}
+                                                </tr>
+                                            ))}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+        ) : null;
+
+    const keteranganCard = (
+        <div className="rounded-[22px] border border-white bg-white p-4 shadow-card dark:border-white/10 dark:bg-white/[0.03]">
+            <label className={SK_LABEL_CLASS}>Catatan / Keterangan Arsip (Opsional)</label>
+            <textarea
+                rows={2}
+                value={keterangan}
+                onChange={(e) => setKeterangan(e.target.value)}
+                placeholder="Catatan internal untuk memudahkan pencarian arsip surat ini..."
+                className={SK_TEXTAREA_CLASS}
+                disabled={!allowWrite}
+            />
+        </div>
+    );
+
+    return (
+        <SkModalShell
+            show={show}
+            onClose={onClose}
+            size="fullscreen"
+            maxWidth="full"
+            tone="violet"
+            icon={<Sparkles />}
+            title={isEdit ? 'Edit Dokumen Surat Dinamis' : 'Buat Dokumen Surat dari Word'}
+            subtitle="Klik Gunakan Referensi Tag untuk menghubungkan tag surat ke data newSIKAS secara live."
+            badge={
+                selectedTemplate ? (
+                    <span className="rounded-full bg-lime-400/15 px-2.5 py-0.5 text-[10.5px] font-extrabold text-lime-300 ring-1 ring-lime-400/30">
+                        {detectedVariables.length} tag
+                    </span>
+                ) : undefined
+            }
+            headerStats={
+                selectedTemplate
+                    ? [
+                          { label: 'Tag Terhubung', value: `${selectedSyncCount} / ${detectedVariables.length}`, accent: 'lime' },
+                      ]
+                    : undefined
+            }
+            headerActions={
+                <>
+                    {allowWrite && selectedTemplate && (
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setShowRefPanel((v) => {
+                                    const next = !v;
+                                    setMobilePane(next ? 'ref' : 'form');
+                                    return next;
+                                })
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold shadow-sm transition ${
                                 showRefPanel
-                                    ? `${mobilePane === 'ref' ? 'hidden lg:block' : 'block'} lg:col-span-7 lg:border-r lg:border-slate-200/80 dark:lg:border-white/10`
-                                    : ''
+                                    ? 'border border-white/25 bg-white/15 text-white hover:bg-white/25'
+                                    : 'bg-lime-400 text-slate-950 hover:bg-lime-300'
                             }`}
                         >
-                            <div className={showRefPanel ? 'space-y-5' : 'mx-auto max-w-5xl space-y-5'}>
-                                {/* 1. Metadata Surat */}
-                                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-                                    <h4 className="mb-3 text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                                        Informasi Dasar Dokumen
-                                    </h4>
-                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
-                                        <div className="sm:col-span-5">
-                                            <label className={LABEL_CLASS}>
-                                                Perihal / Judul Surat <span className="text-rose-500">*</span>
-                                            </label>
-                                            <TextInput
-                                                type="text"
-                                                value={perihal}
-                                                onChange={(e) => setPerihal(e.target.value)}
-                                                placeholder="Contoh: Surat Pesanan ATK Bulan Maret"
-                                                required
-                                                disabled={!allowWrite}
-                                            />
-                                            {errors.perihal && (
-                                                <p className="mt-1 text-[11px] font-semibold text-rose-600">{errors.perihal}</p>
-                                            )}
-                                        </div>
-                                        <div className="sm:col-span-3">
-                                            <label className={LABEL_CLASS}>Nomor Surat</label>
-                                            <TextInput
-                                                type="text"
-                                                value={nomorSurat}
-                                                onChange={(e) => setNomorSurat(e.target.value)}
-                                                placeholder="421/001/2026"
-                                                disabled={!allowWrite}
-                                            />
-                                        </div>
-                                        <div className="sm:col-span-4">
-                                            <label className={LABEL_CLASS}>Tanggal Surat</label>
-                                            <div className="flex items-center gap-1.5">
-                                                <DatePicker
-                                                    value={tanggalSurat || undefined}
-                                                    onChange={(date) =>
-                                                        setTanggalSurat(date ? format(date, 'yyyy-MM-dd') : '')
-                                                    }
-                                                    placeholder="Pilih tanggal surat"
-                                                    inputDisabled={!allowWrite}
-                                                />
-                                                {tanggalSurat && allowWrite && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setTanggalSurat('')}
-                                                        title="Kosongkan tanggal"
-                                                        className="inline-flex h-[42px] w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200/90 bg-white text-slate-400 transition hover:bg-slate-50 hover:text-slate-700 dark:border-white/10 dark:bg-white/5 dark:hover:bg-white/10"
-                                                    >
-                                                        <X className="h-3.5 w-3.5" />
-                                                    </button>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
+                            <Database className="h-3.5 w-3.5" />
+                            <span className="hidden sm:inline">
+                                {showRefPanel ? 'Tutup Panel Tag' : 'Gunakan Referensi Tag'}
+                            </span>
+                            <span className="sm:hidden">{showRefPanel ? 'Tutup Tag' : 'Tag SIKAS'}</span>
+                            {selectedSyncCount > 0 && (
+                                <span className="ml-0.5 rounded-full bg-black/15 px-1.5 py-0.5 text-[10px]">
+                                    {selectedSyncCount}
+                                </span>
+                            )}
+                        </button>
+                    )}
 
-                                {/* 2. ADAPTIVE SYSTEM SOURCE PICKERS — Automatically appears on the form as soon as user maps corresponding system tags! */}
-                                {hasActiveDataPickers && (
-                                    <div className="space-y-3.5 rounded-2xl border border-brand-300/80 bg-brand-50/50 p-4 shadow-sm dark:border-brand-400/25 dark:bg-brand-500/[0.07]">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <div className="flex items-center gap-2">
-                                                <Database className="h-4 w-4 text-brand-600 dark:text-brand-300" />
-                                                <div>
-                                                    <h4 className="text-[12px] font-extrabold text-slate-900 dark:text-white">
-                                                        Sumber Data Sistem Aktif
-                                                    </h4>
-                                                    <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                                        Ubah pilihan di bawah ini — seluruh kolom tag sistem di bawah akan ikut berubah secara otomatis.
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            {(loadingPreview || loadingOptions) && (
-                                                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-brand-600 dark:text-brand-300">
-                                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                                    Menyinkronkan...
-                                                </span>
-                                            )}
-                                        </div>
-
-                                        {/* Varian & Tahun Anggaran */}
-                                        {needsPenganggaran && (
-                                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                                <div>
-                                                    <label className={LABEL_CLASS}>Varian Sumber Dana BOSP</label>
-                                                    <ModernSelect
-                                                        value={sumberData.variant}
-                                                        onChange={handleVariantChange}
-                                                        options={variantSelectOptions}
-                                                        searchable={false}
-                                                        disabled={!allowWrite}
-                                                    />
-                                                </div>
-                                                <div>
-                                                    <label className={LABEL_CLASS}>Tahun Anggaran / Pagu</label>
-                                                    <ModernSelect
-                                                        value={sumberData.penganggaran_id ? String(sumberData.penganggaran_id) : ''}
-                                                        onChange={(val) =>
-                                                            handlePenganggaranChange(val ? Number(val) : null)
-                                                        }
-                                                        options={penganggaranSelectOptions}
-                                                        placeholder={
-                                                            penganggaranSelectOptions.length === 0
-                                                                ? 'Belum ada penganggaran di varian ini'
-                                                                : '-- Pilih Tahun Anggaran --'
-                                                        }
-                                                        searchable={penganggaranSelectOptions.length > 5}
-                                                        disabled={!allowWrite}
-                                                    />
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Pilih 1 Transaksi Belanja BKU */}
-                                        {needsSingleBku && (
-                                            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03] sm:grid-cols-12">
-                                                <div className="sm:col-span-4">
-                                                    <label className={LABEL_CLASS}>Filter Bulan BKU</label>
-                                                    <ModernSelect
-                                                        value={bulanFilter}
-                                                        onChange={setBulanFilter}
-                                                        options={BULAN_OPTIONS}
-                                                        placeholder="Semua Bulan"
-                                                        searchable={false}
-                                                        disabled={!allowWrite}
-                                                    />
-                                                </div>
-                                                <div className="sm:col-span-8">
-                                                    <label className={LABEL_CLASS}>Pilih Transaksi Belanja BKU</label>
-                                                    <ModernSelect
-                                                        value={sumberData.bku_id ? String(sumberData.bku_id) : ''}
-                                                        onChange={(val) =>
-                                                            setSumberData((prev) => ({
-                                                                ...prev,
-                                                                bku_id: val ? Number(val) : null,
-                                                            }))
-                                                        }
-                                                        options={bkuSelectOptions}
-                                                        placeholder="-- Pilih Transaksi Belanja BKU --"
-                                                        searchPlaceholder="Cari nomor bukti, uraian, toko, rekening..."
-                                                        disabled={!allowWrite}
-                                                    />
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Pilih Multi Belanja BKU */}
-                                        {needsMultiBku && (
-                                            <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
-                                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                                    <label className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                                                        Daftar Transaksi Belanja untuk Tabel ({sumberData.bku_ids.length} dipilih)
-                                                    </label>
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <div className="w-36">
-                                                            <ModernSelect
-                                                                value={bulanFilter}
-                                                                onChange={setBulanFilter}
-                                                                options={BULAN_OPTIONS}
-                                                                placeholder="Semua Bulan"
-                                                                searchable={false}
-                                                                compact
-                                                            />
-                                                        </div>
-                                                        <input
-                                                            type="text"
-                                                            value={bkuSearch}
-                                                            onChange={(e) => setBkuSearch(e.target.value)}
-                                                            placeholder="Cari transaksi..."
-                                                            className="w-36 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold dark:border-white/10 dark:bg-white/5 dark:text-white"
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setSumberData((prev) => ({
-                                                                    ...prev,
-                                                                    bku_ids: filteredBkuOptions.map((b) => b.id),
-                                                                }))
-                                                            }
-                                                            className="rounded-lg bg-sky-100 px-2.5 py-1 text-[10px] font-extrabold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300"
-                                                        >
-                                                            Pilih Semua ({filteredBkuOptions.length})
-                                                        </button>
-                                                        {sumberData.bku_ids.length > 0 && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setSumberData((prev) => ({ ...prev, bku_ids: [] }))}
-                                                                className="rounded-lg bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-700 dark:bg-white/10 dark:text-slate-300"
-                                                            >
-                                                                Bersihkan
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <div className="sikas-scroll max-h-36 space-y-1 overflow-y-auto pr-1">
-                                                    {filteredBkuOptions.length === 0 ? (
-                                                        <p className="py-2 text-center text-[10.5px] italic text-slate-400">
-                                                            Belum ada transaksi belanja pada filter ini.
-                                                        </p>
-                                                    ) : (
-                                                        filteredBkuOptions.map((b) => {
-                                                            const checked = sumberData.bku_ids.includes(b.id);
-                                                            return (
-                                                                <label
-                                                                    key={b.id}
-                                                                    className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] ${
-                                                                        checked
-                                                                            ? 'bg-sky-50 font-bold text-sky-900 dark:bg-sky-500/15 dark:text-sky-200'
-                                                                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5'
-                                                                    }`}
-                                                                >
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={checked}
-                                                                        onChange={() => toggleMultiId('bku_ids', b.id)}
-                                                                        className="rounded border-slate-300 text-brand-600"
-                                                                    />
-                                                                    <span className="truncate">{b.label}</span>
-                                                                </label>
-                                                            );
-                                                        })
-                                                    )}
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Pilih Penerimaan Dana */}
-                                        {needsPenerimaan && (
-                                            <div className="rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
-                                                <label className={LABEL_CLASS}>Pilih Data Penerimaan Dana</label>
-                                                <ModernSelect
-                                                    value={sumberData.penerimaan_id ? String(sumberData.penerimaan_id) : ''}
-                                                    onChange={(val) =>
-                                                        setSumberData((prev) => ({
-                                                            ...prev,
-                                                            penerimaan_id: val ? Number(val) : null,
-                                                        }))
-                                                    }
-                                                    options={penerimaanSelectOptions}
-                                                    placeholder="-- Pilih Data Penerimaan Dana --"
-                                                    searchable={penerimaanSelectOptions.length > 4}
-                                                    disabled={!allowWrite}
-                                                />
-                                            </div>
-                                        )}
-
-                                        {/* Pilih 1 PTK */}
-                                        {needsSinglePtk && (
-                                            <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03] sm:grid-cols-12">
-                                                {ptkYearSelectOptions.length > 0 && (
-                                                    <div className="sm:col-span-4">
-                                                        <label className={LABEL_CLASS}>Tahun PTK</label>
-                                                        <ModernSelect
-                                                            value={ptkTahunFilter}
-                                                            onChange={setPtkTahunFilter}
-                                                            options={ptkYearSelectOptions}
-                                                            searchable={false}
-                                                            disabled={!allowWrite}
-                                                        />
-                                                    </div>
-                                                )}
-                                                <div className={ptkYearSelectOptions.length > 0 ? 'sm:col-span-8' : 'sm:col-span-12'}>
-                                                    <label className={LABEL_CLASS}>Pilih Data PTK / Guru &amp; Tendik</label>
-                                                    <ModernSelect
-                                                        value={sumberData.ptk_id ? String(sumberData.ptk_id) : ''}
-                                                        onChange={(val) =>
-                                                            setSumberData((prev) => ({
-                                                                ...prev,
-                                                                ptk_id: val ? Number(val) : null,
-                                                            }))
-                                                        }
-                                                        options={ptkSelectOptions}
-                                                        placeholder="-- Pilih Data PTK --"
-                                                        searchPlaceholder="Cari nama, NUPTK, atau jenis PTK..."
-                                                        disabled={!allowWrite}
-                                                    />
-                                                </div>
-                                            </div>
-                                        )}
-
-                                        {/* Pilih Multi PTK */}
-                                        {needsMultiPtk && (
-                                            <div className="space-y-2 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]">
-                                                <div className="flex flex-wrap items-center justify-between gap-2">
-                                                    <label className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                                                        Daftar PTK untuk Tabel ({sumberData.ptk_ids.length} dipilih)
-                                                    </label>
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        {ptkYearSelectOptions.length > 0 && (
-                                                            <div className="w-32">
-                                                                <ModernSelect
-                                                                    value={ptkTahunFilter}
-                                                                    onChange={setPtkTahunFilter}
-                                                                    options={ptkYearSelectOptions}
-                                                                    searchable={false}
-                                                                    compact
-                                                                />
-                                                            </div>
-                                                        )}
-                                                        <input
-                                                            type="text"
-                                                            value={ptkSearch}
-                                                            onChange={(e) => setPtkSearch(e.target.value)}
-                                                            placeholder="Cari PTK..."
-                                                            className="w-36 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold dark:border-white/10 dark:bg-white/5 dark:text-white"
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            onClick={() =>
-                                                                setSumberData((prev) => ({
-                                                                    ...prev,
-                                                                    ptk_ids: filteredPtkOptions.map((p) => p.id),
-                                                                }))
-                                                            }
-                                                            className="rounded-lg bg-sky-100 px-2.5 py-1 text-[10px] font-extrabold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300"
-                                                        >
-                                                            Pilih Semua
-                                                        </button>
-                                                        {sumberData.ptk_ids.length > 0 && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setSumberData((prev) => ({ ...prev, ptk_ids: [] }))}
-                                                                className="rounded-lg bg-slate-200 px-2.5 py-1 text-[10px] font-bold text-slate-700 dark:bg-white/10 dark:text-slate-300"
-                                                            >
-                                                                Bersihkan
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <div className="sikas-scroll max-h-36 space-y-1 overflow-y-auto pr-1">
-                                                    {filteredPtkOptions.length === 0 ? (
-                                                        <p className="py-2 text-center text-[10.5px] italic text-slate-400">
-                                                            Belum ada data PTK aktif pada tahun ini.
-                                                        </p>
-                                                    ) : (
-                                                        filteredPtkOptions.map((p) => {
-                                                            const checked = sumberData.ptk_ids.includes(p.id);
-                                                            return (
-                                                                <label
-                                                                    key={p.id}
-                                                                    className={`flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[11px] ${
-                                                                        checked
-                                                                            ? 'bg-sky-50 font-bold text-sky-900 dark:bg-sky-500/15 dark:text-sky-200'
-                                                                            : 'text-slate-700 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5'
-                                                                    }`}
-                                                                >
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        checked={checked}
-                                                                        onChange={() => toggleMultiId('ptk_ids', p.id)}
-                                                                        className="rounded border-slate-300 text-brand-600"
-                                                                    />
-                                                                    <span className="truncate">{p.label}</span>
-                                                                </label>
-                                                            );
-                                                        })
-                                                    )}
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
-
-                                {/* Banner Ajakan Gunakan Referensi Tag (saat belum ada tag sistem aktif & panel tertutup) */}
-                                {!showRefPanel && selectedSyncCount === 0 && allowWrite && selectedTemplate && detectedVariables.length > 0 && (
-                                    <div className="flex flex-col items-start justify-between gap-3 rounded-2xl border border-brand-200/80 bg-brand-50/70 p-4 dark:border-brand-400/20 dark:bg-brand-500/10 sm:flex-row sm:items-center">
-                                        <div className="flex items-start gap-2.5">
-                                            <Database className="mt-0.5 h-4 w-4 shrink-0 text-brand-600 dark:text-brand-300" />
-                                            <div className="text-[11px] text-slate-700 dark:text-slate-200">
-                                                <p className="font-extrabold text-slate-900 dark:text-white">
-                                                    Mode Input Manual Aktif
-                                                </p>
-                                                <p className="mt-0.5 text-[10.5px] text-slate-600 dark:text-slate-300">
-                                                    Ingin mengisi tag dari data Sekolah, Penganggaran, Belanja BKU, Penerimaan, atau PTK? Klik <span className="font-bold">Gunakan Referensi Tag</span> untuk memilih tag yang ingin dihubungkan ke sistem.
-                                                </p>
-                                            </div>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setShowRefPanel(true);
-                                                setMobilePane('ref');
-                                            }}
-                                            className="inline-flex min-h-[40px] w-full sm:w-auto shrink-0 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-3.5 py-2 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-brand-700"
-                                        >
-                                            <Link2 className="h-3.5 w-3.5" />
-                                            Gunakan Referensi Tag
-                                        </button>
-                                    </div>
-                                )}
-
-                                {/* 3. Daftar Semua Variabel Template (Adaptif: Kolom Sistem vs Kolom Manual!) */}
-                                {selectedTemplate && detectedVariables.length > 0 ? (
-                                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-                                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                                            <h4 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-                                                Isian Variabel Dokumen ({detectedVariables.length})
-                                            </h4>
-                                            <span className="text-[10px] font-semibold text-slate-400">
-                                                Tag hijau terisi otomatis dari SIKAS &bull; Tag abu-abu diisi manual
-                                            </span>
-                                        </div>
-
-                                        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                                            {detectedVariables.map((raw) => {
-                                                const long = isLongField(raw);
-                                                const dateLike = !long && isDateField(raw);
-                                                const mappedRefKey = tagTextMap[raw] || '';
-                                                const isSystemActive = enabledTags.includes(raw) && Boolean(mappedRefKey);
-                                                const meta = mappedRefKey ? catalogMetaByKey[mappedRefKey] : undefined;
-
-                                                if (isSystemActive) {
-                                                    const currentVal = dataIsian[raw] ?? '';
-                                                    return (
-                                                        <div
-                                                            key={raw}
-                                                            className={`rounded-2xl border border-emerald-300/80 bg-emerald-50/40 p-3 transition dark:border-emerald-400/30 dark:bg-emerald-500/[0.06] ${
-                                                                long ? 'sm:col-span-2' : ''
-                                                            }`}
-                                                        >
-                                                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1.5">
-                                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                                    <span className="text-[11px] font-extrabold text-slate-900 dark:text-white">
-                                                                        {formatTagLabel(raw)}
-                                                                    </span>
-                                                                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200">
-                                                                        <CheckCircle2 className="h-2.5 w-2.5" />
-                                                                        {meta ? `${meta.sourceLabel}: ${meta.label}` : mappedRefKey}
-                                                                    </span>
-                                                                </div>
-                                                                <div className="flex items-center gap-1.5">
-                                                                    <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-emerald-700 ring-1 ring-emerald-200 dark:bg-white/10 dark:text-emerald-300 dark:ring-emerald-400/20">
-                                                                        {`\${${raw}}`}
-                                                                    </code>
-                                                                    {allowWrite && (
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleDetachToManual(raw)}
-                                                                            title="Lepas ikatan sistem & ubah secara manual"
-                                                                            className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-0.5 text-[9.5px] font-extrabold text-slate-600 ring-1 ring-slate-200 transition hover:bg-amber-50 hover:text-amber-700 hover:ring-amber-300 dark:bg-white/10 dark:text-slate-300 dark:ring-white/10"
-                                                                        >
-                                                                            <Link2Off className="h-2.5 w-2.5" />
-                                                                            Manual
-                                                                        </button>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-
-                                                            <div className="rounded-xl border border-emerald-200/80 bg-white px-3 py-2 text-[12px] font-bold text-slate-800 dark:border-white/10 dark:bg-[#12101C] dark:text-emerald-100">
-                                                                {currentVal !== '' ? (
-                                                                    <span className="whitespace-pre-wrap break-words">{currentVal}</span>
-                                                                ) : mappedRefKey === 'nomor_surat' ? (
-                                                                    <span className="text-[11px] font-medium italic text-slate-400">
-                                                                        Mengikuti kolom Nomor Surat di atas (ketik Nomor Surat untuk mengisi)
-                                                                    </span>
-                                                                ) : mappedRefKey === 'perihal' ? (
-                                                                    <span className="text-[11px] font-medium italic text-slate-400">
-                                                                        Mengikuti kolom Perihal di atas
-                                                                    </span>
-                                                                ) : loadingPreview || loadingOptions ? (
-                                                                    <span className="text-[11px] font-medium italic text-slate-400">
-                                                                        Memuat nilai dari database SIKAS...
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="text-[11px] font-medium italic text-amber-600 dark:text-amber-400">
-                                                                        Data sumber belum tersedia
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        </div>
-                                                    );
-                                                }
-
-                                                // Manual Field
-                                                return (
-                                                    <div key={raw} className={long ? 'sm:col-span-2' : ''}>
-                                                        <div className="mb-1 flex flex-wrap items-center justify-between gap-1.5">
-                                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                                <label className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
-                                                                    {formatTagLabel(raw)}
-                                                                </label>
-                                                                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9.5px] font-bold text-slate-500 dark:bg-white/10 dark:text-slate-400">
-                                                                    Manual
-                                                                </span>
-                                                            </div>
-                                                            <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                                                                {`\${${raw}}`}
-                                                            </code>
-                                                        </div>
-
-                                                        {long ? (
-                                                            <textarea
-                                                                rows={3}
-                                                                value={dataIsian[raw] ?? ''}
-                                                                onChange={(e) =>
-                                                                    setDataIsian((prev) => ({
-                                                                        ...prev,
-                                                                        [raw]: e.target.value,
-                                                                    }))
-                                                                }
-                                                                placeholder={`Ketik nilai untuk ${formatTagLabel(raw)}...`}
-                                                                className={TEXTAREA_CLASS}
-                                                                disabled={!allowWrite}
-                                                            />
-                                                        ) : dateLike ? (
-                                                            <div className="flex items-center gap-1.5">
-                                                                <TextInput
-                                                                    type="text"
-                                                                    value={dataIsian[raw] ?? ''}
-                                                                    onChange={(e) =>
-                                                                        setDataIsian((prev) => ({
-                                                                            ...prev,
-                                                                            [raw]: e.target.value,
-                                                                        }))
-                                                                    }
-                                                                    placeholder="Pilih kalender atau ketik bebas..."
-                                                                    disabled={!allowWrite}
-                                                                />
-                                                                <InlineCalendarPicker
-                                                                    disabled={!allowWrite}
-                                                                    onPickDate={(formatted) =>
-                                                                        setDataIsian((prev) => ({
-                                                                            ...prev,
-                                                                            [raw]: formatted,
-                                                                        }))
-                                                                    }
-                                                                />
-                                                            </div>
-                                                        ) : (
-                                                            <TextInput
-                                                                type="text"
-                                                                value={dataIsian[raw] ?? ''}
-                                                                onChange={(e) =>
-                                                                    setDataIsian((prev) => ({
-                                                                        ...prev,
-                                                                        [raw]: e.target.value,
-                                                                    }))
-                                                                }
-                                                                placeholder={`Ketik nilai untuk ${formatTagLabel(raw)}...`}
-                                                                disabled={!allowWrite}
-                                                            />
-                                                        )}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                ) : selectedTemplate ? (
-                                    <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/70 p-4 text-[11px] text-amber-800 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-amber-300">
-                                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                                        <div className="space-y-1">
-                                            <p className="font-bold">
-                                                Belum ada tag variabel {'${...}'} yang terdeteksi pada template ini.
-                                            </p>
-                                            <p className="text-[10.5px]">
-                                                Dokumen tetap bisa disimpan dan diunduh apa adanya, atau kelola master template untuk memperbarui file Word.
-                                            </p>
-                                            {onOpenManageTemplates && (
-                                                <button
-                                                    type="button"
-                                                    onClick={onOpenManageTemplates}
-                                                    className="mt-1 inline-flex items-center gap-1 font-extrabold underline"
-                                                >
-                                                    <Settings className="h-3.5 w-3.5" />
-                                                    Buka Kelola Master Template
-                                                </button>
-                                            )}
-                                        </div>
-                                    </div>
-                                ) : null}
-
-                                {/* 4. Pratinjau Tabel Baris Dinamis & Gambar Kop Aktif pada Form Kiri */}
-                                {(enabledTables.length > 0 || enabledImages.length > 0) && (
-                                    <div className="space-y-3 rounded-2xl border border-sky-200/80 bg-sky-50/40 p-4 dark:border-sky-400/20 dark:bg-sky-500/[0.05]">
-                                        <h4 className="flex items-center gap-2 text-[11.5px] font-extrabold text-slate-900 dark:text-white">
-                                            <TableIcon className="h-4 w-4 text-sky-600 dark:text-sky-400" />
-                                            Pratinjau Tabel Dinamis &amp; Gambar yang Akan Dicetak
-                                        </h4>
-
-                                        {enabledImages.length > 0 && (
-                                            <div className="flex flex-wrap gap-2">
-                                                {enabledImages.map((imgKey) => {
-                                                    const ready = hasImages[imgKey];
-                                                    return (
-                                                        <span
-                                                            key={imgKey}
-                                                            className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-[10.5px] font-bold ${
-                                                                ready
-                                                                    ? 'bg-violet-100 text-violet-800 dark:bg-violet-500/20 dark:text-violet-200'
-                                                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
-                                                            }`}
-                                                        >
-                                                            <ImageIcon className="h-3.5 w-3.5" />
-                                                            <code className="font-mono">{`\${${imgKey}}`}</code>
-                                                            <span>{ready ? '• Siap disisipkan' : '• Belum diunggah di Profil Sekolah'}</span>
-                                                        </span>
-                                                    );
-                                                })}
-                                            </div>
-                                        )}
-
-                                        {enabledTables.map((tg) => {
-                                            const rows = previewTables[tg] ?? [];
-                                            const title =
-                                                tg === 'item'
-                                                    ? 'Tabel Rincian Item BKU'
-                                                    : tg === 'ptk'
-                                                      ? 'Tabel Daftar PTK'
-                                                      : 'Tabel Daftar Belanja BKU';
-                                            return (
-                                                <div
-                                                    key={tg}
-                                                    className="rounded-xl border border-slate-200/80 bg-white p-3 dark:border-white/10 dark:bg-white/[0.03]"
-                                                >
-                                                    <div className="mb-2 flex items-center justify-between">
-                                                        <span className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
-                                                            {title}
-                                                        </span>
-                                                        <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                                                            {rows.length} baris
-                                                        </span>
-                                                    </div>
-                                                    {rows.length === 0 ? (
-                                                        <p className="text-[10.5px] italic text-amber-600 dark:text-amber-400">
-                                                            Pilih minimal 1 data pada kotak Sumber Data Sistem Aktif di atas.
-                                                        </p>
-                                                    ) : (
-                                                        <div className="sikas-scroll max-h-36 overflow-auto rounded-lg border border-slate-100 dark:border-white/10">
-                                                            <table className="w-full text-left text-[10.5px]">
-                                                                <thead className="bg-slate-50 text-[9.5px] font-extrabold uppercase text-slate-500 dark:bg-white/5 dark:text-slate-400">
-                                                                    <tr>
-                                                                        {Object.keys(rows[0])
-                                                                            .slice(0, 5)
-                                                                            .map((col) => (
-                                                                                <th key={col} className="px-2.5 py-1.5">
-                                                                                    {col.replace(/_/g, ' ')}
-                                                                                </th>
-                                                                            ))}
-                                                                    </tr>
-                                                                </thead>
-                                                                <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                                                                    {rows.slice(0, 5).map((r, idx) => (
-                                                                        <tr key={idx}>
-                                                                            {Object.keys(rows[0])
-                                                                                .slice(0, 5)
-                                                                                .map((col) => (
-                                                                                    <td
-                                                                                        key={col}
-                                                                                        className="max-w-[160px] truncate px-2.5 py-1.5 text-slate-700 dark:text-slate-300"
-                                                                                    >
-                                                                                        {r[col]}
-                                                                                    </td>
-                                                                                ))}
-                                                                        </tr>
-                                                                    ))}
-                                                                </tbody>
-                                                            </table>
-                                                        </div>
-                                                    )}
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-
-                                {/* 5. Keterangan Tambahan */}
-                                <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-white/[0.03]">
-                                    <label className={LABEL_CLASS}>Catatan / Keterangan Arsip (Opsional)</label>
-                                    <textarea
-                                        rows={2}
-                                        value={keterangan}
-                                        onChange={(e) => setKeterangan(e.target.value)}
-                                        placeholder="Catatan internal untuk memudahkan pencarian arsip surat ini..."
-                                        className={TEXTAREA_CLASS}
-                                        disabled={!allowWrite}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-
-                        {/* RIGHT PANE: Focused Tag Mapper Panel */}
-                        {showRefPanel && (
-                            <div
-                                className={`${
-                                    mobilePane === 'ref' ? 'flex' : 'hidden lg:flex'
-                                } h-full flex-col overflow-hidden bg-white dark:bg-[#191625] lg:col-span-5`}
-                            >
-                                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-brand-50/60 px-4 py-3 sm:px-5 dark:border-white/10 dark:bg-brand-500/10">
-                                    <div className="flex items-center gap-2">
-                                        <Database className="h-4 w-4 text-brand-600 dark:text-brand-300" />
-                                        <div>
-                                            <h4 className="text-[12px] font-extrabold text-slate-900 dark:text-white">
-                                                Pilih &amp; Petakan Referensi Tag SIKAS
-                                            </h4>
-                                            <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                                                Pilih tag sistem di bawah — form kiri langsung menyesuaikan &amp; terisi otomatis.
-                                            </p>
-                                        </div>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={fetchResolvedValues}
-                                        disabled={loadingPreview || loadingOptions}
-                                        className="inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-white px-2.5 py-1.5 text-[10.5px] font-extrabold text-brand-700 hover:bg-brand-50 disabled:opacity-50 dark:border-brand-400/20 dark:bg-white/10 dark:text-brand-300"
-                                        title="Segarkan nilai dari database"
-                                    >
-                                        {loadingPreview || loadingOptions ? (
-                                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                        ) : (
-                                            <RefreshCw className="h-3.5 w-3.5" />
-                                        )}
-                                        Segarkan
-                                    </button>
-                                </div>
-
-                                <div className="sikas-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
-                                    {syncNotice && (
-                                        <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-200">
-                                            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                                            <span>{syncNotice}</span>
-                                        </div>
-                                    )}
-
-                                    {/* Pemetaan per Tag Word */}
-                                    <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <span className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
-                                                Pemetaan Tag Word ({selectedSyncCount}/{detectedVariables.length} Aktif)
-                                            </span>
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <button
-                                                    type="button"
-                                                    onClick={handleMatchSameNames}
-                                                    className="inline-flex items-center gap-1 rounded-lg bg-brand-100 px-2.5 py-1 text-[10px] font-extrabold text-brand-700 hover:bg-brand-200 dark:bg-brand-500/20 dark:text-brand-300"
-                                                >
-                                                    <Wand2 className="h-3 w-3" />
-                                                    Cocokkan Nama Sama
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={handleClearMappingSelection}
-                                                    className="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-300 dark:bg-white/10 dark:text-slate-300"
-                                                >
-                                                    Reset ke Manual
-                                                </button>
-                                            </div>
-                                        </div>
-
-                                        {detectedVariables.length > 5 && (
-                                            <div className="relative">
-                                                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                                                <input
-                                                    type="text"
-                                                    value={tagFilter}
-                                                    onChange={(e) => setTagFilter(e.target.value)}
-                                                    placeholder="Filter tag di template Word..."
-                                                    className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-[11px] font-semibold dark:border-white/10 dark:bg-white/5 dark:text-white"
-                                                />
-                                            </div>
-                                        )}
-
-                                        <div className="space-y-2">
-                                            {mappableTemplateTags.map((raw) => {
-                                                const mappedKey = tagTextMap[raw] || '';
-                                                const checked = enabledTags.includes(raw);
-                                                const status = mappedKey
-                                                    ? resolveDisplayStatusForMappedKey(mappedKey)
-                                                    : null;
-
-                                                return (
-                                                    <div
-                                                        key={raw}
-                                                        className={`rounded-xl border p-2.5 transition ${
-                                                            checked && mappedKey
-                                                                ? 'border-emerald-300 bg-white shadow-sm dark:border-emerald-400/40 dark:bg-white/[0.06]'
-                                                                : 'border-slate-200/80 bg-white/80 dark:border-white/10 dark:bg-white/[0.02]'
-                                                        }`}
-                                                    >
-                                                        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                                                            <label className="flex min-w-0 cursor-pointer items-center gap-2 sm:w-5/12">
-                                                                <input
-                                                                    type="checkbox"
-                                                                    checked={checked}
-                                                                    onChange={() => toggleTagEnabled(raw)}
-                                                                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-400"
-                                                                />
-                                                                <code className="truncate rounded-lg bg-slate-100 px-2 py-1 font-mono text-[10.5px] font-extrabold text-slate-800 dark:bg-white/10 dark:text-slate-100">
-                                                                    {`\${${raw}}`}
-                                                                </code>
-                                                            </label>
-
-                                                            <div className="sm:w-7/12">
-                                                                <ModernSelect
-                                                                    value={mappedKey}
-                                                                    onChange={(val) => handleChangeTagMapping(raw, val)}
-                                                                    groups={tagMapperGroups}
-                                                                    placeholder="Pilih Referensi Tag SIKAS (Manual)"
-                                                                    emptyOptionLabel="Biarkan Manual (Tidak Disinkronkan)"
-                                                                    searchPlaceholder="Cari tag (mis. uraian, banyaknya, toko, pagu)..."
-                                                                    panelWidthClass="w-[var(--button-width)] min-w-[320px] max-w-[92vw]"
-                                                                    compact
-                                                                    clearable
-                                                                />
-                                                            </div>
-                                                        </div>
-
-                                                        {mappedKey && status && (
-                                                            <div className="mt-1.5 flex items-center justify-between gap-2 pl-6 text-[10px]">
-                                                                <span className="truncate text-slate-500 dark:text-slate-400">
-                                                                    Nilai aktif:{' '}
-                                                                    <span
-                                                                        className={
-                                                                            status.isReady
-                                                                                ? 'font-bold text-emerald-700 dark:text-emerald-300'
-                                                                                : 'italic text-amber-600 dark:text-amber-400'
-                                                                        }
-                                                                    >
-                                                                        {status.text}
-                                                                    </span>
-                                                                </span>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-
-                                    {/* Opsi Tabel Baris Dinamis & Gambar Kop/Logo */}
-                                    <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
-                                        <span className="block text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
-                                            Tabel Baris Dinamis &amp; Gambar Kop (Opsional)
-                                        </span>
-
-                                        <div className="space-y-2">
-                                            {TABLE_GROUPS.map((tg) => {
-                                                const active = enabledTables.includes(tg.key);
-                                                const count = previewTables[tg.key]?.length ?? 0;
-                                                return (
-                                                    <label
-                                                        key={tg.key}
-                                                        className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200/70 bg-white p-2.5 text-[10.5px] hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.02] dark:hover:bg-white/5"
-                                                    >
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={active}
-                                                            onChange={() => toggleTableEnabled(tg.key)}
-                                                            className="mt-0.5 rounded border-slate-300 text-sky-600"
-                                                        />
-                                                        <div className="min-w-0">
-                                                            <div className="font-bold text-slate-800 dark:text-slate-100">
-                                                                {tg.label}{' '}
-                                                                <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
-                                                                    {count} baris
-                                                                </span>
-                                                            </div>
-                                                            <div className="text-[9.5px] text-slate-400">{tg.hint}</div>
-                                                        </div>
-                                                    </label>
-                                                );
-                                            })}
-
-                                            <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
-                                                {IMAGE_KEYS.map((img) => {
-                                                    const active = enabledImages.includes(img.key);
-                                                    const ready = hasImages[img.key];
-                                                    return (
-                                                        <label
-                                                            key={img.key}
-                                                            className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200/70 bg-white p-2.5 text-[10px] hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.02]"
-                                                        >
-                                                            <input
-                                                                type="checkbox"
-                                                                checked={active}
-                                                                onChange={() => toggleImageEnabled(img.key)}
-                                                                className="mt-0.5 rounded border-slate-300 text-violet-600"
-                                                            />
-                                                            <div className="min-w-0">
-                                                                <div className="truncate font-bold text-slate-800 dark:text-slate-100">
-                                                                    {`\${${img.key}}`}
-                                                                </div>
-                                                                <div
-                                                                    className={`text-[9px] font-semibold ${
-                                                                        ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
-                                                                    }`}
-                                                                >
-                                                                    {ready ? 'Tersedia' : 'Belum ada'}
-                                                                </div>
-                                                            </div>
-                                                        </label>
-                                                    );
-                                                })}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Sticky Footer Right Pane: Save Template Mapping */}
-                                <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 py-3 sm:px-5 dark:border-white/10 dark:bg-white/[0.03]">
-                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                        <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                                            <input
-                                                type="checkbox"
-                                                checked={saveTemplateMapping}
-                                                onChange={(e) => setSaveTemplateMapping(e.target.checked)}
-                                                className="rounded border-slate-300 text-brand-600"
-                                            />
-                                            Simpan pemetaan ke Master Template saat surat disimpan
-                                        </label>
-                                        <button
-                                            type="button"
-                                            onClick={handleSaveMappingToTemplate}
-                                            disabled={savingMapping || !selectedTemplate}
-                                            className="inline-flex min-h-[38px] w-full sm:w-auto sm:min-h-0 items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
-                                        >
-                                            <BookmarkCheck className="h-3.5 w-3.5 text-brand-500" />
-                                            {savingMapping ? 'Menyimpan...' : 'Simpan Pemetaan Sekarang'}
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* Bottom Sticky Footer */}
-                <div className="relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 bg-white px-4 py-3 pb-safe sm:px-6 sm:py-3.5 dark:border-white/10 dark:bg-[#15131F]">
-                    <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    {onOpenTagReference && (
+                        <button
+                            type="button"
+                            onClick={onOpenTagReference}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-1.5 text-[11px] font-extrabold text-white transition hover:bg-white/20"
+                        >
+                            <BookOpen className="h-3.5 w-3.5 text-lime-300" />
+                            <span className="hidden sm:inline">Katalog Tag</span>
+                        </button>
+                    )}
+                </>
+            }
+            disabledClose={loading}
+            asForm
+            onSubmit={handleSubmit}
+            bodyClassName="flex flex-col overflow-hidden p-0 md:p-0"
+            footer={
+                <div className="mx-auto flex w-full max-w-[1520px] flex-wrap items-center justify-between gap-3">
+                    <div className="hidden items-center gap-1.5 text-[11.5px] font-semibold text-slate-500 sm:flex dark:text-slate-400">
                         <Info className="h-4 w-4 text-brand-500" />
                         <span>Hasil dokumen tersimpan dapat diunduh kapan saja dalam format Word (.docx) atau PDF.</span>
                     </div>
-                    <div className="flex w-full sm:w-auto items-center gap-2.5">
-                        <SecondaryButton type="button" onClick={onClose} disabled={loading} className="min-h-[44px] flex-1 sm:flex-none justify-center">
+                    <div className="flex w-full items-center justify-end gap-2.5 sm:w-auto">
+                        <SecondaryButton type="button" onClick={onClose} disabled={loading} className="min-h-[42px] flex-1 justify-center sm:flex-none">
                             Batal
                         </SecondaryButton>
                         {allowWrite && (
-                            <PrimaryButton type="submit" disabled={loading} className="min-h-[44px] flex-1 sm:flex-none justify-center">
+                            <PrimaryButton type="submit" disabled={loading} className="min-h-[42px] flex-1 justify-center sm:flex-none">
                                 {loading
                                     ? 'Menyimpan...'
                                     : isEdit
@@ -2256,7 +1886,371 @@ export default function GenerateDokumenModal({
                         )}
                     </div>
                 </div>
-            </form>
-        </Modal>
+            }
+        >
+            {/* Template Selector Strip */}
+            <div className="relative z-20 flex-none border-b border-slate-200/70 bg-white/85 px-4 py-2.5 sm:px-6 dark:border-white/10 dark:bg-white/[0.02]">
+                <div className="mx-auto flex max-w-[1520px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    {!isEdit ? (
+                        <div className="flex flex-1 flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-3">
+                            <label className="shrink-0 text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
+                                Master Template <span className="text-rose-500">*</span>
+                            </label>
+                            <div className="flex-1 sm:max-w-xl">
+                                <ModernSelect
+                                    value={selectedTemplateId}
+                                    onChange={handleTemplateSelect}
+                                    options={templateSelectOptions}
+                                    placeholder="-- Pilih Master Template Word --"
+                                    searchPlaceholder="Cari judul template..."
+                                    searchable={templates.length > 4}
+                                    icon={<FileText className="h-4 w-4 text-brand-500" />}
+                                />
+                            </div>
+                            {errors.template_id && (
+                                <p className="text-[11px] font-semibold text-rose-600">{errors.template_id}</p>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="flex items-center gap-2 text-[12px] font-bold text-slate-700 dark:text-slate-200">
+                            <FileText className="h-4 w-4 text-brand-500" />
+                            <span>Template: {selectedTemplate?.judul || '-'}</span>
+                            <span className="rounded-full bg-slate-200/80 px-2 py-0.5 text-[10px] font-extrabold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                                {detectedVariables.length} tag
+                            </span>
+                        </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-2 text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+                        {selectedSyncCount > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                                <CheckCircle2 className="h-3 w-3" />
+                                {selectedSyncCount} Tag Terhubung ke SIKAS
+                            </span>
+                        )}
+                        {enabledTables.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                                <TableIcon className="h-3 w-3" />
+                                {enabledTables.length} Tabel Dinamis Aktif
+                            </span>
+                        )}
+                        {enabledImages.length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-2.5 py-0.5 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                <ImageIcon className="h-3 w-3" />
+                                {enabledImages.length} Gambar Aktif
+                            </span>
+                        )}
+                    </div>
+                </div>
+            </div>
+
+            {/* Mobile Split Switcher (< lg saat panel Referensi Tag aktif) */}
+            {showRefPanel && (
+                <div className="flex flex-none items-center gap-1.5 border-b border-slate-200/80 bg-white px-4 py-2 lg:hidden dark:border-white/10 dark:bg-[#191625]">
+                    <button
+                        type="button"
+                        onClick={() => setMobilePane('form')}
+                        className={`min-h-[38px] flex-1 rounded-xl px-3 py-1.5 text-[11.5px] font-extrabold transition ${
+                            mobilePane === 'form'
+                                ? 'bg-slate-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'
+                        }`}
+                    >
+                        Form &amp; Isian Surat
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setMobilePane('ref')}
+                        className={`min-h-[38px] flex-1 rounded-xl px-3 py-1.5 text-[11.5px] font-extrabold transition ${
+                            mobilePane === 'ref'
+                                ? 'bg-brand-600 text-white shadow-sm dark:bg-brand-500'
+                                : 'bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300'
+                        }`}
+                    >
+                        Pemetaan Tag ({selectedSyncCount})
+                    </button>
+                </div>
+            )}
+
+            {/* Main Fullscreen Workspace */}
+            <div className="relative min-h-0 flex-1 overflow-hidden">
+                {!showRefPanel ? (
+                    /* Mode Lebar Penuh 2 Kolom Neo-Bento (Saat Panel Tag Tertutup) */
+                    <div className="sikas-scroll h-full overflow-y-auto px-4 py-4 sm:px-6 lg:overflow-hidden">
+                        <div className="mx-auto grid w-full max-w-[1520px] grid-cols-1 gap-5 lg:h-full lg:min-h-0 lg:grid-cols-12">
+                            <div className="sikas-scroll space-y-4 lg:col-span-5 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+                                {metadataCard}
+                                {dataSourceCard}
+                                {manualModeBanner}
+                                {previewTablesCard}
+                                {keteranganCard}
+                            </div>
+
+                            <div className="sikas-scroll space-y-4 lg:col-span-7 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+                                {variablesCard}
+                            </div>
+                        </div>
+                    </div>
+                ) : (
+                    /* Split Mode dengan Panel Pemetaan Tag SIKAS di Kanan */
+                    <div className="grid h-full grid-cols-1 lg:grid-cols-12">
+                        <div
+                            className={`sikas-scroll h-full overflow-y-auto px-4 py-4 sm:px-6 ${
+                                mobilePane === 'ref' ? 'hidden lg:block' : 'block'
+                            } lg:col-span-7 lg:border-r lg:border-slate-200/80 dark:lg:border-white/10`}
+                        >
+                            <div className="space-y-4">
+                                {metadataCard}
+                                {dataSourceCard}
+                                {variablesCard}
+                                {previewTablesCard}
+                                {keteranganCard}
+                            </div>
+                        </div>
+
+                        {/* RIGHT PANE: Focused Tag Mapper Panel */}
+                        <div
+                            className={`${
+                                mobilePane === 'ref' ? 'flex' : 'hidden lg:flex'
+                            } h-full min-h-0 flex-col overflow-hidden bg-white dark:bg-[#191625] lg:col-span-5`}
+                        >
+                            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-200/80 bg-brand-50/60 px-4 py-3 sm:px-5 dark:border-white/10 dark:bg-brand-500/10">
+                                <div className="flex items-center gap-2">
+                                    <Database className="h-4 w-4 text-brand-600 dark:text-brand-300" />
+                                    <div>
+                                        <h4 className="text-[12px] font-extrabold text-slate-900 dark:text-white">
+                                            Pilih &amp; Petakan Referensi Tag SIKAS
+                                        </h4>
+                                        <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                                            Pilih tag sistem di bawah — form kiri langsung menyesuaikan &amp; terisi otomatis.
+                                        </p>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={fetchResolvedValues}
+                                    disabled={loadingPreview || loadingOptions}
+                                    className="inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-white px-2.5 py-1.5 text-[10.5px] font-extrabold text-brand-700 hover:bg-brand-50 disabled:opacity-50 dark:border-brand-400/20 dark:bg-white/10 dark:text-brand-300"
+                                    title="Segarkan nilai dari database"
+                                >
+                                    {loadingPreview || loadingOptions ? (
+                                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                    ) : (
+                                        <RefreshCw className="h-3.5 w-3.5" />
+                                    )}
+                                    Segarkan
+                                </button>
+                            </div>
+
+                            <div className="sikas-scroll flex-1 space-y-4 overflow-y-auto px-4 py-4 sm:px-5">
+                                {syncNotice && (
+                                    <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-800 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-emerald-200">
+                                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+                                        <span>{syncNotice}</span>
+                                    </div>
+                                )}
+
+                                {/* Pemetaan per Tag Word */}
+                                <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                        <span className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
+                                            Pemetaan Tag Word ({selectedSyncCount}/{detectedVariables.length} Aktif)
+                                        </span>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={handleMatchSameNames}
+                                                className="inline-flex items-center gap-1 rounded-lg bg-brand-100 px-2.5 py-1 text-[10px] font-extrabold text-brand-700 hover:bg-brand-200 dark:bg-brand-500/20 dark:text-brand-300"
+                                            >
+                                                <Wand2 className="h-3 w-3" />
+                                                Cocokkan Nama Sama
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={handleClearMappingSelection}
+                                                className="rounded-lg bg-slate-200 px-2 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-300 dark:bg-white/10 dark:text-slate-300"
+                                            >
+                                                Reset ke Manual
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {detectedVariables.length > 5 && (
+                                        <div className="relative">
+                                            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                                            <input
+                                                type="text"
+                                                value={tagFilter}
+                                                onChange={(e) => setTagFilter(e.target.value)}
+                                                placeholder="Filter tag di template Word..."
+                                                className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-[11px] font-semibold dark:border-white/10 dark:bg-white/5 dark:text-white"
+                                            />
+                                        </div>
+                                    )}
+
+                                    <div className="space-y-2">
+                                        {mappableTemplateTags.map((raw) => {
+                                            const mappedKey = tagTextMap[raw] || '';
+                                            const checked = enabledTags.includes(raw);
+                                            const status = mappedKey
+                                                ? resolveDisplayStatusForMappedKey(mappedKey)
+                                                : null;
+
+                                            return (
+                                                <div
+                                                    key={raw}
+                                                    className={`rounded-xl border p-2.5 transition ${
+                                                        checked && mappedKey
+                                                            ? 'border-emerald-300 bg-white shadow-sm dark:border-emerald-400/40 dark:bg-white/[0.06]'
+                                                            : 'border-slate-200/80 bg-white/80 dark:border-white/10 dark:bg-white/[0.02]'
+                                                    }`}
+                                                >
+                                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                                                        <label className="flex min-w-0 cursor-pointer items-center gap-2 sm:w-5/12">
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={checked}
+                                                                onChange={() => toggleTagEnabled(raw)}
+                                                                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-400"
+                                                            />
+                                                            <code className="truncate rounded-lg bg-slate-100 px-2 py-1 font-mono text-[10.5px] font-extrabold text-slate-800 dark:bg-white/10 dark:text-slate-100">
+                                                                {`\${${raw}}`}
+                                                            </code>
+                                                        </label>
+
+                                                        <div className="sm:w-7/12">
+                                                            <ModernSelect
+                                                                value={mappedKey}
+                                                                onChange={(val) => handleChangeTagMapping(raw, val)}
+                                                                groups={tagMapperGroups}
+                                                                placeholder="Pilih Referensi Tag SIKAS (Manual)"
+                                                                emptyOptionLabel="Biarkan Manual (Tidak Disinkronkan)"
+                                                                searchPlaceholder="Cari tag (mis. uraian, banyaknya, toko, pagu)..."
+                                                                panelWidthClass="w-[var(--button-width)] min-w-[320px] max-w-[92vw]"
+                                                                compact
+                                                                clearable
+                                                            />
+                                                        </div>
+                                                    </div>
+
+                                                    {mappedKey && status && (
+                                                        <div className="mt-1.5 flex items-center justify-between gap-2 pl-6 text-[10px]">
+                                                            <span className="truncate text-slate-500 dark:text-slate-400">
+                                                                Nilai aktif:{' '}
+                                                                <span
+                                                                    className={
+                                                                        status.isReady
+                                                                            ? 'font-bold text-emerald-700 dark:text-emerald-300'
+                                                                            : 'italic text-amber-600 dark:text-amber-400'
+                                                                    }
+                                                                >
+                                                                    {status.text}
+                                                                </span>
+                                                            </span>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+
+                                {/* Opsi Tabel Baris Dinamis & Gambar Kop/Logo */}
+                                <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+                                    <span className="block text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
+                                        Tabel Baris Dinamis &amp; Gambar Kop (Opsional)
+                                    </span>
+
+                                    <div className="space-y-2">
+                                        {TABLE_GROUPS.map((tg) => {
+                                            const active = enabledTables.includes(tg.key);
+                                            const count = previewTables[tg.key]?.length ?? 0;
+                                            return (
+                                                <label
+                                                    key={tg.key}
+                                                    className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200/70 bg-white p-2.5 text-[10.5px] hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.02] dark:hover:bg-white/5"
+                                                >
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={active}
+                                                        onChange={() => toggleTableEnabled(tg.key)}
+                                                        className="mt-0.5 rounded border-slate-300 text-sky-600"
+                                                    />
+                                                    <div className="min-w-0">
+                                                        <div className="font-bold text-slate-800 dark:text-slate-100">
+                                                            {tg.label}{' '}
+                                                            <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] text-sky-700 dark:bg-sky-500/20 dark:text-sky-300">
+                                                                {count} baris
+                                                            </span>
+                                                        </div>
+                                                        <div className="text-[9.5px] text-slate-400">{tg.hint}</div>
+                                                    </div>
+                                                </label>
+                                            );
+                                        })}
+
+                                        <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
+                                            {IMAGE_KEYS.map((img) => {
+                                                const active = enabledImages.includes(img.key);
+                                                const ready = hasImages[img.key];
+                                                return (
+                                                    <label
+                                                        key={img.key}
+                                                        className="flex cursor-pointer items-start gap-2 rounded-xl border border-slate-200/70 bg-white p-2.5 text-[10px] hover:bg-slate-50 dark:border-white/10 dark:bg-white/[0.02]"
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={active}
+                                                            onChange={() => toggleImageEnabled(img.key)}
+                                                            className="mt-0.5 rounded border-slate-300 text-violet-600"
+                                                        />
+                                                        <div className="min-w-0">
+                                                            <div className="truncate font-bold text-slate-800 dark:text-slate-100">
+                                                                {`\${${img.key}}`}
+                                                            </div>
+                                                            <div
+                                                                className={`text-[9px] font-semibold ${
+                                                                    ready ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
+                                                                }`}
+                                                            >
+                                                                {ready ? 'Tersedia' : 'Belum ada'}
+                                                            </div>
+                                                        </div>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Sticky Footer Right Pane: Save Template Mapping */}
+                            <div className="shrink-0 border-t border-slate-200/80 bg-slate-50/90 px-4 py-3 sm:px-5 dark:border-white/10 dark:bg-white/[0.03]">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                        <input
+                                            type="checkbox"
+                                            checked={saveTemplateMapping}
+                                            onChange={(e) => setSaveTemplateMapping(e.target.checked)}
+                                            className="rounded border-slate-300 text-brand-600"
+                                        />
+                                        Simpan pemetaan ke Master Template saat surat disimpan
+                                    </label>
+                                    <button
+                                        type="button"
+                                        onClick={handleSaveMappingToTemplate}
+                                        disabled={savingMapping || !selectedTemplate}
+                                        className="inline-flex min-h-[38px] w-full items-center justify-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[10.5px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-50 sm:w-auto sm:min-h-0 dark:border-white/10 dark:bg-white/5 dark:text-slate-200"
+                                    >
+                                        <BookmarkCheck className="h-3.5 w-3.5 text-brand-500" />
+                                        {savingMapping ? 'Menyimpan...' : 'Simpan Pemetaan Sekarang'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </SkModalShell>
     );
 }

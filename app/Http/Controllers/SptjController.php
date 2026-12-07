@@ -9,6 +9,7 @@ use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
 use App\Services\BukuKasService;
 use App\Services\SpjTemplateService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -150,7 +151,7 @@ class SptjController extends Controller
     {
         try {
             $tahun = $request->tahun_anggaran;
-            // $tahap = $request->tahap; // Should be used to filter expenses period
+            $tahap = $request->tahap;
             $sekolahId = auth()->user()->sekolah_id ?? 1;
 
             $penganggaran = ($this->Penganggaran)::where('sekolah_id', $sekolahId)
@@ -168,7 +169,7 @@ class SptjController extends Controller
                     ->sum('jumlah_dana');
                 $tahapDua = 0;
             } else {
-                // Logika asli untuk varian Reguler / Kinerja yang memiliki termin (Tahap 1 & 2)
+                // Logika untuk varian 2 Tahap (Reguler / Kinerja / BOS Daerah)
                 $tahapSatu = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                     ->where(function ($q) {
                         $q->where('sumber_dana', 'like', '%Tahap 1%')
@@ -184,8 +185,8 @@ class SptjController extends Controller
 
             // 2. Pengeluaran (Expenses)
             // Filter by date range based on requested Tahap
-            $startDate = $request->tahap == '1' ? "$tahun-01-01" : "$tahun-07-01";
-            $endDate = $request->tahap == '1' ? "$tahun-06-30" : "$tahun-12-31";
+            $startDate = $tahap == '1' ? "$tahun-01-01" : "$tahun-07-01";
+            $endDate = $tahap == '1' ? "$tahun-06-30" : "$tahun-12-31";
 
             // Get all BKU expenses for the period
             // Assumption: BKU has `rekening_belanja_id` which links to `RekeningBelanja`
@@ -292,6 +293,8 @@ class SptjController extends Controller
             'kepala_sekolah' => (object) [
                 'nama' => $penganggaran->kepala_sekolah,
                 'nip' => $penganggaran->nip_kepala_sekolah,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
             ],
             'tanggal_cetak' => Carbon::parse($sptj->tanggal_sptj)->locale('id')->isoFormat('D MMMM Y'),
             'semester_text' => $sptj->tahap == '1' ? 'Semester I' : 'Semester II',

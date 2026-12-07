@@ -14,11 +14,14 @@ class KodeKegiatan extends Model
 
     public const SUMBER_KINERJA = 'kinerja';
 
+    public const SUMBER_BOSDA = 'bosda';
+
     public const SUMBER_SEMUA = 'semua';
 
     public const VALID_SUMBER_DANA = [
         self::SUMBER_REGULER,
         self::SUMBER_KINERJA,
+        self::SUMBER_BOSDA,
         self::SUMBER_SEMUA,
     ];
 
@@ -55,18 +58,22 @@ class KodeKegiatan extends Model
     }
 
     /**
-     * Filter Kode Kegiatan sesuai varian BOSP aktif (sesuai sumber_dana_id pada ARKAS):
-     * - reguler / silpa        => sumber_dana IN ('reguler', 'semua')
+     * Filter Kode Kegiatan sesuai varian aktif:
+     * - reguler / silpa         => sumber_dana IN ('reguler', 'semua')
      * - kinerja / kinerja_silpa => sumber_dana IN ('kinerja', 'semua')
+     * - bosda                   => sumber_dana IN ('reguler', 'bosda', 'semua')
      *
      * @param  array<int, int>  $preserveIds  ID lama yang sudah terpakai transaksi pada penganggaran ini agar tetap terbaca
      */
     public function scopeForVariant(Builder $query, string $variant, array $preserveIds = []): Builder
     {
-        $isKinerja = in_array($variant, ['kinerja', 'kinerja_silpa'], true);
-        $allowed = $isKinerja
-            ? [self::SUMBER_KINERJA, self::SUMBER_SEMUA]
-            : [self::SUMBER_REGULER, self::SUMBER_SEMUA];
+        if ($variant === 'bosda') {
+            $allowed = [self::SUMBER_REGULER, self::SUMBER_BOSDA, self::SUMBER_SEMUA];
+        } elseif (in_array($variant, ['kinerja', 'kinerja_silpa'], true)) {
+            $allowed = [self::SUMBER_KINERJA, self::SUMBER_SEMUA];
+        } else {
+            $allowed = [self::SUMBER_REGULER, self::SUMBER_SEMUA];
+        }
 
         return $query->where(function (Builder $q) use ($allowed, $preserveIds) {
             $q->whereIn('sumber_dana', $allowed);

@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Config\VariantConfig;
+use App\Services\RekapPajakSettingService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 
@@ -36,6 +38,32 @@ class RekapitulasiController extends Controller
         return $this->renderVariant('Penatausahaan/Rekapitulasi', [
             'tahun' => (string) $tahun,
             'bulan' => strtolower((string) $bulan),
+            'pajakSettings' => app(RekapPajakSettingService::class)->get(),
+        ]);
+    }
+
+    public function getPajakSettings(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => app(RekapPajakSettingService::class)->get(),
+        ]);
+    }
+
+    public function savePajakSettings(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'nonaktifkan_pajak_bkp_tunai' => 'required|boolean',
+            'nonaktifkan_pajak_bkp_bank' => 'required|boolean',
+            'sesuaikan_setor_pajak_tanggal_belanja' => 'required|boolean',
+        ]);
+
+        $saved = app(RekapPajakSettingService::class)->update($validated);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengaturan pajak berhasil disimpan.',
+            'data' => $saved,
         ]);
     }
 

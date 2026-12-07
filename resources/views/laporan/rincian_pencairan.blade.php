@@ -359,14 +359,14 @@
                     Kepala Sekolah
                     <div class="signature-space"></div>
                     <strong><u>{{ $anggaran['kepala_sekolah'] ?? '...........................' }}</u></strong><br>
-                    NIP. {{ $anggaran['nip_kepala_sekolah'] ?? '...........................' }}
+                    {{ $anggaran['jenis_nip_kepala_sekolah'] ?? 'NIP' }}. {{ $anggaran['nip_kepala_sekolah'] ?? '...........................' }}
                 </td>
                 <td>
                     <br>
                     Bendahara BOS
                     <div class="signature-space"></div>
                     <strong><u>{{ $anggaran['bendahara'] ?? '...........................' }}</u></strong><br>
-                    NIP. {{ $anggaran['nip_bendahara'] ?? '...........................' }}
+                    {{ $anggaran['jenis_nip_bendahara'] ?? 'NIP' }}. {{ $anggaran['nip_bendahara'] ?? '...........................' }}
                 </td>
                 <td>
                     {{ $anggaran['sekolah']['kabupaten_kota'] ?? '...........................' }}, {{ \Carbon\Carbon::now()->locale('id')->translatedFormat('d F Y') }}<br>

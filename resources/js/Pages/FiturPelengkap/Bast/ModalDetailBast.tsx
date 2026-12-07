@@ -9,16 +9,18 @@ import IconTile from '@/Components/ui/IconTile';
 const FIELD_CLASS =
     'w-full rounded-xl border border-slate-200/90 bg-white px-3 py-2 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10';
 
-export default function ModalDetailBast({ show, onClose, bastData }: { show: boolean, onClose: () => void, bastData: any }) {
+export default function ModalDetailBast({ show, onClose, bastData, canWrite = true }: { show: boolean, onClose: () => void, bastData: any, canWrite?: boolean }) {
     const vroute = useVariantRoute();
     const [updatingId, setUpdatingId] = useState<number | null>(null);
     const [kondisiValues, setKondisiValues] = useState<Record<number, string>>({});
 
     const handleKondisiChange = (id: number, value: string) => {
+        if (!canWrite) return;
         setKondisiValues(prev => ({ ...prev, [id]: value }));
     };
 
     const handleSaveKondisi = async (id: number) => {
+        if (!canWrite) return;
         const kondisi = kondisiValues[id] ?? 'Baik';
         setUpdatingId(id);
         try {
@@ -73,7 +75,7 @@ export default function ModalDetailBast({ show, onClose, bastData }: { show: boo
                                     <th className="text-left">Nama Barang</th>
                                     <th className="text-left">Jumlah</th>
                                     <th className="text-left">Kondisi</th>
-                                    <th className="text-left">Aksi</th>
+                                    {canWrite && <th className="text-left">Aksi</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -84,27 +86,35 @@ export default function ModalDetailBast({ show, onClose, bastData }: { show: boo
                                             <td>{detail.uraian}</td>
                                             <td className="text-sikas-num whitespace-nowrap">{detail.volume} {detail.satuan}</td>
                                             <td className="w-48">
-                                                <input 
-                                                    type="text" 
-                                                    className={FIELD_CLASS}
-                                                    defaultValue={detail.kondisi || 'Baik'}
-                                                    onChange={(e) => handleKondisiChange(detail.id, e.target.value)}
-                                                />
+                                                {canWrite ? (
+                                                    <input 
+                                                        type="text" 
+                                                        className={FIELD_CLASS}
+                                                        defaultValue={detail.kondisi || 'Baik'}
+                                                        onChange={(e) => handleKondisiChange(detail.id, e.target.value)}
+                                                    />
+                                                ) : (
+                                                    <span className="text-[12px] font-semibold text-slate-700 dark:text-slate-200">
+                                                        {detail.kondisi || 'Baik'}
+                                                    </span>
+                                                )}
                                             </td>
-                                            <td>
-                                                <PrimaryButton
-                                                    onClick={() => handleSaveKondisi(detail.id)}
-                                                    disabled={updatingId === detail.id}
-                                                    className="!px-3 !py-1.5 !text-[10.5px]"
-                                                >
-                                                    {updatingId === detail.id ? 'Menyimpan...' : 'Simpan'}
-                                                </PrimaryButton>
-                                            </td>
+                                            {canWrite && (
+                                                <td>
+                                                    <PrimaryButton
+                                                        onClick={() => handleSaveKondisi(detail.id)}
+                                                        disabled={updatingId === detail.id}
+                                                        className="!px-3 !py-1.5 !text-[10.5px]"
+                                                    >
+                                                        {updatingId === detail.id ? 'Menyimpan...' : 'Simpan'}
+                                                    </PrimaryButton>
+                                                </td>
+                                            )}
                                         </tr>
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan={5} className="px-6 py-8 text-center !text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
+                                        <td colSpan={canWrite ? 5 : 4} className="px-6 py-8 text-center !text-[11.5px] font-medium text-slate-400 dark:text-slate-500">
                                             Data BAST ini tidak memiliki rincian barang. BKU mungkin merupakan transaksi tunggal.
                                         </td>
                                     </tr>

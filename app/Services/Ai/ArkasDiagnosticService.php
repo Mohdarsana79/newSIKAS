@@ -533,14 +533,9 @@ PROMPT;
         return $checklist;
     }
 
-    protected function getArkasSumberDanaId(string $variant): int
+    protected function getArkasSumberDanaId(string $variant): ?int
     {
-        return match ($variant) {
-            'kinerja' => 12,
-            'silpa' => 33,
-            'kinerja_silpa' => 35,
-            default => 1, // reguler
-        };
+        return VariantConfig::arkasSumberDanaId($variant);
     }
 
     protected function getNamaBulan(int $m): string

@@ -1,4 +1,7 @@
-import sqlite3
+try:
+    from sqlcipher3 import dbapi2 as sqlite3
+except ImportError:
+    import sqlite3
 import json
 import sys
 import os
@@ -376,7 +379,8 @@ def main():
                     k.is_pph_22,
                     k.is_pph_23,
                     k.is_pph_4,
-                    k.is_sspd
+                    k.is_sspd,
+                    k.tanggal_transaksi
                 FROM kas_umum k
                 WHERE k.id_anggaran IN ({anggaran_placeholders})
                   AND k.id_ref_bku IN (10, 11)
@@ -397,12 +401,20 @@ def main():
                         "is_pph_4": False,
                         "is_sspd": False,
                         "total_pajak": 0,
+                        "total_pajak_terima": 0,
+                        "has_setor_pajak": False,
+                        "tanggal_setor_pajak": "",
                         "pajak_type": "Tanpa Pajak",
                         "persen_pajak": 0
                     }
-                # Ambil hanya yang setor (id_ref_bku = 11) untuk nominal agar tidak terhitung ganda terima & setor
+                # Pisahkan terima (10) dan setor (11) agar tidak terhitung ganda
                 if r[2] == 11:
                     tax_by_nota[nota_id]["total_pajak"] += float(r[4])
+                    tax_by_nota[nota_id]["has_setor_pajak"] = True
+                    if r[11]:
+                        tax_by_nota[nota_id]["tanggal_setor_pajak"] = str(r[11])[:10]
+                elif r[2] == 10:
+                    tax_by_nota[nota_id]["total_pajak_terima"] += float(r[4])
                 
                 if r[5] == 1:
                     tax_by_nota[nota_id]["is_ppn"] = True
@@ -426,6 +438,10 @@ def main():
                 elif r[10] == 1:
                     tax_by_nota[nota_id]["is_sspd"] = True
 
+            for nota_tax in tax_by_nota.values():
+                if not nota_tax["has_setor_pajak"] and nota_tax["total_pajak_terima"] > 0:
+                    nota_tax["total_pajak"] = nota_tax["total_pajak_terima"]
+
             # 5. Ekstraksi Belanja Kas Keluar (id_ref_bku IN (4, 15))
             q_belanja = f"""
                 SELECT 
@@ -447,7 +463,9 @@ def main():
                     k.kode_rekening,
                     rk.id_kode as kode_kegiatan,
                     r.uraian as rapbs_uraian,
-                    p.id_periode
+                    p.id_periode,
+                    n.details,
+                    n.no_telp
                 FROM kas_umum k
                 JOIN kas_umum_nota n ON k.id_kas_nota = n.id_kas_nota
                 LEFT JOIN rapbs_periode p ON k.id_rapbs_periode = p.id_rapbs_periode
@@ -478,6 +496,21 @@ def main():
                     tax_info = tax_by_nota.get(nota_id, {})
                     ntpn_info = ntpn_map.get(nota_id, {})
 
+                    siplah_marketplace = ""
+                    siplah_invoice = ""
+                    siplah_tx_id = ""
+                    raw_details = row[19] if len(row) > 19 else None
+                    if raw_details:
+                        try:
+                            parsed_details = json.loads(raw_details) if isinstance(raw_details, str) else raw_details
+                            siplah_resp = parsed_details.get("siplahResponse") if isinstance(parsed_details, dict) else None
+                            if isinstance(siplah_resp, dict):
+                                siplah_marketplace = siplah_resp.get("marketplace_displayname") or siplah_resp.get("marketplace_shortname") or ""
+                                siplah_invoice = siplah_resp.get("invoice_number") or ""
+                                siplah_tx_id = siplah_resp.get("siplah_transaction_id") or siplah_resp.get("transaction_id") or ""
+                        except Exception:
+                            pass
+
                     notas_dict[nota_id] = {
                         "id_kas_nota": nota_id,
                         "no_bukti": row[2] or "",
@@ -487,13 +520,19 @@ def main():
                         "jenis_transaksi": jenis_tx,
                         "nama_toko": row[6] or "",
                         "alamat_toko": row[7] or "",
+                        "nomor_telepon": (row[20] if len(row) > 20 else "") or "",
                         "npwp": row[8] or "",
                         "is_siplah": bool(row[9]),
+                        "siplah_marketplace": siplah_marketplace,
+                        "siplah_invoice": siplah_invoice,
+                        "siplah_transaction_id": siplah_tx_id,
                         "kode_kegiatan": row[16] or "",
                         "kode_rekening": row[15] or "",
                         "pajak": tax_info.get("pajak_type", "Tanpa Pajak"),
                         "persen_pajak": tax_info.get("persen_pajak", 0),
                         "total_pajak": tax_info.get("total_pajak", 0),
+                        "has_setor_pajak": tax_info.get("has_setor_pajak", False),
+                        "tanggal_setor_pajak": tax_info.get("tanggal_setor_pajak", ""),
                         "ntpn": ntpn_info.get("ntpn", ""),
                         "tanggal_lapor": ntpn_info.get("tanggal_lapor", ""),
                         "items": []
@@ -526,8 +565,12 @@ def main():
                     "jenis_transaksi": nota["jenis_transaksi"],
                     "nama_toko": nota["nama_toko"],
                     "alamat_toko": nota["alamat_toko"],
+                    "nomor_telepon": nota["nomor_telepon"],
                     "npwp": nota["npwp"],
                     "is_siplah": nota["is_siplah"],
+                    "siplah_marketplace": nota["siplah_marketplace"],
+                    "siplah_invoice": nota["siplah_invoice"],
+                    "siplah_transaction_id": nota["siplah_transaction_id"],
                     "kode_kegiatan": nota["kode_kegiatan"],
                     "kode_rekening": nota["kode_rekening"],
                     "uraian": uraian_header,
@@ -536,6 +579,8 @@ def main():
                     "pajak": nota["pajak"],
                     "persen_pajak": nota["persen_pajak"],
                     "total_pajak": nota["total_pajak"],
+                    "has_setor_pajak": nota["has_setor_pajak"],
+                    "tanggal_setor_pajak": nota["tanggal_setor_pajak"],
                     "ntpn": nota["ntpn"],
                     "tanggal_lapor": nota["tanggal_lapor"],
                     "items": nota["items"]

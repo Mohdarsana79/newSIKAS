@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\InternalDatabaseDefaults;
 use Illuminate\Support\Str;
 use Pdo\Mysql;
 
@@ -87,11 +88,11 @@ return [
         'pgsql' => [
             'driver' => 'pgsql',
             'url' => env('DB_URL'),
-            'host' => env('DB_HOST', '127.0.0.1'),
-            'port' => env('DB_PORT', '5438'),
-            'database' => env('DB_DATABASE', 'newSIKAS'),
-            'username' => env('DB_USERNAME', 'postgres'),
-            'password' => env('DB_PASSWORD', 'sikas'),
+            'host' => env('DB_HOST', InternalDatabaseDefaults::host()),
+            'port' => env('DB_PORT', InternalDatabaseDefaults::port()),
+            'database' => env('DB_DATABASE', InternalDatabaseDefaults::database()),
+            'username' => env('DB_USERNAME', InternalDatabaseDefaults::username()),
+            'password' => env('DB_PASSWORD', InternalDatabaseDefaults::password()),
             'charset' => 'utf8',
             'prefix' => '',
             'prefix_indexes' => true,

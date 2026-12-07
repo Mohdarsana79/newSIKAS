@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Imports\KodeKegiatanImport;
 use App\Models\KodeKegiatan;
+use App\Services\ExternalStorageService;
 use App\Services\ReferensiKodeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -140,8 +141,12 @@ class KodeKegiatanController extends Controller
     public function downloadTemplate()
     {
         $path = 'templates/template_kode_kegiatan.xlsx';
-        if (Storage::disk('public')->exists($path)) {
-            return Storage::disk('public')->download($path);
+        $resolved = app(ExternalStorageService::class)->resolveReadPath(
+            ExternalStorageService::VISIBILITY_PUBLIC,
+            $path,
+        );
+        if ($resolved !== null) {
+            return response()->download($resolved);
         }
 
         return redirect()->back()->with('error', 'File template tidak ditemukan.');

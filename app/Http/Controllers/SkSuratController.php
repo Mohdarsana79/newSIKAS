@@ -6,6 +6,8 @@ use App\Config\VariantConfig;
 use App\Models\SkDokumen;
 use App\Models\SkFolder;
 use App\Models\SkTemplate;
+use App\Services\ExternalStorageService;
+use App\Services\ImageOptimizationService;
 use App\Services\SkSuratService;
 use App\Services\SkSuratTagService;
 use Illuminate\Http\JsonResponse;
@@ -37,13 +39,44 @@ class SkSuratController extends Controller
         $this->skSuratTagService = $skSuratTagService;
     }
 
+    private function activeVariant(): string
+    {
+        $variant = app()->bound('variant') ? (string) app('variant') : VariantConfig::REGULER;
+
+        return in_array($variant, VariantConfig::VARIANTS, true) ? $variant : VariantConfig::REGULER;
+    }
+
+    private function variantRouteName(string $name): string
+    {
+        return VariantConfig::routePrefix($this->activeVariant()).$name;
+    }
+
+    /**
+     * @param  array<string, mixed>  $props
+     */
+    private function renderVariant(string $component, array $props = [])
+    {
+        $variant = $this->activeVariant();
+
+        return Inertia::render($component, array_merge($props, [
+            'variant' => $variant,
+            'routePrefix' => VariantConfig::routePrefix($variant),
+            'variantTitle' => VariantConfig::title($variant),
+        ]));
+    }
+
     /**
      * Display list of folders.
      */
     public function index(Request $request)
     {
-        $query = SkFolder::query()
-            ->withCount(['dokumens', 'templates'])
+        $variant = $this->activeVariant();
+
+        $query = SkFolder::forVariant($variant)
+            ->withCount([
+                'dokumens' => fn ($q) => $q->where('variant', $variant),
+                'templates' => fn ($q) => $q->where('variant', $variant),
+            ])
             ->with('user:id,name')
             ->latest('updated_at');
 
@@ -57,13 +90,13 @@ class SkSuratController extends Controller
 
         $folders = $query->paginate(12)->withQueryString();
 
-        return Inertia::render('SkSurat/Index', [
+        return $this->renderVariant('SkSurat/Index', [
             'folders' => $folders,
             'filters' => $request->only('search'),
-            'totalFolders' => SkFolder::count(),
-            'totalDokumens' => SkDokumen::count(),
-            'totalGenerated' => SkDokumen::where('tipe', 'generated')->count(),
-            'totalUploaded' => SkDokumen::where('tipe', 'uploaded')->count(),
+            'totalFolders' => SkFolder::forVariant($variant)->count(),
+            'totalDokumens' => SkDokumen::forVariant($variant)->count(),
+            'totalGenerated' => SkDokumen::forVariant($variant)->where('tipe', 'generated')->count(),
+            'totalUploaded' => SkDokumen::forVariant($variant)->where('tipe', 'uploaded')->count(),
             'tagCatalog' => $this->skSuratTagService->variableCatalog(true),
         ]);
     }
@@ -134,14 +167,16 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
+        $variant = $this->activeVariant();
         $validated = $request->validate(self::folderValidationRules());
 
+        $validated['variant'] = $variant;
         $validated['warna'] = self::normalizeFolderColor($validated['warna'] ?? null);
         $validated['created_by'] = auth()->id();
 
         $folder = SkFolder::create($validated);
 
-        return redirect()->route('sk-surat.show', $folder->id)->with('success', 'Folder berhasil dibuat.');
+        return redirect()->route($this->variantRouteName('sk-surat.show'), $folder->id)->with('success', 'Folder berhasil dibuat.');
     }
 
     /**
@@ -151,7 +186,7 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $folder = SkFolder::findOrFail($id);
+        $folder = SkFolder::forVariant($this->activeVariant())->findOrFail($id);
 
         $validated = $request->validate(self::folderValidationRules());
         $validated['warna'] = self::normalizeFolderColor($validated['warna'] ?? null);
@@ -168,26 +203,26 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $folder = SkFolder::with(['templates', 'dokumens'])->findOrFail($id);
+        $folder = SkFolder::forVariant($this->activeVariant())->with(['templates', 'dokumens'])->findOrFail($id);
 
-        $localDisk = Storage::disk('local');
+        $externalStorage = app(ExternalStorageService::class);
 
         // Remove files from storage
         foreach ($folder->templates as $template) {
-            if ($template->file_path && $localDisk->exists($template->file_path)) {
-                $localDisk->delete($template->file_path);
+            if ($template->file_path) {
+                $externalStorage->delete(ExternalStorageService::VISIBILITY_PRIVATE, $template->file_path);
             }
         }
 
         foreach ($folder->dokumens as $dokumen) {
-            if ($dokumen->file_path && $localDisk->exists($dokumen->file_path)) {
-                $localDisk->delete($dokumen->file_path);
+            if ($dokumen->file_path) {
+                $externalStorage->delete(ExternalStorageService::VISIBILITY_PRIVATE, $dokumen->file_path);
             }
         }
 
         $folder->delete();
 
-        return redirect()->route('sk-surat.index')->with('success', 'Folder dan seluruh isinya berhasil dihapus.');
+        return redirect()->route($this->variantRouteName('sk-surat.index'))->with('success', 'Folder dan seluruh isinya berhasil dihapus.');
     }
 
     /**
@@ -195,9 +230,12 @@ class SkSuratController extends Controller
      */
     public function show(Request $request, $id)
     {
-        $folder = SkFolder::with([
-            'templates.user:id,name',
-            'dokumens' => function ($q) use ($request) {
+        $variant = $this->activeVariant();
+
+        $folder = SkFolder::forVariant($variant)->with([
+            'templates' => fn ($q) => $q->where('variant', $variant)->with('user:id,name'),
+            'dokumens' => function ($q) use ($request, $variant) {
+                $q->where('variant', $variant);
                 if ($request->filled('search')) {
                     $search = strtolower($request->search);
                     $q->where(function ($sub) use ($search) {
@@ -219,9 +257,9 @@ class SkSuratController extends Controller
             );
         });
 
-        $schoolData = $this->skSuratService->getSchoolAutoFillData();
+        $schoolData = $this->skSuratService->getSchoolAutoFillData($variant);
 
-        return Inertia::render('SkSurat/Show', [
+        return $this->renderVariant('SkSurat/Show', [
             'folder' => $folder,
             'schoolData' => $schoolData,
             'tagCatalog' => $this->skSuratTagService->variableCatalog(true),
@@ -248,14 +286,16 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'read'), 403);
 
-        $options = $this->skSuratTagService->getSourceOptions($request->only([
-            'variant',
+        $params = $request->only([
             'penganggaran_id',
             'tahun',
             'bulan',
             'search',
             'ptk_tahun',
-        ]));
+        ]);
+        $params['variant'] = $this->activeVariant();
+
+        $options = $this->skSuratTagService->getSourceOptions($params);
 
         return response()->json($options);
     }
@@ -268,7 +308,6 @@ class SkSuratController extends Controller
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'read'), 403);
 
         $validated = $request->validate([
-            'variant' => 'nullable|string|in:'.implode(',', VariantConfig::VARIANTS),
             'penganggaran_id' => 'nullable|integer',
             'bku_id' => 'nullable|integer',
             'bku_ids' => 'nullable|array',
@@ -284,6 +323,8 @@ class SkSuratController extends Controller
             'required_sources' => 'nullable|array',
             'required_sources.*' => 'string|max:40',
         ]);
+
+        $validated['variant'] = $this->activeVariant();
 
         $resolved = $this->skSuratTagService->resolveTagValues($validated);
 
@@ -306,7 +347,8 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $folder = SkFolder::findOrFail($folderId);
+        $variant = $this->activeVariant();
+        $folder = SkFolder::forVariant($variant)->findOrFail($folderId);
 
         $request->validate([
             'judul' => 'required|string|max:255',
@@ -315,16 +357,23 @@ class SkSuratController extends Controller
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
-        $localDisk = Storage::disk('local');
-        $storedPath = $file->store('sk_surat/templates', 'local');
+        $externalStorage = app(ExternalStorageService::class);
+        $storedPath = $externalStorage->storeUploadedFile(
+            $file,
+            'sk_surat/templates',
+            ExternalStorageService::VISIBILITY_PRIVATE,
+        );
 
         try {
-            $fullPath = $localDisk->path($storedPath);
+            $fullPath = $externalStorage->resolveReadPath(ExternalStorageService::VISIBILITY_PRIVATE, $storedPath);
+            if ($fullPath === null) {
+                throw new \RuntimeException('Berkas master template tidak ditemukan setelah diunggah.');
+            }
             $this->skSuratTagService->assertSafeDocxArchive($fullPath);
             $report = $this->skSuratService->extractVariableReport($fullPath);
         } catch (\Throwable $e) {
-            if ($storedPath && $localDisk->exists($storedPath)) {
-                $localDisk->delete($storedPath);
+            if ($storedPath) {
+                $externalStorage->delete(ExternalStorageService::VISIBILITY_PRIVATE, $storedPath);
             }
             report($e);
 
@@ -335,6 +384,7 @@ class SkSuratController extends Controller
 
         $variables = $report['variables'];
         $template = SkTemplate::create([
+            'variant' => $variant,
             'folder_id' => $folder->id,
             'judul' => $request->judul,
             'file_path' => $storedPath,
@@ -353,17 +403,19 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $template = SkTemplate::findOrFail($id);
-        $localDisk = Storage::disk('local');
+        $template = SkTemplate::forVariant($this->activeVariant())->findOrFail($id);
+        $templatePath = $template->file_path
+            ? app(ExternalStorageService::class)->resolveReadPath(ExternalStorageService::VISIBILITY_PRIVATE, $template->file_path)
+            : null;
 
-        if (! $template->file_path || ! $localDisk->exists($template->file_path)) {
+        if ($templatePath === null) {
             return back()->withErrors([
                 'file' => 'Berkas master template tidak ditemukan di penyimpanan.',
             ]);
         }
 
         try {
-            $report = $this->skSuratService->extractVariableReport($localDisk->path($template->file_path));
+            $report = $this->skSuratService->extractVariableReport($templatePath);
         } catch (\Throwable $e) {
             report($e);
 
@@ -415,11 +467,10 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $template = SkTemplate::findOrFail($id);
-        $localDisk = Storage::disk('local');
+        $template = SkTemplate::forVariant($this->activeVariant())->findOrFail($id);
 
-        if ($template->file_path && $localDisk->exists($template->file_path)) {
-            $localDisk->delete($template->file_path);
+        if ($template->file_path) {
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $template->file_path);
         }
 
         $template->delete();
@@ -434,7 +485,7 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $template = SkTemplate::findOrFail($id);
+        $template = SkTemplate::forVariant($this->activeVariant())->findOrFail($id);
 
         $validated = $request->validate([
             'text_map' => 'nullable|array',
@@ -467,10 +518,11 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $folder = SkFolder::findOrFail($folderId);
+        $variant = $this->activeVariant();
+        $folder = SkFolder::forVariant($variant)->findOrFail($folderId);
 
         $validated = $request->validate([
-            'template_id' => 'required|exists:sk_templates,id',
+            'template_id' => 'required|integer',
             'perihal' => 'required|string|max:255',
             'nomor_surat' => 'nullable|string|max:255',
             'tanggal_surat' => 'nullable|date',
@@ -478,6 +530,10 @@ class SkSuratController extends Controller
             'sumber_data' => 'nullable|array',
             'keterangan' => 'nullable|string|max:1000',
         ]);
+
+        $tpl = SkTemplate::forVariant($variant)
+            ->where('folder_id', $folder->id)
+            ->findOrFail($validated['template_id']);
 
         // Auto-extract nomor_surat and tanggal_surat from data_isian if not explicitly passed
         $dataIsian = $request->input('data_isian', []);
@@ -491,7 +547,9 @@ class SkSuratController extends Controller
             }
         }
 
-        $validated['sumber_data'] = $this->sanitizeAndSnapshotSumberData($request->input('sumber_data'));
+        $validated['variant'] = $variant;
+        $validated['template_id'] = $tpl->id;
+        $validated['sumber_data'] = $this->sanitizeAndSnapshotSumberData($request->input('sumber_data'), $variant);
         $validated['folder_id'] = $folder->id;
         $validated['tipe'] = 'generated';
         $validated['created_by'] = auth()->id();
@@ -499,12 +557,9 @@ class SkSuratController extends Controller
         SkDokumen::create($validated);
 
         if ($request->boolean('save_template_mapping') && is_array($request->input('sumber_data.tag_mappings'))) {
-            $tpl = SkTemplate::find($validated['template_id']);
-            if ($tpl) {
-                $tpl->update([
-                    'tag_mappings' => $this->sanitizeTagMappingPayload($request->input('sumber_data.tag_mappings')),
-                ]);
-            }
+            $tpl->update([
+                'tag_mappings' => $this->sanitizeTagMappingPayload($request->input('sumber_data.tag_mappings')),
+            ]);
         }
 
         return back()->with('success', 'Dokumen surat berhasil dibuat.');
@@ -517,7 +572,8 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $dokumen = SkDokumen::findOrFail($id);
+        $variant = $this->activeVariant();
+        $dokumen = SkDokumen::forVariant($variant)->findOrFail($id);
 
         $validated = $request->validate([
             'perihal' => 'required|string|max:255',
@@ -540,13 +596,13 @@ class SkSuratController extends Controller
         }
 
         if ($request->has('sumber_data')) {
-            $validated['sumber_data'] = $this->sanitizeAndSnapshotSumberData($request->input('sumber_data'));
+            $validated['sumber_data'] = $this->sanitizeAndSnapshotSumberData($request->input('sumber_data'), $variant);
         }
 
         $dokumen->update($validated);
 
         if ($request->boolean('save_template_mapping') && $dokumen->template_id && is_array($request->input('sumber_data.tag_mappings'))) {
-            $tpl = SkTemplate::find($dokumen->template_id);
+            $tpl = SkTemplate::forVariant($variant)->find($dokumen->template_id);
             if ($tpl) {
                 $tpl->update([
                     'tag_mappings' => $this->sanitizeTagMappingPayload($request->input('sumber_data.tag_mappings')),
@@ -609,37 +665,59 @@ class SkSuratController extends Controller
      *
      * @return array<string, mixed>|null
      */
-    protected function sanitizeAndSnapshotSumberData(mixed $rawSumberData): ?array
+    protected function sanitizeAndSnapshotSumberData(mixed $rawSumberData, ?string $lockedVariant = null): ?array
     {
+        $resolvedLockedVariant = ($lockedVariant !== null && in_array($lockedVariant, VariantConfig::VARIANTS, true))
+            ? $lockedVariant
+            : $this->activeVariant();
+
         if (! is_array($rawSumberData) || $rawSumberData === []) {
-            return null;
+            return [
+                'variant' => $resolvedLockedVariant,
+                'penganggaran_id' => null,
+                'bku_id' => null,
+                'bku_ids' => [],
+                'penerimaan_id' => null,
+                'ptk_id' => null,
+                'ptk_ids' => [],
+                'table_rows' => ['item' => [], 'ptk' => [], 'belanja' => []],
+            ];
         }
 
-        $rawVariant = (string) ($rawSumberData['variant'] ?? '');
-        $variant = in_array($rawVariant, VariantConfig::VARIANTS, true)
-            ? $rawVariant
-            : VariantConfig::REGULER;
+        $penganggaranId = ! empty($rawSumberData['penganggaran_id']) && is_numeric($rawSumberData['penganggaran_id'])
+            ? (int) $rawSumberData['penganggaran_id']
+            : null;
+        $bkuId = ! empty($rawSumberData['bku_id']) && is_numeric($rawSumberData['bku_id'])
+            ? (int) $rawSumberData['bku_id']
+            : null;
+        $bkuIds = is_array($rawSumberData['bku_ids'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('intval', $rawSumberData['bku_ids']), fn ($id) => $id > 0)))
+            : [];
+        $penerimaanId = ! empty($rawSumberData['penerimaan_id']) && is_numeric($rawSumberData['penerimaan_id'])
+            ? (int) $rawSumberData['penerimaan_id']
+            : null;
+        $ptkId = ! empty($rawSumberData['ptk_id']) && is_numeric($rawSumberData['ptk_id'])
+            ? (int) $rawSumberData['ptk_id']
+            : null;
+        $ptkIds = is_array($rawSumberData['ptk_ids'] ?? null)
+            ? array_values(array_unique(array_filter(array_map('intval', $rawSumberData['ptk_ids']), fn ($id) => $id > 0)))
+            : [];
+
+        $hasBudgetBinding = $penganggaranId !== null
+            || $bkuId !== null
+            || $bkuIds !== []
+            || $penerimaanId !== null;
+
+        $variant = $resolvedLockedVariant;
 
         $clean = [
             'variant' => $variant,
-            'penganggaran_id' => ! empty($rawSumberData['penganggaran_id']) && is_numeric($rawSumberData['penganggaran_id'])
-                ? (int) $rawSumberData['penganggaran_id']
-                : null,
-            'bku_id' => ! empty($rawSumberData['bku_id']) && is_numeric($rawSumberData['bku_id'])
-                ? (int) $rawSumberData['bku_id']
-                : null,
-            'bku_ids' => is_array($rawSumberData['bku_ids'] ?? null)
-                ? array_values(array_unique(array_filter(array_map('intval', $rawSumberData['bku_ids']), fn ($id) => $id > 0)))
-                : [],
-            'penerimaan_id' => ! empty($rawSumberData['penerimaan_id']) && is_numeric($rawSumberData['penerimaan_id'])
-                ? (int) $rawSumberData['penerimaan_id']
-                : null,
-            'ptk_id' => ! empty($rawSumberData['ptk_id']) && is_numeric($rawSumberData['ptk_id'])
-                ? (int) $rawSumberData['ptk_id']
-                : null,
-            'ptk_ids' => is_array($rawSumberData['ptk_ids'] ?? null)
-                ? array_values(array_unique(array_filter(array_map('intval', $rawSumberData['ptk_ids']), fn ($id) => $id > 0)))
-                : [],
+            'penganggaran_id' => $penganggaranId,
+            'bku_id' => $bkuId,
+            'bku_ids' => $bkuIds,
+            'penerimaan_id' => $penerimaanId,
+            'ptk_id' => $ptkId,
+            'ptk_ids' => $ptkIds,
         ];
 
         $hasTagMappings = is_array($rawSumberData['tag_mappings'] ?? null);
@@ -657,29 +735,30 @@ class SkSuratController extends Controller
             }
         }
 
-        $hasAnyBinding = $clean['penganggaran_id'] !== null
-            || $clean['bku_id'] !== null
-            || $clean['bku_ids'] !== []
-            || $clean['penerimaan_id'] !== null
+        $hasSystemDataSources = $hasBudgetBinding
             || $clean['ptk_id'] !== null
             || $clean['ptk_ids'] !== []
             || $hasTagMappings;
 
-        if (! $hasAnyBinding) {
+        if ($variant === null && ! $hasSystemDataSources) {
             return null;
         }
 
-        $resolved = $this->skSuratTagService->resolveTagValues($clean);
-        $tableRows = $resolved['table_rows'];
-        if (array_key_exists('enabled_tables', $clean)) {
-            $allowed = array_flip($clean['enabled_tables']);
-            foreach (array_keys($tableRows) as $groupKey) {
-                if (! isset($allowed[$groupKey])) {
-                    $tableRows[$groupKey] = [];
+        if ($hasSystemDataSources) {
+            $resolved = $this->skSuratTagService->resolveTagValues($clean);
+            $tableRows = $resolved['table_rows'];
+            if (array_key_exists('enabled_tables', $clean)) {
+                $allowed = array_flip($clean['enabled_tables']);
+                foreach (array_keys($tableRows) as $groupKey) {
+                    if (! isset($allowed[$groupKey])) {
+                        $tableRows[$groupKey] = [];
+                    }
                 }
             }
+            $clean['table_rows'] = $tableRows;
+        } else {
+            $clean['table_rows'] = ['item' => [], 'ptk' => [], 'belanja' => []];
         }
-        $clean['table_rows'] = $tableRows;
 
         return $clean;
     }
@@ -691,7 +770,8 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $folder = SkFolder::findOrFail($folderId);
+        $variant = $this->activeVariant();
+        $folder = SkFolder::forVariant($variant)->findOrFail($folderId);
 
         $request->validate([
             'perihal' => 'required|string|max:255',
@@ -703,14 +783,30 @@ class SkSuratController extends Controller
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
-        $storedPath = $file->store('sk_surat/archives', 'local');
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+            $storedPath = app(ImageOptimizationService::class)->storeWithPreset(
+                $file,
+                'sk_surat/archives',
+                'local',
+                ImageOptimizationService::PRESET_DOCUMENT_PHOTO,
+            )['path'];
+        } else {
+            $storedPath = app(ExternalStorageService::class)->storeUploadedFile(
+                $file,
+                'sk_surat/archives',
+                ExternalStorageService::VISIBILITY_PRIVATE,
+            );
+        }
 
         SkDokumen::create([
+            'variant' => $variant,
             'folder_id' => $folder->id,
             'tipe' => 'uploaded',
             'perihal' => $request->perihal,
             'nomor_surat' => $request->nomor_surat,
             'tanggal_surat' => $request->tanggal_surat,
+            'sumber_data' => ['variant' => $variant],
             'file_path' => $storedPath,
             'file_name_original' => $originalName,
             'keterangan' => $request->keterangan,
@@ -727,11 +823,10 @@ class SkSuratController extends Controller
     {
         abort_unless(auth()->user()?->canAccessModule('sk_surat', 'write'), 403, 'Akses ditolak. Akun Anda tidak memiliki izin kelola SK & Surat.');
 
-        $dokumen = SkDokumen::findOrFail($id);
-        $localDisk = Storage::disk('local');
+        $dokumen = SkDokumen::forVariant($this->activeVariant())->findOrFail($id);
 
-        if ($dokumen->file_path && $localDisk->exists($dokumen->file_path)) {
-            $localDisk->delete($dokumen->file_path);
+        if ($dokumen->file_path) {
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $dokumen->file_path);
         }
 
         $dokumen->delete();
@@ -744,7 +839,7 @@ class SkSuratController extends Controller
      */
     public function downloadDocx($id)
     {
-        $dokumen = SkDokumen::with('template')->findOrFail($id);
+        $dokumen = SkDokumen::forVariant($this->activeVariant())->with('template')->findOrFail($id);
 
         if ($dokumen->tipe !== 'generated') {
             abort(400, 'Dokumen ini bukan dokumen hasil generate template.');
@@ -761,7 +856,7 @@ class SkSuratController extends Controller
      */
     public function exportPdf($id)
     {
-        $dokumen = SkDokumen::with('template')->findOrFail($id);
+        $dokumen = SkDokumen::forVariant($this->activeVariant())->with('template')->findOrFail($id);
 
         if ($dokumen->tipe !== 'generated') {
             abort(400, 'Dokumen ini bukan dokumen hasil generate template.');
@@ -791,13 +886,15 @@ class SkSuratController extends Controller
      */
     public function downloadArchive($id)
     {
-        $dokumen = SkDokumen::findOrFail($id);
-        $localDisk = Storage::disk('local');
+        $dokumen = SkDokumen::forVariant($this->activeVariant())->findOrFail($id);
+        $archivePath = ($dokumen->tipe === 'uploaded' && $dokumen->file_path)
+            ? app(ExternalStorageService::class)->resolveReadPath(ExternalStorageService::VISIBILITY_PRIVATE, $dokumen->file_path)
+            : null;
 
-        if ($dokumen->tipe !== 'uploaded' || ! $dokumen->file_path || ! $localDisk->exists($dokumen->file_path)) {
+        if ($archivePath === null) {
             abort(404, 'Berkas arsip tidak ditemukan.');
         }
 
-        return $localDisk->download($dokumen->file_path, $dokumen->file_name_original ?: 'dokumen_arsip');
+        return response()->download($archivePath, $dokumen->file_name_original ?: 'dokumen_arsip');
     }
 }

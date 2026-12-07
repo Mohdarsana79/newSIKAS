@@ -15,19 +15,32 @@ import useVariantRoute from '@/Hooks/useVariantRoute';
 import { extractAxiosErrorData, extractAxiosErrorMessage } from '@/lib/axiosError';
 import FolderPickerModal from './FolderPickerModal';
 
+export interface StorageEstimates {
+    light_estimate_bytes: number;
+    light_estimate_formatted: string;
+    full_estimate_bytes: number;
+    full_estimate_formatted: string;
+    heavy_media_bytes: number;
+    heavy_media_formatted: string;
+    heavy_media_files_count: number;
+}
+
 export interface AutoBackupSetting {
     is_enabled: boolean;
     frequency: 'daily' | 'weekly' | 'monthly';
     scheduled_time: string;
     day_of_week: number;
     day_of_month: number;
+    backup_mode: 'database_only' | 'light' | 'full';
     retention_enabled: boolean;
     retention_max_files: number;
     retention_max_days: number | null;
     sync_mode: 'none' | 'local_folder' | 'google_drive_api';
     local_sync_path: string;
     sync_apply_retention: boolean;
+    sync_media_incremental: boolean;
     gdrive_folder_id: string;
+    gdrive_apply_retention: boolean;
     gdrive_client_id: string;
     has_gdrive_client_secret: boolean;
     has_gdrive_refresh_token: boolean;
@@ -44,10 +57,13 @@ export interface AutoBackupSetting {
 export interface BackupRunItem {
     id: number;
     trigger: 'scheduled' | 'manual_auto';
+    backup_mode?: 'database_only' | 'light' | 'full';
     status: 'success' | 'partial' | 'failed';
     file_name: string | null;
     file_size_formatted: string;
     pruned_count: number;
+    gdrive_pruned_count?: number;
+    media_synced_count?: number;
     sync_mode: 'none' | 'local_folder' | 'google_drive_api';
     sync_status: 'skipped' | 'success' | 'failed';
     sync_target: string | null;
@@ -77,6 +93,7 @@ interface AutoBackupPanelProps {
     schedulerCommands: SchedulerCommands | null;
     windowsSchedulerStatus?: WindowsSchedulerStatus | null;
     defaultBackupDir?: string | null;
+    storageEstimates?: StorageEstimates | null;
     canWriteBackup?: boolean;
     appTimezone?: string;
 }
@@ -87,13 +104,16 @@ interface AutoBackupFormState {
     scheduled_time: string;
     day_of_week: number;
     day_of_month: number;
+    backup_mode: 'database_only';
     retention_enabled: boolean;
     retention_max_files: string;
     retention_max_days: string;
     sync_mode: 'none' | 'local_folder' | 'google_drive_api';
     local_sync_path: string;
     sync_apply_retention: boolean;
+    sync_media_incremental: boolean;
     gdrive_folder_id: string;
+    gdrive_apply_retention: boolean;
     gdrive_client_id: string;
     gdrive_client_secret: string;
     gdrive_refresh_token: string;
@@ -109,13 +129,16 @@ function buildFormState(setting: AutoBackupSetting): AutoBackupFormState {
         scheduled_time: setting.scheduled_time || '22:00',
         day_of_week: setting.day_of_week ?? 0,
         day_of_month: setting.day_of_month ?? 1,
+        backup_mode: 'database_only',
         retention_enabled: setting.retention_enabled,
         retention_max_files: String(setting.retention_max_files ?? 14),
         retention_max_days: setting.retention_max_days !== null ? String(setting.retention_max_days) : '',
         sync_mode: setting.sync_mode || 'none',
         local_sync_path: setting.local_sync_path || '',
         sync_apply_retention: setting.sync_apply_retention,
+        sync_media_incremental: false,
         gdrive_folder_id: setting.gdrive_folder_id || '',
+        gdrive_apply_retention: setting.gdrive_apply_retention ?? true,
         gdrive_client_id: setting.gdrive_client_id || '',
         gdrive_client_secret: '',
         gdrive_refresh_token: '',
@@ -156,6 +179,7 @@ export default function AutoBackupPanel({
     schedulerCommands,
     windowsSchedulerStatus: initialWinStatus = null,
     defaultBackupDir = null,
+    storageEstimates = null,
     canWriteBackup = true,
     appTimezone = 'UTC',
 }: AutoBackupPanelProps) {
@@ -210,13 +234,16 @@ export default function AutoBackupPanel({
                 scheduled_time: setting.scheduled_time,
                 day_of_week: setting.day_of_week,
                 day_of_month: setting.day_of_month,
+                backup_mode: setting.backup_mode,
                 retention_enabled: setting.retention_enabled,
                 retention_max_files: setting.retention_max_files,
                 retention_max_days: setting.retention_max_days,
                 sync_mode: setting.sync_mode,
                 local_sync_path: setting.local_sync_path,
                 sync_apply_retention: setting.sync_apply_retention,
+                sync_media_incremental: setting.sync_media_incremental,
                 gdrive_folder_id: setting.gdrive_folder_id,
+                gdrive_apply_retention: setting.gdrive_apply_retention,
                 gdrive_client_id: setting.gdrive_client_id,
                 has_gdrive_client_secret: setting.has_gdrive_client_secret,
                 has_gdrive_refresh_token: setting.has_gdrive_refresh_token,
@@ -475,6 +502,9 @@ export default function AutoBackupPanel({
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-1 text-[10px] font-bold text-emerald-50">
                                 {syncModeLabel(setting.sync_mode, Boolean(setting.local_sync_path))}
                             </span>
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-lime-300/20 px-2.5 py-1 text-[10px] font-extrabold text-lime-200">
+                                Mode Database Saja
+                            </span>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
@@ -578,7 +608,7 @@ export default function AutoBackupPanel({
                                         Aktifkan Auto-Backup Terjadwal
                                     </span>
                                     <span className="block text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                        Menghasilkan arsip all-in-one <code className="font-mono font-bold">auto_backup_*.rsv</code> secara otomatis (online &amp; offline).
+                                        Menghasilkan arsip <code className="font-mono font-bold">auto_backup_*.rsv</code> secara otomatis (online &amp; offline).
                                     </span>
                                 </div>
                                 <input
@@ -588,6 +618,11 @@ export default function AutoBackupPanel({
                                     className="h-5 w-5 rounded-md border-slate-300 text-brand-600 focus:ring-brand-500"
                                 />
                             </label>
+
+                            {/* Info Mode Database Saja */}
+                            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5 text-[11px] font-medium leading-relaxed text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
+                                <strong>Mode Paket: Database Saja</strong> — Auto-backup selalu mengemas database PostgreSQL secara ringan &amp; cepat (cocok untuk sinkronisasi folder lokal maupun Google Drive), karena seluruh dokumen fisik tersimpan terpisah di Folder Penyimpanan Eksternal.
+                            </div>
 
                             {/* Frequency Selector */}
                             <div>
@@ -875,23 +910,25 @@ export default function AutoBackupPanel({
                                 </p>
 
                                 {data.local_sync_path.trim() !== '' && (
-                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                                        <label className="flex cursor-pointer items-center gap-2 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300">
-                                            <input
-                                                type="checkbox"
-                                                checked={data.sync_apply_retention}
-                                                onChange={(e) => setData('sync_apply_retention', e.target.checked)}
-                                                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
-                                            />
-                                            Terapkan retensi <code className="font-mono">auto_backup_*.rsv</code> di folder ini
-                                        </label>
-                                        <SecondaryButton
-                                            type="button"
-                                            onClick={() => handleTestSync('local_folder')}
-                                            disabled={!canWriteBackup || testingSync}
-                                        >
-                                            {testingSync ? 'Menguji...' : 'Uji Folder'}
-                                        </SecondaryButton>
+                                    <div className="space-y-2 pt-1">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <label className="flex cursor-pointer items-center gap-2 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={data.sync_apply_retention}
+                                                    onChange={(e) => setData('sync_apply_retention', e.target.checked)}
+                                                    className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                                                />
+                                                Terapkan retensi <code className="font-mono">auto_backup_*.rsv</code> di folder ini
+                                            </label>
+                                            <SecondaryButton
+                                                type="button"
+                                                onClick={() => handleTestSync('local_folder')}
+                                                disabled={!canWriteBackup || testingSync}
+                                            >
+                                                {testingSync ? 'Menguji...' : 'Uji Folder'}
+                                            </SecondaryButton>
+                                        </div>
                                     </div>
                                 )}
                             </div>
@@ -979,7 +1016,16 @@ export default function AutoBackupPanel({
                                         </div>
                                     </div>
 
-                                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <label className="flex cursor-pointer items-center gap-2 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300">
+                                            <input
+                                                type="checkbox"
+                                                checked={data.gdrive_apply_retention}
+                                                onChange={(e) => setData('gdrive_apply_retention', e.target.checked)}
+                                                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
+                                            />
+                                            Terapkan retensi otomatis <code className="font-mono">auto_backup_*.rsv</code> di Google Drive
+                                        </label>
                                         <SecondaryButton
                                             type="button"
                                             onClick={() => handleTestSync('google_drive_api')}
@@ -1292,6 +1338,9 @@ export default function AutoBackupPanel({
                                         badge={
                                             <>
                                                 <StatusBadge tone={statusTone}>{statusText}</StatusBadge>
+                                                <StatusBadge tone={run.backup_mode === 'database_only' ? 'success' : run.backup_mode === 'light' ? 'info' : 'violet'} dot={false}>
+                                                    {run.backup_mode === 'database_only' ? 'Database' : run.backup_mode === 'light' ? 'Ringan' : 'Penuh'}
+                                                </StatusBadge>
                                                 <StatusBadge tone={run.trigger === 'scheduled' ? 'violet' : 'info'} dot={false}>
                                                     {run.trigger === 'scheduled' ? 'Terjadwal' : 'Manual'}
                                                 </StatusBadge>
@@ -1372,9 +1421,14 @@ export default function AutoBackupPanel({
                                             )}
                                         </td>
                                         <td className="whitespace-nowrap">
-                                            <StatusBadge tone={run.trigger === 'scheduled' ? 'violet' : 'info'} dot={false}>
-                                                {run.trigger === 'scheduled' ? 'Terjadwal' : 'Manual'}
-                                            </StatusBadge>
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <StatusBadge tone={run.trigger === 'scheduled' ? 'violet' : 'info'} dot={false}>
+                                                    {run.trigger === 'scheduled' ? 'Terjadwal' : 'Manual'}
+                                                </StatusBadge>
+                                                <StatusBadge tone={run.backup_mode === 'database_only' ? 'success' : run.backup_mode === 'light' ? 'info' : 'neutral'} dot={false}>
+                                                    {run.backup_mode === 'database_only' ? 'Database' : run.backup_mode === 'light' ? 'Ringan' : 'Penuh'}
+                                                </StatusBadge>
+                                            </div>
                                         </td>
                                         <td className="whitespace-nowrap">
                                             <div className="font-mono text-[11px] font-bold text-slate-800 dark:text-slate-100">

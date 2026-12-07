@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-    <title>Rekapitulasi Realisasi Penggunaan Dana BOSP</title>
+    <title>Rekapitulasi Realisasi Penggunaan Dana {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOSP' }}</title>
     <style>
         @page {
             size: {{ $printSettings['ukuran_kertas'] ?? 'Legal' }} {{ $printSettings['orientasi'] ?? 'landscape' }};
@@ -82,7 +82,7 @@
 <body>
     @include('partials.doc_kop_surat', ['docKey' => 'bku_realisasi', 'sekolah' => $sekolah ?? null])
     <div class="header">
-        <span style="font-size: 1.1em;">REKAPITULASI REALISASI PENGGUNAAN DANA BOSP</span><br>
+        <span style="font-size: 1.1em;">REKAPITULASI REALISASI PENGGUNAAN DANA {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS DAERAH' : 'BOSP' }}</span><br>
         <span style="font-size: 0.9em; font-weight: normal; margin-top: 5px; display: inline-block;">
             PERIODE TANGGAL: {{ $periode_info['periode_awal'] }} s/d {{ $periode_info['periode_akhir'] }}<br>
             {{ strtoupper($periode_info['tahap_label'] ?? '') }} TAHUN {{ $tahun }}
@@ -196,17 +196,17 @@
             <td class="text-right bold">Rp. {{ number_format($ringkasan_keuangan['saldo_periode_sebelumnya'], 0, ',', '.') }}</td>
         </tr>
         <tr>
-            <td>Total penerimaan dana BOSP periode ini</td>
+            <td>Total penerimaan dana {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOSP' }} periode ini</td>
             <td class="text-center">:</td>
             <td class="text-right bold">Rp. {{ number_format($ringkasan_keuangan['total_penerimaan_periode_ini'], 0, ',', '.') }}</td>
         </tr>
          <tr>
-            <td>Total penggunaan dana BOSP periode ini</td>
+            <td>Total penggunaan dana {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOSP' }} periode ini</td>
             <td class="text-center">:</td>
             <td class="text-right bold">Rp. {{ number_format($ringkasan_keuangan['total_penggunaan_periode_ini'], 0, ',', '.') }}</td>
         </tr>
          <tr>
-            <td>Akhir saldo BOSP periode ini</td>
+            <td>Akhir saldo {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOSP' }} periode ini</td>
             <td class="text-center">:</td>
             <td class="text-right bold">Rp. {{ number_format($ringkasan_keuangan['akhir_saldo_periode_ini'], 0, ',', '.') }}</td>
         </tr>
@@ -222,7 +222,7 @@
                     Kepala Sekolah
                     <div class="signature-space"></div>
                     <span class="bold uppercase" style="border-bottom: 1px solid black; padding-bottom: 1px; display: inline-block;">{{ $penganggaran->kepala_sekolah ?? '.........................' }}</span><br>
-                    <div style="margin-top: 3px;">NIP. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}</div>
+                    <div style="margin-top: 3px;">{{ $penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}</div>
                 </td>
                 <td width="20%"></td>
                 <td width="40%" class="text-center" style="vertical-align: top;">
@@ -230,7 +230,7 @@
                     Bendahara / Penanggungjawab Kegiatan
                     <div class="signature-space"></div>
                     <span class="bold uppercase" style="border-bottom: 1px solid black; padding-bottom: 4px; display: inline-block;">{{ $penganggaran->bendahara ?? '.........................' }}</span><br>
-                    <div style="margin-top: 3px;">NIP. {{ $penganggaran->nip_bendahara ?? '.........................' }}</div>
+                    <div style="margin-top: 3px;">{{ $penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $penganggaran->nip_bendahara ?? '.........................' }}</div>
                 </td>
             </tr>
         </table>

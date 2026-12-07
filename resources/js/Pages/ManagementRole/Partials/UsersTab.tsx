@@ -38,10 +38,11 @@ interface UsersTabProps {
     users: ManagedUserItem[];
     roles: RoleItem[];
     catalog: PermissionCatalog;
+    canWrite?: boolean;
     onSwitchToRolesTab?: () => void;
 }
 
-export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: UsersTabProps) {
+export default function UsersTab({ users, roles, catalog, canWrite = true, onSwitchToRolesTab }: UsersTabProps) {
     const { auth } = usePage().props as any;
     const currentUser = auth?.user;
 
@@ -109,6 +110,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
 
     const handleCreateSubmit: FormEventHandler = (e) => {
         e.preventDefault();
+        if (!canWrite) return;
         createForm.post(route('user-management.store'), {
             preserveScroll: true,
             onSuccess: () => {
@@ -119,6 +121,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
     };
 
     const handleOpenEdit = (user: ManagedUserItem) => {
+        if (!canWrite) return;
         setSelectedUser(user);
         editForm.clearErrors();
         editForm.setData({
@@ -133,7 +136,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
 
     const handleEditSubmit: FormEventHandler = (e) => {
         e.preventDefault();
-        if (!selectedUser) return;
+        if (!canWrite || !selectedUser) return;
 
         editForm.put(route('user-management.update', selectedUser.id), {
             preserveScroll: true,
@@ -154,7 +157,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
     };
 
     const saveUserAccess = () => {
-        if (!accessUser) return;
+        if (!canWrite || !accessUser) return;
         setSavingAccess(true);
         router.put(
             route('user-management.permissions', accessUser.id),
@@ -168,7 +171,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
     };
 
     const resetUserAccessToRole = () => {
-        if (!accessUser) return;
+        if (!canWrite || !accessUser) return;
         setSavingAccess(true);
         router.put(
             route('user-management.permissions', accessUser.id),
@@ -182,7 +185,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
     };
 
     const confirmDeleteUser = () => {
-        if (!userToDelete) return;
+        if (!canWrite || !userToDelete) return;
         setIsDeleting(true);
 
         router.delete(route('user-management.destroy', userToDelete.id), {
@@ -218,7 +221,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
         ? [
               {
                   id: 'access',
-                  label: 'Atur Hak Akses Khusus',
+                  label: canWrite ? 'Atur Hak Akses Khusus' : 'Lihat Hak Akses Khusus',
                   icon: <SlidersHorizontal className="h-4 w-4" />,
                   tone: 'primary',
                   onClick: () => {
@@ -227,18 +230,22 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                       openUserAccessModal(target);
                   },
               },
-              {
-                  id: 'edit',
-                  label: 'Edit Profil / Role / Password',
-                  icon: <Edit className="h-4 w-4" />,
-                  tone: 'sky',
-                  onClick: () => {
-                      const target = mobileSheetUser;
-                      setMobileSheetUser(null);
-                      handleOpenEdit(target);
-                  },
-              },
-              ...(!sheetUserIsCurrent
+              ...(canWrite
+                  ? [
+                        {
+                            id: 'edit',
+                            label: 'Edit Profil / Role / Password',
+                            icon: <Edit className="h-4 w-4" />,
+                            tone: 'sky' as const,
+                            onClick: () => {
+                                const target = mobileSheetUser;
+                                setMobileSheetUser(null);
+                                handleOpenEdit(target);
+                            },
+                        },
+                    ]
+                  : []),
+              ...(canWrite && !sheetUserIsCurrent
                   ? [
                         {
                             id: 'delete',
@@ -329,7 +336,9 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
             ) : (
                 <div className="space-y-2.5 p-3.5">
                     <p className="px-1 text-[10.5px] font-semibold text-slate-400 dark:text-slate-500">
-                        Ketuk kartu pengguna untuk mengatur hak akses, mengedit profil, atau reset password.
+                        {canWrite
+                            ? 'Ketuk kartu pengguna untuk mengatur hak akses, mengedit profil, atau reset password.'
+                            : 'Ketuk kartu pengguna untuk melihat detail dan hak akses fitur.'}
                     </p>
                     <MobileCardList>
                         {filteredUsers.map((u) => {
@@ -443,7 +452,11 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
         <div className="space-y-4">
             <DataTable
                 title="Daftar Pengguna & Hak Akses"
-                subtitle="Kelola akun pengguna, tetapkan role, atau sesuaikan izin fitur."
+                subtitle={
+                    canWrite
+                        ? 'Kelola akun pengguna, tetapkan role, atau sesuaikan izin fitur.'
+                        : 'Daftar akun pengguna, role aktif, dan detail hak akses fitur.'
+                }
                 icon={
                     <IconTile tone="violet" size="md">
                         <Users />
@@ -459,16 +472,18 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 className="hidden min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none md:inline-flex"
                             >
                                 <Shield className="mr-1.5 h-3.5 w-3.5" />
-                                Kelola Role
+                                {canWrite ? 'Kelola Role' : 'Lihat Role'}
                             </SecondaryButton>
                         )}
-                        <PrimaryButton
-                            onClick={() => setShowCreateModal(true)}
-                            className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
-                        >
-                            <UserPlus className="mr-1.5 h-4 w-4" />
-                            Tambah Pengguna
-                        </PrimaryButton>
+                        {canWrite && (
+                            <PrimaryButton
+                                onClick={() => setShowCreateModal(true)}
+                                className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                            >
+                                <UserPlus className="mr-1.5 h-4 w-4" />
+                                Tambah Pengguna
+                            </PrimaryButton>
+                        )}
                     </div>
                 }
                 footer={
@@ -623,20 +638,22 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                                     type="button"
                                                     onClick={() => openUserAccessModal(u)}
                                                     className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[10.5px] font-extrabold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:border-lime-400 hover:bg-lime-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:border-lime-400/50 dark:hover:bg-lime-400/10"
-                                                    title="Atur Hak Akses Fitur Pengguna Ini"
+                                                    title={canWrite ? 'Atur Hak Akses Fitur Pengguna Ini' : 'Lihat Hak Akses Fitur Pengguna Ini'}
                                                 >
                                                     <SlidersHorizontal className="h-3.5 w-3.5 text-brand-500 dark:text-lime-300" />
-                                                    <span>Hak Akses</span>
+                                                    <span>{canWrite ? 'Hak Akses' : 'Lihat Hak Akses'}</span>
                                                 </button>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleOpenEdit(u)}
-                                                    className="sikas-icon-btn h-8 w-8"
-                                                    title="Edit Profil / Ubah Role / Reset Password"
-                                                >
-                                                    <Edit className="h-4 w-4" />
-                                                </button>
-                                                {!isCurrent && (
+                                                {canWrite && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleOpenEdit(u)}
+                                                        className="sikas-icon-btn h-8 w-8"
+                                                        title="Edit Profil / Ubah Role / Reset Password"
+                                                    >
+                                                        <Edit className="h-4 w-4" />
+                                                    </button>
+                                                )}
+                                                {canWrite && !isCurrent && (
                                                     <button
                                                         type="button"
                                                         onClick={() => setUserToDelete(u)}
@@ -657,7 +674,8 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
             </DataTable>
 
             {/* Modal Tambah Pengguna */}
-            <Modal show={showCreateModal} onClose={closeCreateModal} maxWidth="md">
+            {canWrite && (
+                <Modal show={showCreateModal} onClose={closeCreateModal} maxWidth="md">
                 <form
                     onSubmit={handleCreateSubmit}
                     className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
@@ -783,9 +801,11 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                     </div>
                 </form>
             </Modal>
+            )}
 
             {/* Modal Edit Pengguna */}
-            <Modal show={showEditModal} onClose={closeEditModal} maxWidth="md">
+            {canWrite && (
+                <Modal show={showEditModal} onClose={closeEditModal} maxWidth="md">
                 <form
                     onSubmit={handleEditSubmit}
                     className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]"
@@ -910,6 +930,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                     </div>
                 </form>
             </Modal>
+            )}
 
             {/* Modal Akses Khusus Per Pengguna */}
             <Modal show={Boolean(accessUser)} onClose={() => !savingAccess && setAccessUser(null)} maxWidth="4xl">
@@ -960,12 +981,12 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                 value={accessMatrix}
                                 onChange={setAccessMatrix}
                                 lockAdminModule={accessUser.role === 'bendahara' || accessUser.id === currentUser?.id}
-                                disabled={savingAccess}
+                                disabled={!canWrite || savingAccess}
                             />
                         </div>
 
                         <div className="relative flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 px-4 py-3.5 pb-safe sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-6 sm:py-4 dark:border-white/5">
-                            {accessUser.has_custom_override ? (
+                            {canWrite && accessUser.has_custom_override ? (
                                 <SecondaryButton
                                     onClick={resetUserAccessToRole}
                                     disabled={savingAccess}
@@ -985,15 +1006,17 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                                     disabled={savingAccess}
                                     className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
                                 >
-                                    Batal
+                                    {canWrite ? 'Batal' : 'Tutup'}
                                 </SecondaryButton>
-                                <PrimaryButton
-                                    onClick={saveUserAccess}
-                                    disabled={savingAccess}
-                                    className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
-                                >
-                                    {savingAccess ? 'Menyimpan...' : 'Simpan Akses'}
-                                </PrimaryButton>
+                                {canWrite && (
+                                    <PrimaryButton
+                                        onClick={saveUserAccess}
+                                        disabled={savingAccess}
+                                        className="min-h-[44px] flex-1 justify-center sm:min-h-0 sm:flex-none"
+                                    >
+                                        {savingAccess ? 'Menyimpan...' : 'Simpan Akses'}
+                                    </PrimaryButton>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -1001,7 +1024,8 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
             </Modal>
 
             {/* Modal Konfirmasi Hapus Pengguna */}
-            <Modal show={Boolean(userToDelete)} onClose={() => !isDeleting && setUserToDelete(null)} maxWidth="sm">
+            {canWrite && (
+                <Modal show={Boolean(userToDelete)} onClose={() => !isDeleting && setUserToDelete(null)} maxWidth="sm">
                 <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
                         <div className="absolute -right-12 -top-16 h-36 w-36 rounded-full bg-rose-500/20 blur-3xl" />
@@ -1059,6 +1083,7 @@ export default function UsersTab({ users, roles, catalog, onSwitchToRolesTab }: 
                     </div>
                 </div>
             </Modal>
+            )}
 
             {/* Mobile Action Sheet saat kartu pengguna diketuk */}
             <MobileActionSheet

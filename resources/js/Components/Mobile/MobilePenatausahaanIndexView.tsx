@@ -15,7 +15,6 @@ import {
     ChevronDown,
     ChevronRight,
     Clock,
-    Download,
     FileEdit,
     Info,
     Lock,
@@ -45,7 +44,6 @@ export interface MobilePenatausahaanIndexViewProps {
     selectedPenganggaranId: number | null;
     onSelectPenganggaran: (id: number) => void;
     onOpenPenerimaanModal: (id: number) => void;
-    onOpenArkasBkuModal: (id: number, tahunAnggaran: string | number) => void;
     onValidation: () => void;
 }
 
@@ -54,6 +52,7 @@ const VARIANT_ITEMS = [
     { key: 'BOSP Kinerja', shortLabel: 'Kinerja', routeName: 'kinerja-penatausahaan.index' },
     { key: 'SiLPA BOSP Reguler', shortLabel: 'SiLPA Reg', routeName: 'silpa-penatausahaan.index' },
     { key: 'SiLPA BOSP Kinerja', shortLabel: 'SiLPA Kin', routeName: 'kinerja-silpa-penatausahaan.index' },
+    { key: 'BOS Daerah', shortLabel: 'BOSDA', routeName: 'bosda-penatausahaan.index' },
 ];
 
 const TAHAP_1_MONTHS = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni'];
@@ -119,7 +118,7 @@ function getStatusMeta(status: string): {
  * Tampilan Penatausahaan (Hub BKU) khusus Android (< md) bergaya Finora Fintech:
  * - Strip switcher 4 varian BOSP 1 baris
  * - Hero Card Progres BKU Tahunan + Year Picker Bottom Sheet + Ringkasan Penerimaan Dana
- * - 3 Quick Action Tiles (Penerimaan Dana, Tarik BKU ARKAS, Rekap & Cetak)
+ * - 2 Quick Action Tiles (Penerimaan Dana, Rekap & Cetak)
  * - Grid Kalender 12 Bulan 2-kolom interaktif dengan filter Tahap 1 / Tahap 2
  */
 export default function MobilePenatausahaanIndexView({
@@ -132,7 +131,6 @@ export default function MobilePenatausahaanIndexView({
     selectedPenganggaranId,
     onSelectPenganggaran,
     onOpenPenerimaanModal,
-    onOpenArkasBkuModal,
     onValidation,
 }: MobilePenatausahaanIndexViewProps) {
     const vroute = useVariantRoute();
@@ -516,9 +514,9 @@ export default function MobilePenatausahaanIndexView({
                 </div>
             </motion.section>
 
-            {/* 3. Quick Action Tiles (3-kolom) */}
+            {/* 3. Quick Action Tiles */}
             {activeItem && (
-                <div className="grid grid-cols-3 gap-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
                     <motion.button
                         type="button"
                         whileTap={TAP_CARD}
@@ -530,20 +528,6 @@ export default function MobilePenatausahaanIndexView({
                         </IconTile>
                         <span className="text-[11px] font-extrabold leading-tight text-slate-800 dark:text-white">
                             Penerimaan Dana
-                        </span>
-                    </motion.button>
-
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_CARD}
-                        onClick={() => onOpenArkasBkuModal(activeItem.id, activeItem.tahun_anggaran)}
-                        className="sikas-mobile-card flex flex-col items-center gap-2 p-3 text-center"
-                    >
-                        <IconTile tone="mint" size="lg" className="h-11 w-11 rounded-2xl">
-                            <Download className="h-5 w-5" />
-                        </IconTile>
-                        <span className="text-[11px] font-extrabold leading-tight text-slate-800 dark:text-white">
-                            Tarik ARKAS
                         </span>
                     </motion.button>
 

@@ -386,33 +386,35 @@ export default function CoverControlPanel({
                                     ? 'Foto sekolah siap digunakan di seluruh 10 tema cover tanpa merusak keterbacaan teks.'
                                     : 'Tarik & lepas foto gedung sekolah ke sini (JPG/PNG/WebP maks 3 MB). Jika kosong, tema berbasis foto menampilkan ilustrasi vektor gedung sekolah.'}
                             </p>
-                            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                                <button
-                                    type="button"
-                                    disabled={!canWrite || isUploadingPhoto}
-                                    onClick={() => photoInputRef.current?.click()}
-                                    className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-lime-300 transition hover:bg-slate-800 disabled:opacity-50 sm:min-h-0 sm:flex-initial dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
-                                >
-                                    <Upload className="h-3.5 w-3.5" />
-                                    <span>
-                                        {isUploadingPhoto
-                                            ? 'Mengunggah...'
-                                            : schoolPhotoUri
-                                              ? 'Ganti Gambar Sekolah'
-                                              : 'Unggah Gambar Sekolah'}
-                                    </span>
-                                </button>
-                                {schoolPhotoUri && canWrite && (
+                            {canWrite && (
+                                <div className="mt-2.5 flex flex-wrap items-center gap-2">
                                     <button
                                         type="button"
-                                        onClick={onDeletePhoto}
-                                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:min-h-0 sm:px-2.5 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                                        disabled={isUploadingPhoto}
+                                        onClick={() => photoInputRef.current?.click()}
+                                        className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-1.5 text-xs font-extrabold text-lime-300 transition hover:bg-slate-800 disabled:opacity-50 sm:min-h-0 sm:flex-initial dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
                                     >
-                                        <Trash2 className="h-3.5 w-3.5" />
-                                        <span>Hapus</span>
+                                        <Upload className="h-3.5 w-3.5" />
+                                        <span>
+                                            {isUploadingPhoto
+                                                ? 'Mengunggah...'
+                                                : schoolPhotoUri
+                                                  ? 'Ganti Gambar Sekolah'
+                                                  : 'Unggah Gambar Sekolah'}
+                                        </span>
                                     </button>
-                                )}
-                            </div>
+                                    {schoolPhotoUri && (
+                                        <button
+                                            type="button"
+                                            onClick={onDeletePhoto}
+                                            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 sm:min-h-0 sm:px-2.5 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                                        >
+                                            <Trash2 className="h-3.5 w-3.5" />
+                                            <span>Hapus</span>
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>

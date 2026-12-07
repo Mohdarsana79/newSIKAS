@@ -4,6 +4,7 @@ namespace App\Services\Concerns;
 
 use App\Config\VariantConfig;
 use App\Models\SekolahProfile;
+use App\Support\OfficialIdLabel;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use PhpOffice\PhpWord\Element\Section;
@@ -261,9 +262,13 @@ trait BuildsLaporanTemplatePayloads
             'description' => 'Data Kepala Sekolah, Bendahara, dan Komite dari Penganggaran aktif.',
             'items' => [
                 ['key' => 'kepala_sekolah', 'tag' => '${kepala_sekolah}', 'label' => 'Nama Kepala Sekolah', 'example' => 'Dra. Siti Aminah'],
-                ['key' => 'nip_kepala_sekolah', 'tag' => '${nip_kepala_sekolah}', 'label' => 'NIP Kepala Sekolah', 'example' => '197001011998022001'],
+                ['key' => 'label_nip_kepala_sekolah', 'tag' => '${label_nip_kepala_sekolah}', 'label' => 'Jenis Identitas KS (NIP/NIY/NUPTK)', 'example' => 'NIP'],
+                ['key' => 'nip_kepala_sekolah', 'tag' => '${nip_kepala_sekolah}', 'label' => 'NIP/NIY/NUPTK Kepala Sekolah', 'example' => '197001011998022001'],
+                ['key' => 'nip_kepala_sekolah_lengkap', 'tag' => '${nip_kepala_sekolah_lengkap}', 'label' => 'Label + Nomor Identitas KS', 'example' => 'NIP. 197001011998022001'],
                 ['key' => 'bendahara', 'tag' => '${bendahara}', 'label' => 'Nama Bendahara', 'example' => 'Budi Santoso, S.Pd'],
-                ['key' => 'nip_bendahara', 'tag' => '${nip_bendahara}', 'label' => 'NIP Bendahara', 'example' => '198505122010011005'],
+                ['key' => 'label_nip_bendahara', 'tag' => '${label_nip_bendahara}', 'label' => 'Jenis Identitas Bendahara (NIP/NIY/NUPTK)', 'example' => 'NIP'],
+                ['key' => 'nip_bendahara', 'tag' => '${nip_bendahara}', 'label' => 'NIP/NIY/NUPTK Bendahara', 'example' => '198505122010011005'],
+                ['key' => 'nip_bendahara_lengkap', 'tag' => '${nip_bendahara_lengkap}', 'label' => 'Label + Nomor Identitas Bendahara', 'example' => 'NIP. 198505122010011005'],
                 ['key' => 'komite', 'tag' => '${komite}', 'label' => 'Nama Ketua Komite', 'example' => 'H. Ahmad Fauzi'],
             ],
         ];
@@ -320,9 +325,17 @@ trait BuildsLaporanTemplatePayloads
             'terbilang_sisa' => $terbilangSisa,
 
             'kepala_sekolah' => (string) ($penganggaran?->kepala_sekolah ?? '-'),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
             'nip_kepala_sekolah' => (string) ($penganggaran?->nip_kepala_sekolah ?? '-'),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
             'bendahara' => (string) ($penganggaran?->bendahara ?? '-'),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
             'nip_bendahara' => (string) ($penganggaran?->nip_bendahara ?? '-'),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
             'komite' => (string) ($penganggaran?->komite ?? '-'),
         ]);
 
@@ -401,9 +414,17 @@ trait BuildsLaporanTemplatePayloads
             'total_sisa_dana_rupiah' => $this->formatRupiah($totalSisaDana),
 
             'kepala_sekolah' => (string) ($penganggaran?->kepala_sekolah ?? '-'),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
             'nip_kepala_sekolah' => (string) ($penganggaran?->nip_kepala_sekolah ?? '-'),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
             'bendahara' => (string) ($penganggaran?->bendahara ?? '-'),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
             'nip_bendahara' => (string) ($penganggaran?->nip_bendahara ?? '-'),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
             'komite' => (string) ($penganggaran?->komite ?? '-'),
         ]);
 
@@ -493,9 +514,17 @@ trait BuildsLaporanTemplatePayloads
             'saldo_akhir_rupiah' => $this->formatRupiah($saldoAkhir),
 
             'kepala_sekolah' => (string) ($penganggaran?->kepala_sekolah ?? '-'),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
             'nip_kepala_sekolah' => (string) ($penganggaran?->nip_kepala_sekolah ?? '-'),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
             'bendahara' => (string) ($penganggaran?->bendahara ?? '-'),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
             'nip_bendahara' => (string) ($penganggaran?->nip_bendahara ?? '-'),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
             'komite' => (string) ($penganggaran?->komite ?? '-'),
         ]);
 
@@ -593,9 +622,17 @@ trait BuildsLaporanTemplatePayloads
             'jumlah_rupiah' => $this->formatRupiah($totReal),
 
             'kepala_sekolah' => (string) ($penganggaran?->kepala_sekolah ?? '-'),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+            'label_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
             'nip_kepala_sekolah' => (string) ($penganggaran?->nip_kepala_sekolah ?? '-'),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
+            'nip_kepala_sekolah_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_kepala_sekolah ?? null, $penganggaran?->nip_kepala_sekolah ?? null),
             'bendahara' => (string) ($penganggaran?->bendahara ?? '-'),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
+            'label_nip_bendahara' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_bendahara ?? null),
             'nip_bendahara' => (string) ($penganggaran?->nip_bendahara ?? '-'),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
+            'nip_bendahara_lengkap' => OfficialIdLabel::format($penganggaran?->jenis_nip_bendahara ?? null, $penganggaran?->nip_bendahara ?? null),
             'komite' => (string) ($penganggaran?->komite ?? '-'),
         ]);
 
@@ -939,6 +976,6 @@ trait BuildsLaporanTemplatePayloads
         $right->addText($roleTitle, ['bold' => true], $center);
         $right->addTextBreak(3);
         $right->addText('${kepala_sekolah}', ['bold' => true, 'underline' => 'single'], $center);
-        $right->addText('NIP. ${nip_kepala_sekolah}', ['size' => 9], $center);
+        $right->addText('${label_nip_kepala_sekolah}. ${nip_kepala_sekolah}', ['size' => 9], $center);
     }
 }

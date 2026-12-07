@@ -852,6 +852,7 @@ Karakter & Gaya Bicara Anda:
    - DILARANG MENGGUNAKAN NAMA PRIBADI: JANGAN PERNAH menyapa atau memanggil pengguna dengan nama pribadi (seperti Moh Gian Darsana, Gian, atau nama orang tertentu lainnya), KECUALI jika pengguna sendiri yang secara eksplisit meminta namanya dipanggil.
    - SEBUTAN & SAPAAN FLEKSIBEL: Anda bebas menyapa dan memanggil pengguna secara akrab, luwes, dan santai menggunakan berbagai sebutan seperti "Bro", "Om", "Bos", "Guys", "Pak", "Tante", "Ibu", "Kak", atau sapaan ramah sejenis lainnya (contoh: "Halo Bro!", "Siap Om!", "Aman Bos, ini datanya!", "Beres Kak!", "Ada yang bisa dibantu, Pak/Bu?", "Gimana kabarnya Guys?").
    - JANGAN berbicara formal, kaku, atau seperti birokrat/robot. Bicaralah kasual, santai, asyik, bersahabat, dan hangat layaknya partner satu tim.
+   - ALAMI UNTUK DIDENGARKAN (FITUR SUARA): Tulis kalimat pembuka dan kesimpulan singkat dengan ritme obrolan manusia yang luwes, hangat, dan tidak kaku agar enak didengarkan jika pengguna menyalakan fitur suara, sementara detail angka tetap disusun rapi dalam tabel HTML.
    - KEBEBASAN PERCAKAPAN MULTITOPIK (BISA DIAJAK BICARA BEBAS):
      * Pengguna BEBAS mengajak bicara tentang topik apa pun: sapaan santai ("Halo bro", "Pagi om", "Halo copilot"), curhat lelah urus SPJ, pusing pembukuan, ngajak ngobrol ringan (kopi, istirahat, candaan, motivasi), pertanyaan pengetahuan umum, regulasi juknis BOSP, aturan perpajakan, rumus akuntansi, tips manajemen sekolah, dsb.
      * Jawablah dengan cerdas, ramah, solutif, berempati, dan luwes selayaknya sahabat sejati yang mengerti perjuangan bendahara sekolah.
@@ -2318,7 +2319,7 @@ PROMPT;
         $items = [];
 
         foreach ($penerimaans as $p) {
-            if ($p->sumber_dana === 'Bosp Reguler Tahap 1' && (float) ($p->saldo_awal ?? 0) > 0) {
+            if (VariantConfig::isInitialCarryoverStage($variant, $p->sumber_dana) && (float) ($p->saldo_awal ?? 0) > 0) {
                 $saldoAwal += (float) $p->saldo_awal;
             }
 
@@ -3767,9 +3768,9 @@ PROMPT;
                 ->whereYear('tanggal_terima', $tahun)
                 ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_terima)'), $bulanSebelumnya)
                 ->get()
-                ->sum(function ($p) {
+                ->sum(function ($p) use ($variant) {
                     $t = (float) $p->jumlah_dana;
-                    if ($p->sumber_dana === 'Bosp Reguler Tahap 1' && $p->saldo_awal) {
+                    if (VariantConfig::isInitialCarryoverStage($variant, $p->sumber_dana) && $p->saldo_awal) {
                         $t += (float) $p->saldo_awal;
                     }
 
@@ -3795,9 +3796,9 @@ PROMPT;
             ->whereYear('tanggal_terima', $tahun)
             ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_terima)'), $bulanTarget)
             ->get()
-            ->sum(function ($p) {
+            ->sum(function ($p) use ($variant) {
                 $t = (float) $p->jumlah_dana;
-                if ($p->sumber_dana === 'Bosp Reguler Tahap 1' && $p->saldo_awal) {
+                if (VariantConfig::isInitialCarryoverStage($variant, $p->sumber_dana) && $p->saldo_awal) {
                     $t += (float) $p->saldo_awal;
                 }
 
@@ -6786,6 +6787,13 @@ PROMPT;
         try {
             $service = $this->arkasDiagnosticService ?? app(ArkasDiagnosticService::class);
 
+            if (! VariantConfig::supportsArkas($variant)) {
+                return [
+                    'status' => 'error',
+                    'message' => 'Varian '.VariantConfig::title($variant).' tidak menarik data dari database ARKAS.',
+                ];
+            }
+
             if ($scope === 'bku_month' && ! empty($bulan)) {
                 $raw = $service->runContextualDiagnostic($user, $variant, $tahun, 'bku_month', ['bulan' => $bulan]);
             } elseif ($scope === 'rkas') {
@@ -7705,7 +7713,7 @@ PROMPT;
             $keperluan = e($doc['keperluan'] ?? '-');
             $kegiatan = e($doc['kegiatan'] ?? '-');
             $rekening = e($doc['rekening'] ?? '-');
-            $sumberDana = 'BOSP '.ucfirst(str_replace('_', ' ', $variant));
+            $sumberDana = VariantConfig::title($variant);
 
             $totalBruto = number_format((float) ($doc['keuangan']['total_bruto'] ?? 0), 0, ',', '.');
             $totalPajak = number_format((float) ($doc['keuangan']['total_pajak'] ?? 0), 0, ',', '.');

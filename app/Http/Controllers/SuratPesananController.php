@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
 use App\Services\SpjTemplateService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -117,6 +118,7 @@ class SuratPesananController extends Controller
                     'kinerja_buku_kas_umum_id' => $sp->kinerja_buku_kas_umum_id ?? null,
                     'silpa_buku_kas_umum_id' => $sp->silpa_buku_kas_umum_id ?? null,
                     'kinerja_silpa_buku_kas_umum_id' => $sp->kinerja_silpa_buku_kas_umum_id ?? null,
+                    'bosda_buku_kas_umum_id' => $sp->bosda_buku_kas_umum_id ?? null,
                     'preview_url' => route(VariantConfig::routeName($this->variant, 'surat-pesanan.preview'), $sp->id),
                     'pdf_url' => route(VariantConfig::routeName($this->variant, 'surat-pesanan.pdf'), $sp->id),
                     'uraian_details' => $sp->bukuKasUmum->uraianDetails ?? collect([]),
@@ -216,7 +218,10 @@ class SuratPesananController extends Controller
             $sp->waktu_pengiriman = $validated['waktu_pengiriman'] ?? 'Barang harus dikirimkan selambat-lambatnya setelah Surat Pesanan ini disetujui.';
             $sp->kondisi_barang = $validated['kondisi_barang'] ?? 'Barang yang dikirim harus dalam keadaan baru, tidak cacat, dan sesuai dengan spesifikasi yang tertera. PIHAK KESATU berhak menolak barang yang tidak sesuai.';
             $sp->ketentuan_pembayaran = $validated['ketentuan_pembayaran'] ?? 'Pembayaran akan ditransfer ke rekening PIHAK KEDUA setelah seluruh barang diterima dengan baik yang dibuktikan dengan penandatanganan Berita Acara Serah Terima (BAST).';
-            $sp->sumber_dana = $validated['sumber_dana'] ?? 'Pembiayaan pengadaan barang ini dibebankan pada dana Bantuan Operasional Satuan Pendidikan (BOSP) Tahun Anggaran '.($bukuKasUmum->penganggaran->tahun_anggaran ?? date('Y')).'.';
+            $defaultSumberDanaLabel = $this->variant === VariantConfig::BOSDA
+                ? 'dana Bantuan Operasional Sekolah Daerah (BOS Daerah)'
+                : 'dana Bantuan Operasional Satuan Pendidikan (BOSP)';
+            $sp->sumber_dana = $validated['sumber_dana'] ?? 'Pembiayaan pengadaan barang ini dibebankan pada '.$defaultSumberDanaLabel.' Tahun Anggaran '.($bukuKasUmum->penganggaran->tahun_anggaran ?? date('Y')).'.';
             $sp->custom_variables = $this->sanitizeCustomVariables($validated['custom_variables'] ?? null);
 
             $sp->save();
@@ -405,6 +410,8 @@ class SuratPesananController extends Controller
             $data = [
                 'suratPesanan' => $sp,
                 'bku' => $sp->bukuKasUmum,
+                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($sp->bukuKasUmum?->penganggaran?->jenis_nip_kepala_sekolah ?? null),
+                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($sp->bukuKasUmum?->penganggaran?->jenis_nip_kepala_sekolah ?? null),
                 'uraianDetails' => $uraianDetails,
                 'tanggalBku' => Carbon::parse($sp->bukuKasUmum->tanggal_transaksi)->locale('id'),
                 'tanggalSp' => $sp->tanggal_sp ? Carbon::parse($sp->tanggal_sp)->locale('id') : Carbon::parse($sp->bukuKasUmum->tanggal_transaksi)->locale('id'),

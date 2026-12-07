@@ -231,7 +231,7 @@
                 <p class="font-bold" style="text-decoration: underline;">
                     {{ $anggaran['kepala_sekolah'] ?? '....................' }}
                 </p>
-                <p>NIP. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
+                <p>{{ $anggaran['jenis_nip_kepala_sekolah'] ?? 'NIP' }}. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
             </div>
         </div>
 

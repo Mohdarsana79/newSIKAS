@@ -14,6 +14,7 @@ import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import PillTabs from '@/Components/ui/PillTabs';
 import MobileReferensiKodeView from '@/Components/Mobile/MobileReferensiKodeView';
+import usePermission from '@/Hooks/usePermission';
 
 interface YearStats {
     kegiatan: number;
@@ -36,6 +37,8 @@ export default function ReferensiKode({
     localStats,
     yearsWithTransactions = [],
 }: ReferensiKodeProps) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('referensi_kode');
     const fallbackYear = defaultYear || String(new Date().getFullYear());
     const resolvedYears = useMemo(() => {
         const list = activeYears && activeYears.length > 0 ? activeYears : [fallbackYear];
@@ -159,6 +162,7 @@ export default function ReferensiKode({
     };
 
     const triggerSync = (tipe: 'kegiatan' | 'rekening' | 'satuan') => {
+        if (!canWrite) return;
         setSyncTipe(tipe);
         setShowSyncModal(true);
         setSyncProgress(0);
@@ -166,6 +170,7 @@ export default function ReferensiKode({
     };
 
     const confirmSync = async () => {
+        if (!canWrite) return;
         setIsSyncingConfirm(true);
         const tipe = syncTipe;
         const targetYear = selectedYear;
@@ -325,6 +330,7 @@ export default function ReferensiKode({
                 onFetchData={(tipe) => fetchData(tipe)}
                 onTriggerSync={triggerSync}
                 onExportCsv={exportToCSV}
+                canWrite={canWrite}
             />
 
             {/* Tampilan Desktop Neo-Bento (>= md) */}
@@ -402,13 +408,15 @@ export default function ReferensiKode({
                         }
                         actions={
                             <>
-                                <PrimaryButton
-                                    onClick={() => triggerSync('kegiatan')}
-                                    disabled={kegiatanData.length === 0 || kegiatanLoading || kegiatanSyncing || (kegiatanNewCount === 0 && kegiatanUpdateCount === 0)}
-                                    className="text-[11px]"
-                                >
-                                    {kegiatanSyncing ? 'Menyinkronkan...' : `Sync Tahun ${selectedYear}`}
-                                </PrimaryButton>
+                                {canWrite && (
+                                    <PrimaryButton
+                                        onClick={() => triggerSync('kegiatan')}
+                                        disabled={kegiatanData.length === 0 || kegiatanLoading || kegiatanSyncing || (kegiatanNewCount === 0 && kegiatanUpdateCount === 0)}
+                                        className="text-[11px]"
+                                    >
+                                        {kegiatanSyncing ? 'Menyinkronkan...' : `Sync Tahun ${selectedYear}`}
+                                    </PrimaryButton>
+                                )}
                                 <PrimaryButton onClick={() => fetchData('kegiatan')} disabled={kegiatanLoading || kegiatanSyncing} className="text-[11px]">
                                     {kegiatanLoading ? 'Menarik Data...' : `Tarik Data ${selectedYear}`}
                                 </PrimaryButton>
@@ -520,13 +528,15 @@ export default function ReferensiKode({
                         }
                         actions={
                             <>
-                                <PrimaryButton
-                                    onClick={() => triggerSync('rekening')}
-                                    disabled={rekeningData.length === 0 || rekeningLoading || rekeningSyncing || (rekeningNewCount === 0 && rekeningUpdateCount === 0)}
-                                    className="text-[11px]"
-                                >
-                                    {rekeningSyncing ? 'Menyinkronkan...' : `Sync Tahun ${selectedYear}`}
-                                </PrimaryButton>
+                                {canWrite && (
+                                    <PrimaryButton
+                                        onClick={() => triggerSync('rekening')}
+                                        disabled={rekeningData.length === 0 || rekeningLoading || rekeningSyncing || (rekeningNewCount === 0 && rekeningUpdateCount === 0)}
+                                        className="text-[11px]"
+                                    >
+                                        {rekeningSyncing ? 'Menyinkronkan...' : `Sync Tahun ${selectedYear}`}
+                                    </PrimaryButton>
+                                )}
                                 <PrimaryButton onClick={() => fetchData('rekening')} disabled={rekeningLoading || rekeningSyncing} className="text-[11px]">
                                     {rekeningLoading ? 'Menarik Data...' : `Tarik Data ${selectedYear}`}
                                 </PrimaryButton>
@@ -635,13 +645,15 @@ export default function ReferensiKode({
                         }
                         actions={
                             <>
-                                <PrimaryButton
-                                    onClick={() => triggerSync('satuan')}
-                                    disabled={satuanData.length === 0 || satuanLoading || satuanSyncing || (satuanNewCount === 0 && satuanUpdateCount === 0)}
-                                    className="text-[11px]"
-                                >
-                                    {satuanSyncing ? 'Menyinkronkan...' : 'Sync Satuan'}
-                                </PrimaryButton>
+                                {canWrite && (
+                                    <PrimaryButton
+                                        onClick={() => triggerSync('satuan')}
+                                        disabled={satuanData.length === 0 || satuanLoading || satuanSyncing || (satuanNewCount === 0 && satuanUpdateCount === 0)}
+                                        className="text-[11px]"
+                                    >
+                                        {satuanSyncing ? 'Menyinkronkan...' : 'Sync Satuan'}
+                                    </PrimaryButton>
+                                )}
                                 <PrimaryButton onClick={() => fetchData('satuan')} disabled={satuanLoading || satuanSyncing} className="text-[11px]">
                                     {satuanLoading ? 'Menarik Data...' : 'Tarik Data Satuan'}
                                 </PrimaryButton>
@@ -737,6 +749,7 @@ export default function ReferensiKode({
             </div>
 
             {/* Modal Konfirmasi & Progress untuk Sync */}
+            {canWrite && (
             <Modal show={showSyncModal} onClose={() => !isSyncingConfirm && setShowSyncModal(false)} maxWidth="md">
                 <div className="relative overflow-hidden rounded-t-[28px] bg-white dark:bg-[#15131F] md:rounded-[26px]">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-mint/10 blur-3xl" />
@@ -830,6 +843,7 @@ export default function ReferensiKode({
                     </div>
                 </div>
             </Modal>
+            )}
         </AuthenticatedLayout>
     );
 }

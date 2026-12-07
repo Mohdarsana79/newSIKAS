@@ -87,6 +87,7 @@ export default function ModalFormBast({
         if (show) {
             if (editData) {
                 const bkuFk =
+                    editData.bosda_buku_kas_umum_id ||
                     editData.kinerja_silpa_buku_kas_umum_id ||
                     editData.silpa_buku_kas_umum_id ||
                     editData.kinerja_buku_kas_umum_id ||
@@ -193,13 +194,16 @@ export default function ModalFormBast({
         e.preventDefault();
         setProcessing(true);
         try {
-            const bkuFk = vroute('bast.store').includes('kinerja-silpa')
-                ? 'kinerja_silpa_buku_kas_umum_id'
-                : vroute('bast.store').includes('silpa')
-                  ? 'silpa_buku_kas_umum_id'
-                  : vroute('bast.store').includes('kinerja')
-                    ? 'kinerja_buku_kas_umum_id'
-                    : 'buku_kas_umum_id';
+            const storeUrl = vroute('bast.store');
+            const bkuFk = storeUrl.includes('bosda')
+                ? 'bosda_buku_kas_umum_id'
+                : storeUrl.includes('kinerja-silpa')
+                  ? 'kinerja_silpa_buku_kas_umum_id'
+                  : storeUrl.includes('silpa')
+                    ? 'silpa_buku_kas_umum_id'
+                    : storeUrl.includes('kinerja')
+                      ? 'kinerja_buku_kas_umum_id'
+                      : 'buku_kas_umum_id';
 
             const payload = {
                 ...data,

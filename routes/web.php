@@ -2,16 +2,20 @@
 
 use App\Config\VariantConfig;
 use App\Http\Controllers\ActivityLogController;
+use App\Http\Controllers\AiCopilotTtsController;
 use App\Http\Controllers\ArkasAgentController;
+use App\Http\Controllers\BapController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\KwitansiTemplateController;
 use App\Http\Controllers\NetworkSettingController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PbdArkasController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicTransparansiController;
+use App\Http\Controllers\RekeningKoranController;
 use App\Http\Controllers\RoleManagementController;
-use App\Http\Controllers\SkSuratController;
+use App\Http\Controllers\SekolahProfileController;
 use App\Http\Controllers\SpjTemplateController;
 use App\Http\Controllers\SystemUpdateController;
 use App\Http\Controllers\UserManagementController;
@@ -129,6 +133,21 @@ Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['au
 Route::get('/dashboard/data', [DashboardController::class, 'getDashboardNewData'])->middleware(['auth', 'verified'])->name('dashboard.data');
 
 Route::middleware('auth')->group(function () {
+    Route::get('/kop-media/{filename}', [SekolahProfileController::class, 'serveKopMedia'])
+        ->where('filename', '[A-Za-z0-9._-]+')
+        ->withoutMiddleware([EnforceModulePermissions::class, RecordUserActivity::class])
+        ->name('kop-media.show');
+
+    Route::get('/bap-media/{filename}', [BapController::class, 'serveBapMedia'])
+        ->where('filename', '[A-Za-z0-9._-]+')
+        ->withoutMiddleware([EnforceModulePermissions::class, RecordUserActivity::class])
+        ->name('bap-media.show');
+
+    Route::get('/rekening-koran-media/{filename}', [RekeningKoranController::class, 'serveLogoMedia'])
+        ->where('filename', '[A-Za-z0-9._-]+')
+        ->withoutMiddleware([EnforceModulePermissions::class, RecordUserActivity::class])
+        ->name('rekening-koran-media.show');
+
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     // Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy'); // Replaced by Security
@@ -136,6 +155,20 @@ Route::middleware('auth')->group(function () {
     Route::post('/profile/generate-security-code', [ProfileController::class, 'generateSecurityCode'])->name('profile.generate-security-code');
     Route::post('/profile/deepseek-settings', [ProfileController::class, 'updateDeepSeekSettings'])->name('profile.deepseek-settings');
     Route::post('/profile/deepseek-test', [ProfileController::class, 'testDeepSeekConnection'])->name('profile.deepseek-test');
+    Route::post('/profile/tts-settings', [ProfileController::class, 'updateTtsSettings'])->name('profile.tts-settings');
+    Route::post('/profile/tts-test', [ProfileController::class, 'testTtsConnection'])->name('profile.tts-test');
+
+    Route::get('/api/ai/copilot/tts-config', [AiCopilotTtsController::class, 'config'])
+        ->withoutMiddleware([RecordUserActivity::class])
+        ->name('api.ai.copilot.tts-config');
+    Route::post('/api/ai/copilot/tts', [AiCopilotTtsController::class, 'synthesize'])
+        ->middleware('throttle:30,1')
+        ->withoutMiddleware([RecordUserActivity::class])
+        ->name('api.ai.copilot.tts');
+    Route::post('/api/ai/copilot/tts/stream', [AiCopilotTtsController::class, 'stream'])
+        ->middleware('throttle:30,1')
+        ->withoutMiddleware([RecordUserActivity::class])
+        ->name('api.ai.copilot.tts-stream');
 
     Route::prefix('api/notifications')->name('api.notifications.')->group(function () {
         Route::get('/unified', [NotificationController::class, 'getUnifiedNotifications'])->name('unified');
@@ -176,28 +209,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/firewall-open', [NetworkSettingController::class, 'openFirewall'])->name('firewall-open');
     });
 
-    Route::prefix('sk-surat')->name('sk-surat.')->group(function () {
-        Route::get('/', [SkSuratController::class, 'index'])->name('index');
-        Route::get('/tag-catalog', [SkSuratController::class, 'tagCatalog'])->name('tag-catalog');
-        Route::get('/data-sources/options', [SkSuratController::class, 'dataSourceOptions'])->name('data-sources.options');
-        Route::post('/data-sources/resolve', [SkSuratController::class, 'resolveDataSourceTags'])->name('data-sources.resolve');
-        Route::post('/folder', [SkSuratController::class, 'storeFolder'])->name('folder.store');
-        Route::put('/folder/{folder}', [SkSuratController::class, 'updateFolder'])->name('folder.update');
-        Route::delete('/folder/{folder}', [SkSuratController::class, 'destroyFolder'])->name('folder.destroy');
-        Route::get('/folder/{folder}', [SkSuratController::class, 'show'])->name('show');
-        Route::post('/folder/{folder}/template', [SkSuratController::class, 'storeTemplate'])->name('template.store');
-        Route::post('/template/{template}/rescan', [SkSuratController::class, 'rescanTemplate'])->name('template.rescan');
-        Route::put('/template/{template}/tag-mapping', [SkSuratController::class, 'updateTemplateTagMapping'])->name('template.tag-mapping');
-        Route::delete('/template/{template}', [SkSuratController::class, 'destroyTemplate'])->name('template.destroy');
-        Route::post('/folder/{folder}/dokumen', [SkSuratController::class, 'storeDokumen'])->name('dokumen.store');
-        Route::put('/dokumen/{dokumen}', [SkSuratController::class, 'updateDokumen'])->name('dokumen.update');
-        Route::post('/folder/{folder}/upload-arsip', [SkSuratController::class, 'uploadArsip'])->name('dokumen.upload-arsip');
-        Route::delete('/dokumen/{dokumen}', [SkSuratController::class, 'destroyDokumen'])->name('dokumen.destroy');
-        Route::get('/dokumen/{dokumen}/download-docx', [SkSuratController::class, 'downloadDocx'])->name('dokumen.download-docx');
-        Route::get('/dokumen/{dokumen}/export-pdf', [SkSuratController::class, 'exportPdf'])->name('dokumen.export-pdf');
-        Route::get('/dokumen/{dokumen}/download-archive', [SkSuratController::class, 'downloadArchive'])->name('dokumen.download-archive');
-    });
-
     Route::prefix('api/kwitansi/templates')->name('api.kwitansi.templates.')->group(function () {
         Route::get('/', [KwitansiTemplateController::class, 'index'])->name('index');
         Route::get('/sample', [KwitansiTemplateController::class, 'downloadSample'])->name('sample');
@@ -205,6 +216,33 @@ Route::middleware('auth')->group(function () {
         Route::post('/{template}', [KwitansiTemplateController::class, 'update'])->whereNumber('template')->name('update');
         Route::delete('/{template}', [KwitansiTemplateController::class, 'destroy'])->whereNumber('template')->name('destroy');
         Route::get('/{template}/download', [KwitansiTemplateController::class, 'downloadSource'])->whereNumber('template')->name('download');
+    });
+
+    Route::prefix('pbd-arkas')->name('pbd-arkas.')->group(function () {
+        Route::get('/', [PbdArkasController::class, 'index'])->name('index');
+        Route::post('/plans', [PbdArkasController::class, 'storePlan'])->name('plans.store');
+        Route::post('/plans/{plan}/upload-rapor', [PbdArkasController::class, 'uploadRapor'])->whereNumber('plan')->name('plans.upload-rapor');
+        Route::patch('/plans/{plan}', [PbdArkasController::class, 'updatePlan'])->whereNumber('plan')->name('plans.update');
+        Route::delete('/plans/{plan}', [PbdArkasController::class, 'destroyPlan'])->whereNumber('plan')->name('plans.destroy');
+
+        Route::post('/plans/{plan}/rkjp', [PbdArkasController::class, 'storeRkjpItem'])->whereNumber('plan')->name('rkjp.store');
+        Route::post('/plans/{plan}/rkjp/batch', [PbdArkasController::class, 'batchStoreRkjpItems'])->whereNumber('plan')->name('rkjp.batch');
+        Route::put('/plans/{plan}/rkjp/{item}', [PbdArkasController::class, 'updateRkjpItem'])->whereNumber(['plan', 'item'])->name('rkjp.update');
+        Route::delete('/plans/{plan}/rkjp/{item}', [PbdArkasController::class, 'destroyRkjpItem'])->whereNumber(['plan', 'item'])->name('rkjp.destroy');
+
+        Route::post('/plans/{plan}/arkas', [PbdArkasController::class, 'storeArkasItem'])->whereNumber('plan')->name('arkas.store');
+        Route::post('/plans/{plan}/arkas/batch', [PbdArkasController::class, 'batchStoreArkasItems'])->whereNumber('plan')->name('arkas.batch');
+        Route::put('/plans/{plan}/arkas/{item}', [PbdArkasController::class, 'updateArkasItem'])->whereNumber(['plan', 'item'])->name('arkas.update');
+        Route::delete('/plans/{plan}/arkas/{item}', [PbdArkasController::class, 'destroyArkasItem'])->whereNumber(['plan', 'item'])->name('arkas.destroy');
+
+        Route::post('/plans/{plan}/ai/analyze-rapor', [PbdArkasController::class, 'aiAnalyzeRapor'])->whereNumber('plan')->name('ai.analyze-rapor');
+        Route::post('/plans/{plan}/ai/suggest-rkjp', [PbdArkasController::class, 'aiSuggestRkjp'])->whereNumber('plan')->name('ai.suggest-rkjp');
+        Route::post('/plans/{plan}/ai/suggest-arkas', [PbdArkasController::class, 'aiSuggestArkas'])->whereNumber('plan')->name('ai.suggest-arkas');
+        Route::get('/ssh-search', [PbdArkasController::class, 'searchSsh'])->name('ssh-search');
+
+        Route::get('/plans/{plan}/export/rkjp-pdf', [PbdArkasController::class, 'exportRkjpPdf'])->whereNumber('plan')->name('export.rkjp-pdf');
+        Route::get('/plans/{plan}/export/arkas-pdf', [PbdArkasController::class, 'exportArkasPdf'])->whereNumber('plan')->name('export.arkas-pdf');
+        Route::get('/plans/{plan}/export/excel', [PbdArkasController::class, 'exportExcel'])->whereNumber('plan')->name('export.excel');
     });
 
     Route::prefix('api/spj-templates/{type}')
@@ -215,6 +253,7 @@ Route::middleware('auth')->group(function () {
             Route::get('/sample', [SpjTemplateController::class, 'downloadSample'])->name('sample');
             Route::post('/', [SpjTemplateController::class, 'store'])->name('store');
             Route::post('/{template}', [SpjTemplateController::class, 'update'])->whereNumber('template')->name('update');
+            Route::patch('/{template}/custom-values', [SpjTemplateController::class, 'updateCustomValues'])->whereNumber('template')->name('custom-values');
             Route::delete('/{template}', [SpjTemplateController::class, 'destroy'])->whereNumber('template')->name('destroy');
             Route::get('/{template}/download', [SpjTemplateController::class, 'downloadSource'])->whereNumber('template')->name('download');
         });

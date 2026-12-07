@@ -1059,4 +1059,138 @@ class AutoBackupTest extends TestCase
 
         $this->assertNull(BackupSetting::current()->local_sync_path);
     }
+
+    public function test_backup_mode_and_media_sync_settings_persistence_and_inertia_props(): void
+    {
+        $this->withoutVite();
+        $bendahara = $this->createBendahara();
+
+        $this->actingAs($bendahara)
+            ->post(route('backup.auto-settings.update'), [
+                'is_enabled' => true,
+                'frequency' => BackupSetting::FREQUENCY_DAILY,
+                'scheduled_time' => '22:00',
+                'day_of_week' => 0,
+                'day_of_month' => 1,
+                'backup_mode' => BackupSetting::MODE_LIGHT,
+                'retention_enabled' => true,
+                'retention_max_files' => 10,
+                'retention_max_days' => 30,
+                'sync_mode' => BackupSetting::SYNC_NONE,
+                'local_sync_path' => '',
+                'sync_apply_retention' => true,
+                'sync_media_incremental' => true,
+                'gdrive_apply_retention' => false,
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
+        $setting = BackupSetting::current();
+        $this->assertSame(BackupSetting::MODE_DATABASE_ONLY, $setting->backup_mode);
+        $this->assertFalse($setting->sync_media_incremental);
+        $this->assertFalse($setting->gdrive_apply_retention);
+
+        $this->actingAs($bendahara)
+            ->get(route('backup.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Backup/Index')
+                ->where('autoBackupSetting.backup_mode', BackupSetting::MODE_DATABASE_ONLY)
+                ->where('autoBackupSetting.sync_media_incremental', false)
+                ->where('autoBackupSetting.gdrive_apply_retention', false)
+            );
+    }
+
+    public function test_incremental_media_sync_copies_only_new_or_modified_files(): void
+    {
+        $tempBase = $this->makeTempDir('sikas_inc_media');
+        $pubRoot = $tempBase.DIRECTORY_SEPARATOR.'pub';
+        $privRoot = $tempBase.DIRECTORY_SEPARATOR.'priv';
+        $syncTarget = $tempBase.DIRECTORY_SEPARATOR.'target';
+
+        mkdir($pubRoot.DIRECTORY_SEPARATOR.'bap_dokumentasi', 0755, true);
+        mkdir($pubRoot.DIRECTORY_SEPARATOR.'kop_surat', 0755, true);
+        mkdir($privRoot.DIRECTORY_SEPARATOR.'rekening_koran_arsip'.DIRECTORY_SEPARATOR.'reguler', 0755, true);
+        mkdir($privRoot.DIRECTORY_SEPARATOR.'spj_attachments'.DIRECTORY_SEPARATOR.'reguler'.DIRECTORY_SEPARATOR.'2026', 0755, true);
+        mkdir($privRoot.DIRECTORY_SEPARATOR.'sk_surat'.DIRECTORY_SEPARATOR.'archives', 0755, true);
+        mkdir($syncTarget, 0755, true);
+
+        file_put_contents($pubRoot.DIRECTORY_SEPARATOR.'bap_dokumentasi'.DIRECTORY_SEPARATOR.'foto1.jpg', 'IMG_1');
+        file_put_contents($pubRoot.DIRECTORY_SEPARATOR.'kop_surat'.DIRECTORY_SEPARATOR.'kop.png', 'KOP_IGN');
+        file_put_contents($privRoot.DIRECTORY_SEPARATOR.'rekening_koran_arsip'.DIRECTORY_SEPARATOR.'reguler'.DIRECTORY_SEPARATOR.'rk.pdf', 'PDF_RK_1');
+        file_put_contents($privRoot.DIRECTORY_SEPARATOR.'spj_attachments'.DIRECTORY_SEPARATOR.'reguler'.DIRECTORY_SEPARATOR.'2026'.DIRECTORY_SEPARATOR.'lamp.pdf', 'PDF_SPJ_1');
+        file_put_contents($privRoot.DIRECTORY_SEPARATOR.'sk_surat'.DIRECTORY_SEPARATOR.'archives'.DIRECTORY_SEPARATOR.'sk.pdf', 'PDF_SK_1');
+
+        try {
+            $service = app(AutoBackupService::class);
+
+            // Run 1: menyalin 4 file media berat (kop_surat tidak ikut di media_archive karena termasuk aset ringan)
+            $res1 = $service->syncMediaIncrementalToLocalFolder($syncTarget, $pubRoot, $privRoot);
+            $this->assertTrue($res1['success']);
+            $this->assertSame(4, $res1['copied']);
+            $this->assertSame(0, $res1['skipped']);
+            $this->assertFileExists($syncTarget.DIRECTORY_SEPARATOR.'media_archive'.DIRECTORY_SEPARATOR.'public'.DIRECTORY_SEPARATOR.'bap_dokumentasi'.DIRECTORY_SEPARATOR.'foto1.jpg');
+            $this->assertFileExists($syncTarget.DIRECTORY_SEPARATOR.'media_archive'.DIRECTORY_SEPARATOR.'private'.DIRECTORY_SEPARATOR.'rekening_koran_arsip'.DIRECTORY_SEPARATOR.'reguler'.DIRECTORY_SEPARATOR.'rk.pdf');
+            $this->assertFileDoesNotExist($syncTarget.DIRECTORY_SEPARATOR.'media_archive'.DIRECTORY_SEPARATOR.'public'.DIRECTORY_SEPARATOR.'kop_surat'.DIRECTORY_SEPARATOR.'kop.png');
+
+            // Run 2 tanpa perubahan: semua 4 file dilewati (skipped)
+            $res2 = $service->syncMediaIncrementalToLocalFolder($syncTarget, $pubRoot, $privRoot);
+            $this->assertTrue($res2['success']);
+            $this->assertSame(0, $res2['copied']);
+            $this->assertSame(4, $res2['skipped']);
+
+            // Run 3 dengan 1 file berubah ukuran + 1 file baru: hanya 2 file disalin, 3 dilewati
+            file_put_contents($privRoot.DIRECTORY_SEPARATOR.'rekening_koran_arsip'.DIRECTORY_SEPARATOR.'reguler'.DIRECTORY_SEPARATOR.'rk.pdf', 'PDF_RK_UPDATED_LONGER');
+            file_put_contents($pubRoot.DIRECTORY_SEPARATOR.'bap_dokumentasi'.DIRECTORY_SEPARATOR.'foto2.jpg', 'IMG_2');
+
+            $res3 = $service->syncMediaIncrementalToLocalFolder($syncTarget, $pubRoot, $privRoot);
+            $this->assertTrue($res3['success']);
+            $this->assertSame(2, $res3['copied']);
+            $this->assertSame(3, $res3['skipped']);
+            $this->assertSame('PDF_RK_UPDATED_LONGER', file_get_contents($syncTarget.DIRECTORY_SEPARATOR.'media_archive'.DIRECTORY_SEPARATOR.'private'.DIRECTORY_SEPARATOR.'rekening_koran_arsip'.DIRECTORY_SEPARATOR.'reguler'.DIRECTORY_SEPARATOR.'rk.pdf'));
+        } finally {
+            $this->removeDir($tempBase);
+        }
+    }
+
+    public function test_google_drive_retention_prunes_old_auto_backups_and_preserves_manual_and_newest(): void
+    {
+        try {
+            Http::fake([
+                'https://oauth2.googleapis.com/token' => Http::response(['access_token' => 'tok_prune'], 200),
+                'https://www.googleapis.com/drive/v3/files?*' => Http::response([
+                    'files' => [
+                        ['id' => 'id_oldest', 'name' => 'auto_backup_2026-11-01_22-00-00.rsv', 'modifiedTime' => '2026-11-01T22:00:00Z'],
+                        ['id' => 'id_mid', 'name' => 'auto_backup_2026-11-15_22-00-00.rsv', 'modifiedTime' => '2026-11-15T22:00:00Z'],
+                        ['id' => 'id_newest', 'name' => 'auto_backup_2026-12-03_22-00-00.rsv', 'modifiedTime' => '2026-12-03T22:00:00Z'],
+                        ['id' => 'id_manual', 'name' => 'backup_bendahara_penting.rsv', 'modifiedTime' => '2026-10-01T10:00:00Z'],
+                    ],
+                ], 200),
+                'https://www.googleapis.com/drive/v3/files/id_*' => Http::response('', 204),
+            ]);
+
+            $drive = app(GoogleDriveSyncService::class);
+            $res = $drive->pruneOldAutoBackups(
+                'cid',
+                'csec',
+                'rtok',
+                'folder_xyz',
+                2,
+                null,
+                ['auto_backup_2026-12-03_22-00-00.rsv']
+            );
+
+            $this->assertTrue($res['success']);
+            $this->assertSame(1, $res['pruned']);
+
+            Http::assertSent(fn (HttpClientRequest $req) => $req->method() === 'DELETE'
+                && str_contains($req->url(), '/drive/v3/files/id_oldest'));
+            Http::assertNotSent(fn (HttpClientRequest $req) => $req->method() === 'DELETE'
+                && (str_contains($req->url(), 'id_newest')
+                    || str_contains($req->url(), 'id_mid')
+                    || str_contains($req->url(), 'id_manual')));
+        } finally {
+            Http::fake();
+        }
+    }
 }

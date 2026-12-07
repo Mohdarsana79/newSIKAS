@@ -1,4 +1,4 @@
-export type BudgetVariantKey = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa';
+export type BudgetVariantKey = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa' | 'bosda';
 
 export interface WelcomeSchoolIdentity {
     nama_sekolah: string;
@@ -192,6 +192,7 @@ export function createEmptyWelcomeSummary(year = new Date().getFullYear()): Welc
         { key: 'kinerja', label: 'BOSP Kinerja', short_label: 'BOSP Kinerja' },
         { key: 'silpa', label: 'SiLPA BOSP Reguler', short_label: 'SiLPA Reguler' },
         { key: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja', short_label: 'SiLPA Kinerja' },
+        { key: 'bosda', label: 'BOS Daerah', short_label: 'BOS Daerah' },
     ];
 
     return {

@@ -243,12 +243,9 @@
                                         <td class="accounting font-bold">{{ number_format($subProgram['tahap1'], 0, '.', ',') }}</td>
                                         <td class="accounting font-bold">{{ number_format($subProgram['tahap2'], 0, '.', ',') }}</td>
                                     @else
-                                        <td class="text-right font-bold">
-                                            {{ number_format($subProgram['jumlah'], 0, ',', '.') }}</td>
-                                        <td class="text-right font-bold">
-                                            {{ number_format($subProgram['tahap1'], 0, ',', '.') }}</td>
-                                        <td class="text-right font-bold">
-                                            {{ number_format($subProgram['tahap2'], 0, ',', '.') }}</td>
+                                        <td class="text-right font-bold">{{ number_format($subProgram['jumlah'], 0, ',', '.') }}</td>
+                                        <td class="text-right font-bold">{{ number_format($subProgram['tahap1'], 0, ',', '.') }}</td>
+                                        <td class="text-right font-bold">{{ number_format($subProgram['tahap2'], 0, ',', '.') }}</td>
                                     @endif
                                 </tr>
 
@@ -268,12 +265,9 @@
                                                 <td class="accounting font-bold">{{ number_format($uraianProgram['tahap1'], 0, '.', ',') }}</td>
                                                 <td class="accounting font-bold">{{ number_format($uraianProgram['tahap2'], 0, '.', ',') }}</td>
                                             @else
-                                                <td class="text-right font-bold">
-                                                    {{ number_format($uraianProgram['jumlah'], 0, ',', '.') }}</td>
-                                                <td class="text-right font-bold">
-                                                    {{ number_format($uraianProgram['tahap1'], 0, ',', '.') }}</td>
-                                                <td class="text-right font-bold">
-                                                    {{ number_format($uraianProgram['tahap2'], 0, ',', '.') }}</td>
+                                                <td class="text-right font-bold">{{ number_format($uraianProgram['jumlah'], 0, ',', '.') }}</td>
+                                                <td class="text-right font-bold">{{ number_format($uraianProgram['tahap1'], 0, ',', '.') }}</td>
+                                                <td class="text-right font-bold">{{ number_format($uraianProgram['tahap2'], 0, ',', '.') }}</td>
                                             @endif
                                         </tr>
 
@@ -293,16 +287,10 @@
                                                         <td class="accounting">{{ number_format($item['tahap1'], 0, '.', ',') }}</td>
                                                         <td class="accounting">{{ number_format($item['tahap2'], 0, '.', ',') }}</td>
                                                     @else
-                                                        <td class="text-right">
-                                                            {{ number_format($item['harga_satuan'], 0, ',', '.') }}</td>
-                                                        <td class="text-right font-bold">
-                                                            {{ number_format($item['jumlah'], 0, ',', '.') }}</td>
-                                                        <td class="text-right">
-                                                            {{ $item['tahap1'] > 0 ? number_format($item['tahap1'], 0, ',', '.') : '0' }}
-                                                        </td>
-                                                        <td class="text-right">
-                                                            {{ $item['tahap2'] > 0 ? number_format($item['tahap2'], 0, ',', '.') : '0' }}
-                                                        </td>
+                                                        <td class="text-right">{{ number_format($item['harga_satuan'], 0, ',', '.') }}</td>
+                                                        <td class="text-right font-bold">{{ number_format($item['jumlah'], 0, ',', '.') }}</td>
+                                                        <td class="text-right">{{ $item['tahap1'] > 0 ? number_format($item['tahap1'], 0, ',', '.') : '0' }}</td>
+                                                        <td class="text-right">{{ $item['tahap2'] > 0 ? number_format($item['tahap2'], 0, ',', '.') : '0' }}</td>
                                                     @endif
                                                 </tr>
                                             @endforeach
@@ -320,22 +308,14 @@
                             <td class="accounting">
                                 {{ isset($totalTahap1) && isset($totalTahap2) ? number_format($totalTahap1 + $totalTahap2, 0, '.', ',') : '0' }}
                             </td>
-                            <td class="accounting">
-                                {{ isset($totalTahap1) ? number_format($totalTahap1, 0, '.', ',') : '0' }}
-                            </td>
-                            <td class="accounting">
-                                {{ isset($totalTahap2) ? number_format($totalTahap2, 0, '.', ',') : '0' }}
-                            </td>
+                            <td class="accounting">{{ isset($totalTahap1) ? number_format($totalTahap1, 0, '.', ',') : '0' }}</td>
+                            <td class="accounting">{{ isset($totalTahap2) ? number_format($totalTahap2, 0, '.', ',') : '0' }}</td>
                         @else
                             <td class="text-right">
                                 {{ isset($totalTahap1) && isset($totalTahap2) ? number_format($totalTahap1 + $totalTahap2, 0, ',', '.') : '0' }}
                             </td>
-                            <td class="text-right">
-                                {{ isset($totalTahap1) ? number_format($totalTahap1, 0, ',', '.') : '0' }}
-                            </td>
-                            <td class="text-right">
-                                {{ isset($totalTahap2) ? number_format($totalTahap2, 0, ',', '.') : '0' }}
-                            </td>
+                            <td class="text-right">{{ isset($totalTahap1) ? number_format($totalTahap1, 0, ',', '.') : '0' }}</td>
+                            <td class="text-right">{{ isset($totalTahap2) ? number_format($totalTahap2, 0, ',', '.') : '0' }}</td>
                         @endif
                     </tr>
                 </tbody>
@@ -358,7 +338,7 @@
                     <div class="signature-space"></div>
                     <p class="font-bold" style="text-decoration: underline;">
                         {{ $anggaran['kepala_sekolah'] ?? '....................' }}</p>
-                    <p>NIP. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
+                    <p>{{ $anggaran['jenis_nip_kepala_sekolah'] ?? 'NIP' }}. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
                 </td>
                 <td class="text-center" style="width: 33%; vertical-align: top;">
                     <p>Kec. {{ $anggaran['sekolah']['kecamatan'] ?? '...' }},
@@ -368,7 +348,7 @@
                     <div class="signature-space"></div>
                     <p class="font-bold" style="text-decoration: underline;">
                         {{ $anggaran['bendahara'] ?? '....................' }}</p>
-                    <p>NIP. {{ $anggaran['nip_bendahara'] ?? '-' }}</p>
+                    <p>{{ $anggaran['jenis_nip_bendahara'] ?? 'NIP' }}. {{ $anggaran['nip_bendahara'] ?? '-' }}</p>
                 </td>
             </tr>
         </table>

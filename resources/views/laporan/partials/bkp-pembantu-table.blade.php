@@ -19,7 +19,7 @@
                 <td style="border: 1px solid #000; padding: 5px;">01-{{ $bulanAngka < 10 ? '0'.$bulanAngka : $bulanAngka }}-{{ $tahun }}</td>
                 <td style="border: 1px solid #000; padding: 5px;"></td>
                 <td style="border: 1px solid #000; padding: 5px; font-weight: bold;">
-                    Saldo Awal bulan {{ ucfirst($bulan) }} {{ $tahun }}
+                    {{ $data['uraianSaldoAwalTunai'] ?? ('Saldo Tunai Bulan ' . \Carbon\Carbon::createFromDate($tahun, $bulanAngka, 1)->subMonth()->locale('id')->isoFormat('MMMM Y')) }}
                 </td>
                 <td style="border: 1px solid #000; padding: 5px; text-align: right;">{{ number_format($data['saldoAwalTunai'], 0, ',', '.') }}</td>
                 <td style="border: 1px solid #000; padding: 5px; text-align: right;">0</td>

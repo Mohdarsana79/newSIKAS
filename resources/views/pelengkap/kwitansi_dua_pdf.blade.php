@@ -233,20 +233,26 @@ body {
                     Bendahara {{ $sumberDana ?? 'BOSP Reguler' }}
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->penganggaran->bendahara }}</b><br>
-                    <span style="font-size: 9pt;">NIP. {{ $kwitansi->penganggaran->nip_bendahara }}</span>
+                    <span style="font-size: 9pt;">{{ $kwitansi->penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $kwitansi->penganggaran->nip_bendahara }}</span>
                 </td>
                 <td>
                     <br>
                     Kepala Sekolah
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->penganggaran->kepala_sekolah }}</b><br>
-                    <span style="font-size: 9pt;">NIP. {{ $kwitansi->penganggaran->nip_kepala_sekolah }}</span>
+                    <span style="font-size: 9pt;">{{ $kwitansi->penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $kwitansi->penganggaran->nip_kepala_sekolah }}</span>
                 </td>
                 <td>
                     <br>
                     Yang Menerima
                     <br><br><br><br><br><br>
-                    ............................................................
+                    @include('pelengkap.partials.kwitansi_penerima_signature', [
+                        'bku' => $kwitansi->bukuKasUmum ?? null,
+                        'showTokoPenerima' => $showTokoPenerima ?? false,
+                        'style' => 'inline',
+                        'dots' => '............................................................',
+                        'boldDots' => false,
+                    ])
                 </td>
             </tr>
         </table>

@@ -52,7 +52,7 @@
 <body>
     @if ($sekolah && $sekolah->kop_surat)
     <div class="header">
-        <img src="{{ public_path('storage/' . $sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
+        <img src="{{ \App\Services\ExternalStorageService::publicImageDataUriForPdf($sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
         @include('partials.kop_border', ['border' => $sekolah->kop_border ?? 'double'])
         <h3 class="text-bold" style="margin-bottom: 5px; text-decoration: underline;">SURAT PERNYATAAN TELAH MENERIMA HIBAH (SPTMH)</h3>
         <p style="margin-top: 0;">NOMOR : {{ $spmth->nomor_surat }}</p>
@@ -139,7 +139,7 @@
                 <p>Kepala Sekolah</p>
                 <br><br><br><br>
                 <p class="text-bold" style="text-decoration: underline;">{{ $kepala_sekolah->nama ?? '..........................' }}</p>
-                <p>NIP. {{ $kepala_sekolah->nip ?? '..........................' }}</p>
+                <p>{{ $kepala_sekolah->jenis_nip ?? 'NIP' }}. {{ $kepala_sekolah->nip ?? '..........................' }}</p>
             </td>
         </tr>
     </table>

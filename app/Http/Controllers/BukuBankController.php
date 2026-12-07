@@ -8,6 +8,8 @@ use App\Exports\BkpBankExport;
 use App\Models\Sts;
 use App\Services\BkuArkasDisplayService;
 use App\Services\BukuKasService;
+use App\Services\RekapPajakSettingService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -30,6 +32,8 @@ class BukuBankController extends Controller
 
     protected string $PenarikanTunai;
 
+    protected string $SetorTunai;
+
     protected string $Sts;
 
     public function __construct(?BukuKasService $bukuKasService = null)
@@ -42,6 +46,7 @@ class BukuBankController extends Controller
             $this->PenerimaanDana = VariantConfig::getModelClass('penerimaan_dana', $this->variant);
             $this->BukuKasUmum = VariantConfig::getModelClass('bku', $this->variant);
             $this->PenarikanTunai = VariantConfig::getModelClass('penarikan_tunai', $this->variant);
+            $this->SetorTunai = VariantConfig::getModelClass('setor_tunai', $this->variant);
             $this->Sts = VariantConfig::getModelClass('sts', $this->variant);
 
             return $next($request);
@@ -151,6 +156,7 @@ class BukuBankController extends Controller
                 'paperSize' => $paperSize,
                 'orientation' => $orientation,
                 'fontSize' => $fontSize,
+                'sumberDana' => VariantConfig::title($this->variant),
             ]);
 
             $pdf->setPaper(
@@ -228,7 +234,7 @@ class BukuBankController extends Controller
                 return response('Data tidak ditemukan', 404);
             }
 
-            return Excel::download(new BkpBankExport($reportData), 'BKP_Bank_'.$bulan.'_'.$tahun.'.xlsx');
+            return Excel::download(new BkpBankExport($reportData, VariantConfig::title($this->variant)), 'BKP_Bank_'.$bulan.'_'.$tahun.'.xlsx');
 
         } catch (\Exception $e) {
             Log::error('Error generating Excel BKP Bank: '.$e->getMessage());
@@ -345,6 +351,14 @@ class BukuBankController extends Controller
             ->orderBy('tanggal_penarikan', 'asc')
             ->get();
 
+        // Ambil data setor tunai (pengembalian uang kas tunai ke rekening bank)
+        $setorTunais = ($this->SetorTunai)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+            ->whereMonth('tanggal_setor', '>=', $bulanAwal)
+            ->whereMonth('tanggal_setor', '<=', $bulanAkhir)
+            ->whereYear('tanggal_setor', $tahun)
+            ->orderBy('tanggal_setor', 'asc')
+            ->get();
+
         // Ambil data bunga bank
         $bungaRecords = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
             ->whereMonth('tanggal_transaksi', '>=', $bulanAwal)
@@ -404,33 +418,44 @@ class BukuBankController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        // Ambil data Pajak Disetor Non-Tunai bulan ini
-        $bkuPajakDisetorNonTunai = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-            ->with(['rekeningBelanja'])
-            ->where('is_bunga_record', false)
-            ->where('jenis_transaksi', 'non-tunai')
-            ->whereMonth('tanggal_lapor', '>=', $bulanAwal)
-            ->whereMonth('tanggal_lapor', '<=', $bulanAkhir)
-            ->whereYear('tanggal_lapor', $tahun)
-            ->whereNotNull('ntpn')
-            ->where(function ($query) {
-                $query->where('total_pajak', '>', 0)
-                    ->orWhere('total_pajak_daerah', '>', 0);
-            })
-            ->orderBy('tanggal_lapor', 'asc')
-            ->get();
+        // Ambil data Pajak Disetor Non-Tunai bulan ini (menghormati Setting Pajak)
+        $pajakSetting = app(RekapPajakSettingService::class);
+        $hidePajakBank = $pajakSetting->isHidePajakBkpBank();
+        $setorDateCol = $pajakSetting->setorPajakDateColumn();
+
+        $bkuPajakDisetorNonTunai = $hidePajakBank
+            ? collect()
+            : ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                ->with(['rekeningBelanja'])
+                ->where('is_bunga_record', false)
+                ->where('jenis_transaksi', 'non-tunai')
+                ->whereMonth($setorDateCol, '>=', $bulanAwal)
+                ->whereMonth($setorDateCol, '<=', $bulanAkhir)
+                ->whereYear($setorDateCol, $tahun)
+                ->whereNotNull('ntpn')
+                ->where(function ($query) {
+                    $query->where('total_pajak', '>', 0)
+                        ->orWhere('total_pajak_daerah', '>', 0);
+                })
+                ->orderBy($setorDateCol, 'asc')
+                ->get();
 
         // Calculate Totals within the range
-        $totalPajakDiterimaNonTunai = $belanjaNonTunaiList->sum(function ($b) {
-            return (float) ($b->total_pajak ?? 0) + (float) ($b->total_pajak_daerah ?? 0);
-        });
+        $totalPajakDiterimaNonTunai = $hidePajakBank
+            ? 0
+            : $belanjaNonTunaiList->sum(function ($b) {
+                return (float) ($b->total_pajak ?? 0) + (float) ($b->total_pajak_daerah ?? 0);
+            });
 
-        $totalPajakDisetorNonTunai = $bkuPajakDisetorNonTunai->sum(function ($b) {
-            return (float) ($b->total_pajak ?? 0) + (float) ($b->total_pajak_daerah ?? 0);
-        });
+        $totalPajakDisetorNonTunai = $hidePajakBank
+            ? 0
+            : $bkuPajakDisetorNonTunai->sum(function ($b) {
+                return (float) ($b->total_pajak ?? 0) + (float) ($b->total_pajak_daerah ?? 0);
+            });
 
         $totalPenerimaanDana = $penerimaanDanas->sum('jumlah_dana');
         $totalPenarikan = $penarikanTunais->sum('jumlah_penarikan');
+        $totalSetorTunai = $setorTunais->sum('jumlah_setor');
         $totalBunga = $bungaRecords->sum('bunga_bank');
         $totalPajakBunga = $bungaRecords->sum('pajak_bunga_bank');
         $totalSts = $stsRecords->sum('jumlah_bayar');
@@ -499,44 +524,46 @@ class BukuBankController extends Controller
                 ];
             }
 
-            // Baris Terima Pajak Pusat
-            if ($bnt->total_pajak > 0) {
-                $pct = $bnt->persen_pajak ? (float) $bnt->persen_pajak : '';
-                $uraianPajak = 'Terima Pajak '.($bnt->pajak ?? '').' '.$pct.'% '.$headerUraian;
+            if (! $hidePajakBank) {
+                // Baris Terima Pajak Pusat
+                if ($bnt->total_pajak > 0) {
+                    $pct = $bnt->persen_pajak ? (float) $bnt->persen_pajak : '';
+                    $uraianPajak = 'Terima Pajak '.($bnt->pajak ?? '').' '.$pct.'% '.$headerUraian;
 
-                $items[] = [
-                    'tanggal' => $bnt->tanggal_transaksi,
-                    'uraian' => $uraianPajak,
-                    'uraian_opsional' => null,
-                    'no_bukti' => $bnt->kode_masa_pajak ?? $noBukti,
-                    'kode_kegiatan' => '-',
-                    'kode_rekening' => '-',
-                    'penerimaan' => (float) $bnt->total_pajak,
-                    'pengeluaran' => 0,
-                    'type' => 'terima_pajak',
-                    'group_id' => $blockCounter,
-                    'sort_order' => 11,
-                ];
-            }
+                    $items[] = [
+                        'tanggal' => $bnt->tanggal_transaksi,
+                        'uraian' => $uraianPajak,
+                        'uraian_opsional' => null,
+                        'no_bukti' => $bnt->kode_masa_pajak ?? $noBukti,
+                        'kode_kegiatan' => '-',
+                        'kode_rekening' => '-',
+                        'penerimaan' => (float) $bnt->total_pajak,
+                        'pengeluaran' => 0,
+                        'type' => 'terima_pajak',
+                        'group_id' => $blockCounter,
+                        'sort_order' => 11,
+                    ];
+                }
 
-            // Baris Terima Pajak Daerah
-            if ($bnt->total_pajak_daerah > 0) {
-                $pct = $bnt->persen_pajak_daerah ? (float) $bnt->persen_pajak_daerah : '';
-                $uraianPajakDaerah = 'Terima Pajak Daerah '.($bnt->pajak_daerah ?? '').' '.$pct.'% '.$headerUraian;
+                // Baris Terima Pajak Daerah
+                if ($bnt->total_pajak_daerah > 0) {
+                    $pct = $bnt->persen_pajak_daerah ? (float) $bnt->persen_pajak_daerah : '';
+                    $uraianPajakDaerah = 'Terima Pajak Daerah '.($bnt->pajak_daerah ?? '').' '.$pct.'% '.$headerUraian;
 
-                $items[] = [
-                    'tanggal' => $bnt->tanggal_transaksi,
-                    'uraian' => $uraianPajakDaerah,
-                    'uraian_opsional' => null,
-                    'no_bukti' => '-',
-                    'kode_kegiatan' => '-',
-                    'kode_rekening' => '-',
-                    'penerimaan' => (float) $bnt->total_pajak_daerah,
-                    'pengeluaran' => 0,
-                    'type' => 'terima_pajak_daerah',
-                    'group_id' => $blockCounter,
-                    'sort_order' => 11,
-                ];
+                    $items[] = [
+                        'tanggal' => $bnt->tanggal_transaksi,
+                        'uraian' => $uraianPajakDaerah,
+                        'uraian_opsional' => null,
+                        'no_bukti' => '-',
+                        'kode_kegiatan' => '-',
+                        'kode_rekening' => '-',
+                        'penerimaan' => (float) $bnt->total_pajak_daerah,
+                        'pengeluaran' => 0,
+                        'type' => 'terima_pajak_daerah',
+                        'group_id' => $blockCounter,
+                        'sort_order' => 11,
+                    ];
+                }
             }
         }
 
@@ -555,7 +582,7 @@ class BukuBankController extends Controller
                 $uraianPajak = 'Setor Pajak '.($bku->pajak ?? '').' '.$pct.'% '.$headerUraian;
 
                 $items[] = [
-                    'tanggal' => $bku->tanggal_lapor,
+                    'tanggal' => $bku->{$setorDateCol},
                     'uraian' => $uraianPajak,
                     'uraian_opsional' => null,
                     'no_bukti' => $bku->ntpn ?? '-',
@@ -574,7 +601,7 @@ class BukuBankController extends Controller
                 $uraianPajakDaerah = 'Setor Pajak Daerah '.($bku->pajak_daerah ?? '').' '.$pct.'% '.$headerUraian;
 
                 $items[] = [
-                    'tanggal' => $bku->tanggal_lapor,
+                    'tanggal' => $bku->{$setorDateCol},
                     'uraian' => $uraianPajakDaerah,
                     'uraian_opsional' => null,
                     'no_bukti' => '-',
@@ -592,7 +619,7 @@ class BukuBankController extends Controller
         $hasSaldoAwalTahunLalu = false;
         foreach ($penerimaanDanas as $p) {
             // LOGIKA TAMBAHAN: Pisahkan saldo awal jika ada
-            if ($p->sumber_dana === 'Bosp Reguler Tahap 1' && $p->saldo_awal > 0) {
+            if (VariantConfig::isInitialCarryoverStage($this->variant, $p->sumber_dana) && $p->saldo_awal > 0) {
                 // Merge Saldo Awal Tahun Lalu into Saldo Awal Report
                 $saldoAwal += $p->saldo_awal;
                 $hasSaldoAwalTahunLalu = true;
@@ -624,6 +651,21 @@ class BukuBankController extends Controller
                 'type' => 'penarikan',
                 'group_id' => 0,
                 'sort_order' => 5,
+            ];
+        }
+
+        foreach ($setorTunais as $s) {
+            $items[] = [
+                'tanggal' => $s->tanggal_setor,
+                'uraian' => 'Setor Tunai',
+                'no_bukti' => '',
+                'kode_kegiatan' => '',
+                'kode_rekening' => '',
+                'penerimaan' => $s->jumlah_setor,
+                'pengeluaran' => 0,
+                'type' => 'setor_tunai',
+                'group_id' => 0,
+                'sort_order' => 6,
             ];
         }
 
@@ -670,7 +712,7 @@ class BukuBankController extends Controller
             ];
         }
 
-        $totalPenerimaan = $saldoAwal + $totalPenerimaanDana + $totalBunga + $totalPajakDiterimaNonTunai;
+        $totalPenerimaan = $saldoAwal + $totalPenerimaanDana + $totalSetorTunai + $totalBunga + $totalPajakDiterimaNonTunai;
         $totalPengeluaran = $totalPenarikan + $totalPajakBunga + $totalSts + $totalTrk + $totalBelanjaNonTunai + $totalPajakDisetorNonTunai;
         $saldoAkhir = $totalPenerimaan - $totalPengeluaran;
 
@@ -695,6 +737,7 @@ class BukuBankController extends Controller
                 'saldo_awal' => $saldoAwal,
                 'total_penerimaan_dana' => $totalPenerimaanDana,
                 'total_penarikan' => $totalPenarikan,
+                'total_setor_tunai' => $totalSetorTunai,
                 'total_bunga' => $totalBunga,
                 'total_pajak' => $totalPajakBunga,
                 'total_pajak_diterima' => $totalPajakDiterimaNonTunai,
@@ -721,10 +764,14 @@ class BukuBankController extends Controller
             'kepala_sekolah' => [
                 'nama' => $penganggaran->kepala_sekolah ?? $penganggaran->sekolah->nama_kepala_sekolah,
                 'nip' => $penganggaran->nip_kepala_sekolah ?? $penganggaran->sekolah->nip_kepala_sekolah,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
             ],
             'bendahara' => [
                 'nama' => $penganggaran->bendahara ?? $penganggaran->sekolah->nama_bendahara,
                 'nip' => $penganggaran->nip_bendahara ?? $penganggaran->sekolah->nip_bendahara,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
             ],
         ];
     }

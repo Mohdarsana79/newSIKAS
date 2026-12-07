@@ -18,7 +18,9 @@ import {
     Copy,
     Download,
     FileCheck2,
+    Loader2,
     Maximize2,
+    Mic,
     Minimize2,
     Minus,
     Printer,
@@ -26,7 +28,11 @@ import {
     RotateCcw,
     Scale,
     Send,
+    SlidersHorizontal,
     Sparkles,
+    Square,
+    Volume2,
+    VolumeX,
     X,
 } from 'lucide-react';
 import { ReactNode, useEffect, useRef, useState } from 'react';
@@ -36,6 +42,8 @@ import {
     CopilotAnalyticsChartCard,
     CopilotStagingDraftCard,
 } from './copilot/CopilotMessageCards';
+import CopilotVoiceSettingsBar from './copilot/CopilotVoiceSettingsBar';
+import { useCopilotVoice } from './copilot/useCopilotVoice';
 import type { ActionButton, Message, StagingDraft } from './copilot/types';
 
 export type { ActionButton };
@@ -112,6 +120,7 @@ const VARIANT_LABELS: Record<string, string> = {
     kinerja: 'BOSP Kinerja',
     silpa: 'SiLPA BOSP Reguler',
     kinerja_silpa: 'SiLPA BOSP Kinerja',
+    bosda: 'BOS Daerah',
 };
 
 function formatCurrentTime(): string {
@@ -171,15 +180,24 @@ export default function CopilotDrawer({
     const [messages, setMessages] = useState<Message[]>([]);
     const [inputMessage, setInputMessage] = useState('');
     const [isSending, setIsSending] = useState(false);
+    const [sendingStatus, setSendingStatus] = useState<'analyzing' | 'syncing_voice'>('analyzing');
     const [contextData, setContextData] = useState<{ has_api_key?: boolean } | null>(null);
     const [committingDraftIndex, setCommittingDraftIndex] = useState<number | null>(null);
     const [promptCategory, setPromptCategory] = useState<'guide' | 'finance'>('guide');
     const [confirmingClear, setConfirmingClear] = useState(false);
+    const [showVoiceSettings, setShowVoiceSettings] = useState(false);
     const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+
+    const voice = useCopilotVoice();
+    const autoSpeakRef = useRef(voice.autoSpeak);
+    autoSpeakRef.current = voice.autoSpeak;
 
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const revealPendingTextRef = useRef<(() => void) | null>(null);
+    const sendMessageRef = useRef<(textToSend?: string) => Promise<void>>(async () => {});
     const loadedStorageKeyRef = useRef<string | null>(null);
     const storageKey = `sikas_copilot_chat_${userId}_${variant}`;
 
@@ -233,18 +251,27 @@ export default function CopilotDrawer({
         }
     }, [messages, isOpen, isMinimized, isSending]);
 
-    // Tutup bar konfirmasi reset saat minimize/close
+    // Tutup bar konfirmasi reset, pengaturan suara, dan hentikan audio saat minimize/close;
+    // muat ulang konfigurasi Neural TTS saat drawer dibuka kembali
     useEffect(() => {
         if (!isOpen || isMinimized) {
             setConfirmingClear(false);
+            setShowVoiceSettings(false);
+            voice.stopSpeaking();
+            voice.stopListening();
+        } else {
+            void voice.refreshTtsConfig();
         }
-    }, [isOpen, isMinimized]);
+    }, [isOpen, isMinimized, voice.stopSpeaking, voice.stopListening, voice.refreshTtsConfig]);
 
-    // Cleanup timer salin saat unmount
+    // Cleanup timer salin & sinkronisasi suara saat unmount
     useEffect(() => {
         return () => {
             if (copyTimerRef.current) {
                 clearTimeout(copyTimerRef.current);
+            }
+            if (syncTimerRef.current) {
+                clearTimeout(syncTimerRef.current);
             }
         };
     }, []);
@@ -258,6 +285,7 @@ export default function CopilotDrawer({
     }, [inputMessage, isOpen, isMinimized]);
 
     const executeClearChat = () => {
+        voice.stopSpeaking();
         setMessages([]);
         try {
             localStorage.removeItem(storageKey);
@@ -295,6 +323,14 @@ export default function CopilotDrawer({
         setMessages(updatedMessages);
         setInputMessage('');
         setConfirmingClear(false);
+        voice.stopListening();
+        voice.stopSpeaking();
+        voice.clearSttError();
+        if (autoSpeakRef.current) {
+            // Pre-unlock AudioContext tepat saat klik Kirim / tekan Enter (user gesture)
+            voice.unlockAudio();
+        }
+        setSendingStatus('analyzing');
         setIsSending(true);
 
         try {
@@ -320,7 +356,41 @@ export default function CopilotDrawer({
                     action_buttons: response.data.action_buttons || undefined,
                     timestamp: replyTime,
                 };
-                setMessages([...updatedMessages, assistantMsg]);
+                const shouldSyncNeuralVoice =
+                    autoSpeakRef.current && voice.ttsSupported && voice.isNeuralProvider;
+
+                if (shouldSyncNeuralVoice) {
+                    // Sinkron Penuh: tahan bubble teks sampai audio benar-benar mulai berbunyi
+                    // sehingga teks dan suara muncul bersamaan persis (dengan tombol skip manual
+                    // dan pengaman anti-macet 18 detik untuk Edge/OpenAI atau 40 detik untuk Gemini).
+                    setSendingStatus('syncing_voice');
+                    const safetyMs = voice.ttsConfig.provider === 'gemini' ? 40000 : 18000;
+                    await new Promise<void>((resolve) => {
+                        let revealed = false;
+                        const revealOnce = () => {
+                            if (revealed) return;
+                            revealed = true;
+                            revealPendingTextRef.current = null;
+                            if (syncTimerRef.current) {
+                                clearTimeout(syncTimerRef.current);
+                                syncTimerRef.current = null;
+                            }
+                            setMessages([...updatedMessages, assistantMsg]);
+                            resolve();
+                        };
+
+                        revealPendingTextRef.current = revealOnce;
+                        syncTimerRef.current = setTimeout(revealOnce, safetyMs);
+                        voice.speakMessage(assistantMsg.id, assistantMsg.content, {
+                            onFirstAudioReady: revealOnce,
+                        });
+                    });
+                } else {
+                    setMessages([...updatedMessages, assistantMsg]);
+                    if (autoSpeakRef.current && voice.ttsSupported) {
+                        voice.speakMessage(assistantMsg.id, assistantMsg.content);
+                    }
+                }
             } else {
                 const errorMsg: Message = {
                     id: `ast_err_${Date.now()}`,
@@ -345,8 +415,10 @@ export default function CopilotDrawer({
             setMessages([...updatedMessages, errorMsg]);
         } finally {
             setIsSending(false);
+            setSendingStatus('analyzing');
         }
     };
+    sendMessageRef.current = handleSendMessage;
 
     const updateStagingCard = (
         messageIndex: number,
@@ -469,10 +541,62 @@ export default function CopilotDrawer({
                             </div>
 
                             <div className="flex shrink-0 items-center gap-1">
+                                {!isMinimized && voice.ttsSupported && (
+                                    <>
+                                        <button
+                                            type="button"
+                                            onClick={voice.toggleAutoSpeak}
+                                            title={
+                                                voice.autoSpeak
+                                                    ? 'Auto-Bicara Aktif (klik untuk mematikan)'
+                                                    : 'Aktifkan Auto-Bicara AI (Suara)'
+                                            }
+                                            aria-label={
+                                                voice.autoSpeak
+                                                    ? 'Matikan Auto-Bicara AI'
+                                                    : 'Aktifkan Auto-Bicara AI'
+                                            }
+                                            aria-pressed={voice.autoSpeak}
+                                            className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+                                                voice.autoSpeak
+                                                    ? 'border-lime-400/50 bg-lime-400/20 text-lime-300 shadow-sm hover:bg-lime-400/30'
+                                                    : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/15 hover:text-white'
+                                            }`}
+                                        >
+                                            {voice.autoSpeak ? (
+                                                <Volume2 className={`h-3.5 w-3.5 ${voice.isSpeaking ? 'animate-pulse' : ''}`} />
+                                            ) : (
+                                                <VolumeX className="h-3.5 w-3.5" />
+                                            )}
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setShowVoiceSettings((prev) => !prev);
+                                                setConfirmingClear(false);
+                                            }}
+                                            title="Pengaturan Suara AI"
+                                            aria-label="Pengaturan Suara AI"
+                                            aria-expanded={showVoiceSettings}
+                                            className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
+                                                showVoiceSettings
+                                                    ? 'border-brand-300/50 bg-brand-500/30 text-white'
+                                                    : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/15 hover:text-white'
+                                            }`}
+                                        >
+                                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                                        </button>
+                                    </>
+                                )}
+
                                 {!isMinimized && messages.length > 0 && (
                                     <button
                                         type="button"
-                                        onClick={() => setConfirmingClear((prev) => !prev)}
+                                        onClick={() => {
+                                            setConfirmingClear((prev) => !prev);
+                                            setShowVoiceSettings(false);
+                                        }}
                                         title="Mulai Obrolan Baru"
                                         aria-label="Mulai Obrolan Baru"
                                         className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border transition ${
@@ -537,6 +661,52 @@ export default function CopilotDrawer({
                             </div>
                         </div>
                     </div>
+
+                    {/* Panel Inline Pengaturan Suara (TTS) */}
+                    {!isMinimized && showVoiceSettings && voice.ttsSupported && (
+                        <CopilotVoiceSettingsBar
+                            ttsConfig={voice.ttsConfig}
+                            isNeuralProvider={voice.isNeuralProvider}
+                            neuralVoiceId={voice.neuralVoiceId}
+                            voiceStyle={voice.voiceStyle}
+                            voiceURI={voice.voiceURI}
+                            rate={voice.rate}
+                            voiceOptions={voice.voiceOptions}
+                            hasNaturalIndonesianVoice={voice.hasNaturalIndonesianVoice}
+                            isPlayingSample={voice.speakingMessageId === '__sample__'}
+                            isSynthesizingSample={voice.synthesizingMessageId === '__sample__'}
+                            onChangeNeuralVoiceId={voice.setNeuralVoiceId}
+                            onChangeVoiceStyle={voice.setVoiceStyle}
+                            onChangeVoiceURI={voice.setVoiceURI}
+                            onChangeRate={voice.setRate}
+                            onToggleSample={() => {
+                                if (
+                                    voice.speakingMessageId === '__sample__' ||
+                                    voice.synthesizingMessageId === '__sample__'
+                                ) {
+                                    voice.stopSpeaking();
+                                } else {
+                                    voice.speakSample();
+                                }
+                            }}
+                            onClose={() => setShowVoiceSettings(false)}
+                        />
+                    )}
+
+                    {/* Notifikasi Fallback / Info Neural TTS */}
+                    {!isMinimized && voice.ttsNotice && (
+                        <div className="flex items-center justify-between gap-2 border-b border-amber-200/80 bg-amber-50/90 px-4 py-1.5 text-[10.5px] font-semibold text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-200">
+                            <span>{voice.ttsNotice}</span>
+                            <button
+                                type="button"
+                                onClick={voice.clearTtsNotice}
+                                aria-label="Tutup notifikasi suara"
+                                className="rounded-md p-0.5 hover:bg-amber-200/50 dark:hover:bg-amber-400/20"
+                            >
+                                <X className="h-3 w-3" />
+                            </button>
+                        </div>
+                    )}
 
                     {/* Inline Konfirmasi Reset Obrolan */}
                     {!isMinimized && confirmingClear && (
@@ -754,26 +924,73 @@ export default function CopilotDrawer({
                                                         {msg.timestamp}
                                                     </span>
                                                     {!isUser && (
-                                                        <button
-                                                            type="button"
-                                                            onClick={() => handleCopyMessage(msg)}
-                                                            aria-label={isCopied ? 'Jawaban tersalin' : 'Salin jawaban AI'}
-                                                            className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[9.5px] font-bold text-slate-400 transition hover:bg-slate-200/60 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200"
-                                                        >
-                                                            {isCopied ? (
-                                                                <>
-                                                                    <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-300" />
-                                                                    <span className="text-emerald-600 dark:text-emerald-300">
-                                                                        Tersalin!
-                                                                    </span>
-                                                                </>
-                                                            ) : (
-                                                                <>
-                                                                    <Copy className="h-3 w-3" />
-                                                                    <span>Salin</span>
-                                                                </>
+                                                        <>
+                                                            {voice.ttsSupported && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => {
+                                                                        if (
+                                                                            voice.speakingMessageId === msg.id ||
+                                                                            voice.synthesizingMessageId === msg.id
+                                                                        ) {
+                                                                            voice.stopSpeaking();
+                                                                        } else {
+                                                                            voice.speakMessage(msg.id, msg.content);
+                                                                        }
+                                                                    }}
+                                                                    aria-label={
+                                                                        voice.synthesizingMessageId === msg.id
+                                                                            ? 'Batalkan pembuatan audio'
+                                                                            : voice.speakingMessageId === msg.id
+                                                                              ? 'Hentikan pembacaan suara'
+                                                                              : 'Bacakan jawaban AI'
+                                                                    }
+                                                                    className={`inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[9.5px] font-bold transition ${
+                                                                        voice.speakingMessageId === msg.id ||
+                                                                        voice.synthesizingMessageId === msg.id
+                                                                            ? 'bg-lime-400/20 text-emerald-700 dark:bg-lime-400/15 dark:text-lime-300'
+                                                                            : 'text-slate-400 hover:bg-slate-200/60 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200'
+                                                                    }`}
+                                                                >
+                                                                    {voice.synthesizingMessageId === msg.id ? (
+                                                                        <>
+                                                                            <Loader2 className="h-3 w-3 animate-spin" />
+                                                                            <span>Menyiapkan...</span>
+                                                                        </>
+                                                                    ) : voice.speakingMessageId === msg.id ? (
+                                                                        <>
+                                                                            <Square className="h-2.5 w-2.5 fill-current animate-pulse" />
+                                                                            <span>Hentikan</span>
+                                                                        </>
+                                                                    ) : (
+                                                                        <>
+                                                                            <Volume2 className="h-3 w-3" />
+                                                                            <span>Bacakan</span>
+                                                                        </>
+                                                                    )}
+                                                                </button>
                                                             )}
-                                                        </button>
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleCopyMessage(msg)}
+                                                                aria-label={isCopied ? 'Jawaban tersalin' : 'Salin jawaban AI'}
+                                                                className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 text-[9.5px] font-bold text-slate-400 transition hover:bg-slate-200/60 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-slate-200"
+                                                            >
+                                                                {isCopied ? (
+                                                                    <>
+                                                                        <Check className="h-3 w-3 text-emerald-500 dark:text-emerald-300" />
+                                                                        <span className="text-emerald-600 dark:text-emerald-300">
+                                                                            Tersalin!
+                                                                        </span>
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        <Copy className="h-3 w-3" />
+                                                                        <span>Salin</span>
+                                                                    </>
+                                                                )}
+                                                            </button>
+                                                        </>
                                                     )}
                                                 </div>
                                             </div>
@@ -794,8 +1011,19 @@ export default function CopilotDrawer({
                                                 <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-brand-400" />
                                             </span>
                                             <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                                                SIKAS AI sedang menganalisis...
+                                                {sendingStatus === 'syncing_voice'
+                                                    ? 'Menyiapkan suara & jawaban...'
+                                                    : 'SIKAS AI sedang menganalisis...'}
                                             </span>
+                                            {sendingStatus === 'syncing_voice' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => revealPendingTextRef.current?.()}
+                                                    className="ml-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-extrabold text-slate-600 transition hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10"
+                                                >
+                                                    Tampilkan teks dulu
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 )}
@@ -804,6 +1032,48 @@ export default function CopilotDrawer({
 
                             {/* Input Composer Neo-Bento */}
                             <div className="border-t border-slate-100 bg-white/95 p-3 backdrop-blur-sm dark:border-white/10 dark:bg-[#15131F]">
+                                {voice.isListening && (
+                                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200/80 bg-rose-50/90 px-3 py-1.5 text-[10.5px] font-bold text-rose-700 dark:border-rose-400/25 dark:bg-rose-500/15 dark:text-rose-200">
+                                        <span className="inline-flex items-center gap-2">
+                                            <span className="h-2 w-2 animate-ping rounded-full bg-rose-500" />
+                                            <span>
+                                                Mendengarkan... jeda 3,5 detik otomatis kirim
+                                            </span>
+                                        </span>
+                                        <div className="flex items-center gap-1.5">
+                                            <button
+                                                type="button"
+                                                onClick={voice.stopListening}
+                                                className="rounded-lg border border-rose-200 bg-white px-2 py-0.5 text-[10px] font-extrabold text-rose-700 hover:bg-rose-100 dark:border-rose-400/30 dark:bg-white/10 dark:text-rose-200 dark:hover:bg-white/20"
+                                            >
+                                                Batal
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={voice.finishListeningAndSend}
+                                                disabled={!inputMessage.trim()}
+                                                className="rounded-lg bg-rose-500 px-2 py-0.5 text-[10px] font-extrabold text-white hover:bg-rose-600 disabled:opacity-40"
+                                            >
+                                                Kirim Sekarang
+                                            </button>
+                                        </div>
+                                    </div>
+                                )}
+
+                                {!voice.isListening && voice.sttError && (
+                                    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-200/80 bg-amber-50/90 px-3 py-1.5 text-[10.5px] font-semibold text-amber-800 dark:border-amber-400/25 dark:bg-amber-500/15 dark:text-amber-200">
+                                        <span>{voice.sttError}</span>
+                                        <button
+                                            type="button"
+                                            onClick={voice.clearSttError}
+                                            aria-label="Tutup pesan mikrofon"
+                                            className="shrink-0 rounded p-0.5 hover:bg-amber-200/50 dark:hover:bg-white/10"
+                                        >
+                                            <X className="h-3 w-3" />
+                                        </button>
+                                    </div>
+                                )}
+
                                 <form
                                     onSubmit={(e) => {
                                         e.preventDefault();
@@ -823,10 +1093,51 @@ export default function CopilotDrawer({
                                                 void handleSendMessage();
                                             }
                                         }}
-                                        placeholder="Ketik instruksi belanja, tanya pajak, atau panduan SIKAS..."
+                                        placeholder={
+                                            voice.isListening
+                                                ? 'Sedang mendengarkan suara Anda...'
+                                                : 'Ketik atau klik mikrofon untuk bertanya ke SIKAS AI...'
+                                        }
                                         disabled={isSending}
                                         className="sikas-scroll max-h-28 flex-1 resize-none border-0 bg-transparent py-1.5 text-[12px] font-semibold text-slate-800 placeholder:font-medium placeholder:text-slate-400 focus:outline-none focus:ring-0 disabled:opacity-60 dark:text-white dark:placeholder:text-slate-500"
                                     />
+                                    {voice.sttSupported && (
+                                        <button
+                                            type="button"
+                                            disabled={isSending}
+                                            onClick={() =>
+                                                voice.toggleListening(
+                                                    inputMessage,
+                                                    (combined) => setInputMessage(combined),
+                                                    (finalText) => {
+                                                        void sendMessageRef.current(finalText);
+                                                    },
+                                                )
+                                            }
+                                            title={
+                                                voice.isListening
+                                                    ? 'Selesai & kirim pesan suara sekarang'
+                                                    : 'Bicara ke SIKAS AI (jeda 3,5 detik otomatis kirim)'
+                                            }
+                                            aria-label={
+                                                voice.isListening
+                                                    ? 'Selesai dan kirim pesan suara'
+                                                    : 'Mulai bicara ke SIKAS AI'
+                                            }
+                                            aria-pressed={voice.isListening}
+                                            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                                                voice.isListening
+                                                    ? 'animate-pulse border-rose-400 bg-rose-500 text-white shadow-sm hover:bg-rose-600'
+                                                    : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                                            }`}
+                                        >
+                                            {voice.isListening ? (
+                                                <Square className="h-3.5 w-3.5 fill-current" />
+                                            ) : (
+                                                <Mic className="h-4 w-4" />
+                                            )}
+                                        </button>
+                                    )}
                                     <button
                                         type="submit"
                                         disabled={isSending || !inputMessage.trim()}

@@ -12,6 +12,7 @@ import EmptyState from '@/Components/ui/EmptyState';
 import IconTile from '@/Components/ui/IconTile';
 import Surface from '@/Components/ui/Surface';
 import { router, useForm } from '@inertiajs/react';
+import usePermission from '@/Hooks/usePermission';
 import axios from 'axios';
 import React, { useEffect, useState } from 'react';
 
@@ -31,7 +32,7 @@ interface BukuKasUmum {
 }
 
 export interface DokumenBkuTabProps {
-    variantKey: 'reguler' | 'silpa' | 'kinerja' | 'kinerja_silpa';
+    variantKey: 'reguler' | 'silpa' | 'kinerja' | 'kinerja_silpa' | 'bosda';
     penganggarans: { id: number; tahun_anggaran: string }[];
     penganggaranFk: string;
     bkuFk: string;
@@ -67,6 +68,8 @@ export default function DokumenBkuTab({
     storeRouteName,
     destroyRouteName,
 }: DokumenBkuTabProps) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('dokumen');
     const [selectedTahun, setSelectedTahun] = useState<string>('');
     const [selectedBulan, setSelectedBulan] = useState<string>('');
     const [search, setSearch] = useState('');
@@ -124,6 +127,7 @@ export default function DokumenBkuTab({
     };
 
     const openAddModal = (bku: BukuKasUmum) => {
+        if (!canWrite) return;
         setSelectedBku(bku);
         setData({
             [penganggaranFk]: selectedTahun,
@@ -142,6 +146,7 @@ export default function DokumenBkuTab({
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         post(route(storeRouteName), {
             preserveScroll: true,
             onSuccess: () => {
@@ -155,6 +160,7 @@ export default function DokumenBkuTab({
     const [deleteId, setDeleteId] = useState<number | null>(null);
 
     const openDeleteModal = (id: number) => {
+        if (!canWrite) return;
         setDeleteId(id);
         setIsDeleteModalOpen(true);
     };
@@ -165,6 +171,7 @@ export default function DokumenBkuTab({
     };
 
     const confirmDelete = () => {
+        if (!canWrite) return;
         if (deleteId) {
             router.delete(route(destroyRouteName, deleteId), {
                 onSuccess: () => {
@@ -198,6 +205,7 @@ export default function DokumenBkuTab({
                 onPageChange={handlePageChange}
                 onOpenAddModal={openAddModal}
                 onOpenDeleteModal={openDeleteModal}
+                canWrite={canWrite}
             />
 
             {/* Tampilan Desktop Neo-Bento (>= md) */}
@@ -421,21 +429,25 @@ export default function DokumenBkuTab({
                                                                 >
                                                                     Lihat
                                                                 </a>
-                                                                <button
-                                                                    onClick={() => openDeleteModal(item.dokumen!.id)}
-                                                                    className="inline-flex items-center gap-1 rounded-xl bg-pastel-rose px-2.5 py-1.5 text-[9.5px] font-extrabold text-rose-500 ring-1 ring-rose-500/15 transition hover:-translate-y-0.5 hover:bg-rose-500/15 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-400/20 dark:hover:bg-rose-500/20"
-                                                                >
-                                                                    Hapus
-                                                                </button>
+                                                                {canWrite && (
+                                                                    <button
+                                                                        onClick={() => openDeleteModal(item.dokumen!.id)}
+                                                                        className="inline-flex items-center gap-1 rounded-xl bg-pastel-rose px-2.5 py-1.5 text-[9.5px] font-extrabold text-rose-500 ring-1 ring-rose-500/15 transition hover:-translate-y-0.5 hover:bg-rose-500/15 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-400/20 dark:hover:bg-rose-500/20"
+                                                                    >
+                                                                        Hapus
+                                                                    </button>
+                                                                )}
                                                             </>
                                                         ) : (
-                                                            (item.uraian_opsional || item.uraian) && (
+                                                            canWrite && (item.uraian_opsional || item.uraian) ? (
                                                                 <button
                                                                     onClick={() => openAddModal(item)}
                                                                     className="inline-flex items-center gap-1 rounded-xl bg-lime-400 px-2.5 py-1.5 text-[9.5px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300 dark:bg-lime-400 dark:text-slate-950"
                                                                 >
                                                                     Tambah
                                                                 </button>
+                                                            ) : (
+                                                                <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">-</span>
                                                             )
                                                         )}
                                                     </div>
@@ -451,6 +463,7 @@ export default function DokumenBkuTab({
             </div>
 
             {/* Modal Tambah Dokumen (Neo-Bento Desktop & Android Bottom Sheet) */}
+            {canWrite && (
             <Modal show={isModalOpen} onClose={closeModal} maxWidth="lg">
                 <div className="flex flex-col">
                     <div className="flex items-start gap-3 border-b border-slate-100 px-4 py-3.5 dark:border-white/10 sm:px-5 sm:py-4">
@@ -579,8 +592,10 @@ export default function DokumenBkuTab({
                     </form>
                 </div>
             </Modal>
+            )}
 
             {/* Delete Confirmation Modal */}
+            {canWrite && (
             <Modal show={isDeleteModalOpen} onClose={closeDeleteModal} maxWidth="md">
                 <div className="flex flex-col">
                     <div className="flex items-start gap-3 px-4 pt-5 sm:px-5">
@@ -624,6 +639,7 @@ export default function DokumenBkuTab({
                     </div>
                 </div>
             </Modal>
+            )}
         </>
     );
 }

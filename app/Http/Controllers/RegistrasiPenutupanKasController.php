@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Models\Penganggaran;
 use App\Models\SekolahProfile;
 use App\Services\BukuKasService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -215,6 +216,10 @@ class RegistrasiPenutupanKasController extends Controller
                 'namaKepalaSekolah' => $penganggaran->kepala_sekolah ?? '-',
                 'nipBendahara' => $penganggaran->nip_bendahara ?? '-',
                 'nipKepalaSekolah' => $penganggaran->nip_kepala_sekolah ?? '-',
+                'jenisNipBendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenisNipBendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                 'kecamatan' => $penganggaran->sekolah->kecamatan ?? '-',
             ];
 
@@ -343,6 +348,10 @@ class RegistrasiPenutupanKasController extends Controller
                     'namaKepalaSekolah' => $penganggaran->kepala_sekolah ?? '-',
                     'nipBendahara' => $penganggaran->nip_bendahara ?? '-',
                     'nipKepalaSekolah' => $penganggaran->nip_kepala_sekolah ?? '-',
+                    'jenisNipBendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                    'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                    'jenisNipBendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                    'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                     'tanggal_cetak_format' => $tanggalPenutupan,
                     'kecamatan' => $penganggaran->sekolah->kecamatan ?? '-',
                 ];
@@ -370,7 +379,7 @@ class RegistrasiPenutupanKasController extends Controller
                 'isHtml5ParserEnabled' => true,
                 'isRemoteEnabled' => true,
                 'isPhpEnabled' => true,
-                'chroot' => realpath(base_path()),
+                'chroot' => app(\App\Services\ExternalStorageService::class)->dompdfChrootPaths(),
             ]);
             $filename = "BKP_Registrasi_{$bulanInput}_{$tahun}.pdf";
 

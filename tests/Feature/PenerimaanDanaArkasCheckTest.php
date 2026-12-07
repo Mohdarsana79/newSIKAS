@@ -285,4 +285,147 @@ class PenerimaanDanaArkasCheckTest extends TestCase
                 ->where('sumberDanaTahap2', null)
             );
     }
+
+    public function test_check_arkas_ignores_silpa_stage_zero_and_explains_zero_amount_tahap2(): void
+    {
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $sekolah = $this->createSekolah();
+        $penganggaran = $this->createPenganggaran(Penganggaran::class, $sekolah, 2025);
+
+        $mock = Mockery::mock(ArkasEngineService::class);
+        $mock->shouldReceive('runScriptRaw')
+            ->once()
+            ->with('check_penerimaan.py', ['2025', '1'], 30)
+            ->andReturn([
+                'status' => 'success',
+                'exists' => true,
+                'tahun' => 2025,
+                'sumber_dana_id' => 1,
+                'sumber_dana' => 'BOS Reguler',
+                'saldo_awal' => 51850000.0,
+                'tanggal_saldo_awal' => '2025-01-01',
+                'items' => [
+                    [
+                        'tahap' => 0,
+                        'jenis' => 'silpa',
+                        'tanggal_terima' => '2025-01-02',
+                        'jumlah_dana' => 51850000.0,
+                        'uraian' => 'Salur BOS Reguler Tahap 0 2025',
+                        'source' => 'salur',
+                    ],
+                    [
+                        'tahap' => 1,
+                        'tanggal_terima' => '2025-01-21',
+                        'jumlah_dana' => 51850000.0,
+                        'uraian' => 'Terima Dana BOSP Tahap 1 2025',
+                        'source' => 'bku',
+                    ],
+                ],
+                'zero_amount_stages' => [
+                    [
+                        'tahap' => 2,
+                        'tanggal_terima' => '2025-10-28',
+                        'jumlah_dana' => 0.0,
+                        'uraian' => 'Terima Dana BOSP Tahap 2 2025',
+                        'source' => 'bku',
+                    ],
+                ],
+            ]);
+        $this->app->instance(ArkasEngineService::class, $mock);
+
+        $this->actingAs($bendahara)
+            ->getJson("/penerimaan-dana/check-arkas/{$penganggaran->id}")
+            ->assertOk()
+            ->assertJsonPath('status', 'success')
+            ->assertJsonPath('exists', true)
+            ->assertJsonPath('saldo_awal', 51850000)
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.tahap', 1)
+            ->assertJsonPath('items.0.sumber_dana', 'Bosp Reguler Tahap 1')
+            ->assertJsonPath('items.0.saldo_awal', 51850000)
+            ->assertJsonCount(1, 'zero_amount_stages')
+            ->assertJsonPath('zero_amount_stages.0.tahap', 2)
+            ->assertJsonPath('zero_amount_stages.0.sumber_dana', 'Bosp Reguler Tahap 2')
+            ->assertJsonCount(1, 'info_notes')
+            ->assertJsonPath('info_notes.0', fn (string $note) => str_contains($note, 'Bosp Reguler Tahap 2')
+                && str_contains($note, 'Rp 0')
+                && str_contains($note, '51.850.000'));
+    }
+
+    public function test_penatausahaan_index_unlocks_tahap_2_automatically_when_tahap_1_plus_saldo_awal_meets_pagu(): void
+    {
+        $this->withoutVite();
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $sekolah = $this->createSekolah();
+        $penganggaran = $this->createPenganggaran(Penganggaran::class, $sekolah, 2025);
+        $penganggaran->update(['pagu_anggaran' => 103700000]);
+
+        PenerimaanDana::create([
+            'penganggaran_id' => $penganggaran->id,
+            'sumber_dana' => 'Bosp Reguler Tahap 1',
+            'tanggal_terima' => '2025-01-21',
+            'jumlah_dana' => 51850000,
+            'saldo_awal' => 51850000,
+            'tanggal_saldo_awal' => '2025-01-02',
+        ]);
+
+        $this->actingAs($bendahara)
+            ->get('/penatausahaan')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Penatausahaan/Index')
+                ->where('penganggaranList.0.has_tahap_2', true)
+            );
+    }
+
+    public function test_penatausahaan_index_keeps_tahap_2_locked_when_total_funds_below_pagu_and_no_tahap_2_record(): void
+    {
+        $this->withoutVite();
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $sekolah = $this->createSekolah();
+        $penganggaran = $this->createPenganggaran(Penganggaran::class, $sekolah, 2026);
+        $penganggaran->update(['pagu_anggaran' => 137860000]);
+
+        PenerimaanDana::create([
+            'penganggaran_id' => $penganggaran->id,
+            'sumber_dana' => 'Bosp Reguler Tahap 1',
+            'tanggal_terima' => '2026-01-20',
+            'jumlah_dana' => 68930000,
+            'saldo_awal' => 3283917,
+            'tanggal_saldo_awal' => '2026-01-02',
+        ]);
+
+        $this->actingAs($bendahara)
+            ->get('/penatausahaan')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Penatausahaan/Index')
+                ->where('penganggaranList.0.has_tahap_2', false)
+            );
+    }
+
+    public function test_penerimaan_dana_store_allows_zero_jumlah_dana(): void
+    {
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $sekolah = $this->createSekolah();
+        $penganggaran = $this->createPenganggaran(Penganggaran::class, $sekolah, 2025);
+        $penganggaran->update(['pagu_anggaran' => 103700000]);
+
+        $this->actingAs($bendahara)
+            ->post('/penerimaan-dana', [
+                'penganggaran_id' => $penganggaran->id,
+                'sumber_dana' => 'Bosp Reguler Tahap 2',
+                'tanggal_terima' => '2025-07-01',
+                'jumlah_dana' => 'Rp 0',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success');
+
+        $this->assertDatabaseHas('penerimaan_danas', [
+            'penganggaran_id' => $penganggaran->id,
+            'sumber_dana' => 'Bosp Reguler Tahap 2',
+            'jumlah_dana' => 0,
+        ]);
+    }
 }

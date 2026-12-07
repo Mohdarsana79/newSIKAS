@@ -33,7 +33,9 @@ import IconTile from '@/Components/ui/IconTile';
 import { SkeletonRows } from '@/Components/ui/Skeleton';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
+import TokoPenerimaToggle from '@/Components/ui/TokoPenerimaToggle';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 
 // Check if route is defined globally (Ziggy)
 declare const route: (name: string, params?: any, absolute?: boolean) => string;
@@ -81,10 +83,21 @@ interface YearData {
 
 export default function TabReguler({ auth }: { auth: any }) {
     const vroute = useVariantRoute();
-    const pageAuth = usePage<any>().props?.auth ?? auth;
-    const canManageTemplates =
-        pageAuth?.permissions?.modules?.kwitansi === 'write' ||
-        (pageAuth?.permissions == null && Boolean(pageAuth?.user?.is_bendahara));
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('kwitansi');
+    const pageProps = usePage<any>().props;
+    const canManageTemplates = canWrite;
+
+    const [showTokoPenerima, setShowTokoPenerima] = useState<boolean>(() =>
+        Boolean(pageProps?.showTokoPenerima),
+    );
+    const [savingTokoPenerima, setSavingTokoPenerima] = useState(false);
+
+    useEffect(() => {
+        if (typeof pageProps?.showTokoPenerima === 'boolean') {
+            setShowTokoPenerima(pageProps.showTokoPenerima);
+        }
+    }, [pageProps?.showTokoPenerima]);
 
     const [kwitansis, setKwitansis] = useState<KwitansiData[]>([]);
     const [loading, setLoading] = useState(true);
@@ -257,6 +270,7 @@ export default function TabReguler({ auth }: { auth: any }) {
     // --- Modal Handlers ---
 
     const startGenerateBatch = () => {
+        if (!canWrite) return;
         const initialYear = filters.tahun || (availableYears.length > 0 ? availableYears[0].id.toString() : '');
         setGenerateYear(initialYear);
         setGenerateResult(null);
@@ -270,6 +284,7 @@ export default function TabReguler({ auth }: { auth: any }) {
     // ...
 
     const processGenerateBatch = async () => {
+        if (!canWrite) return;
         setProcessing(true);
         setProgress(0);
         setProgressStatus('Memulai proses...');
@@ -351,12 +366,14 @@ export default function TabReguler({ auth }: { auth: any }) {
     };
 
     const startDeleteAll = () => {
+        if (!canWrite) return;
         setDeleteError('');
         setConfirmingDeleteAll(true);
     };
 
     const processDeleteAll = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
 
         setProcessing(true);
         try {
@@ -452,8 +469,46 @@ export default function TabReguler({ auth }: { auth: any }) {
         }
     };
 
+    const handleToggleTokoPenerima = async (next: boolean) => {
+        if (!canWrite) return;
+        setSavingTokoPenerima(true);
+        try {
+            const { data } = await axios.post(vroute('api.kwitansi.print-settings.save'), {
+                show_toko_penerima: next,
+            });
+            if (data.success) {
+                const updated = Boolean(data.data?.show_toko_penerima ?? next);
+                setShowTokoPenerima(updated);
+                window.dispatchEvent(
+                    new CustomEvent('toast-notification', {
+                        detail: {
+                            message:
+                                data.message ||
+                                (updated
+                                    ? 'Nama toko dan penerima pada PDF Kwitansi diaktifkan.'
+                                    : 'Nama toko dan penerima pada PDF Kwitansi dinonaktifkan.'),
+                            type: 'success',
+                        },
+                    }),
+                );
+            }
+        } catch {
+            window.dispatchEvent(
+                new CustomEvent('toast-notification', {
+                    detail: {
+                        message: 'Gagal menyimpan pengaturan tampilan nama toko dan penerima.',
+                        type: 'error',
+                    },
+                }),
+            );
+        } finally {
+            setSavingTokoPenerima(false);
+        }
+    };
+
     const handlePreviewClick = (url: string) => {
-        setPreviewUrl(url);
+        const sep = url.includes('?') ? '&' : '?';
+        setPreviewUrl(`${url}${sep}v=${showTokoPenerima ? '1' : '0'}_${Date.now()}`);
         setShowPreviewModal(true);
     };
 
@@ -481,10 +536,20 @@ export default function TabReguler({ auth }: { auth: any }) {
                 onResetFilters={handleReset}
                 onPageChange={(page) => fetchData(page)}
                 customTemplatesCount={customTemplates.length}
+                headerExtraSlot={
+                    <TokoPenerimaToggle
+                        checked={showTokoPenerima}
+                        onChange={handleToggleTokoPenerima}
+                        disabled={!canManageTemplates}
+                        loading={savingTokoPenerima}
+                        className="w-full justify-between"
+                    />
+                }
                 onOpenGenerate={startGenerateBatch}
-                onOpenTemplates={() => setShowTemplateModal(true)}
+                onOpenTemplates={canManageTemplates || customTemplates.length > 0 ? () => setShowTemplateModal(true) : undefined}
                 onOpenDownloadAll={startDownloadAll}
                 onOpenDeleteAll={startDeleteAll}
+                canWrite={canWrite}
                 buildItemActions={(item) => [
                     {
                         id: 'preview-1',
@@ -551,31 +616,37 @@ export default function TabReguler({ auth }: { auth: any }) {
                                 </div>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
-                                <button onClick={startGenerateBatch} disabled={stats.available === 0} className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-[11px] font-extrabold transition ${stats.available === 0 ? 'cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-600' : 'bg-lime-400 text-slate-950 shadow-lime hover:-translate-y-0.5 hover:bg-lime-300'}`}>
-                                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
-                                    Generate Otomatis
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setShowTemplateModal(true)}
-                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-brand-500/20 bg-pastel-lavender/80 px-3.5 py-2.5 text-[11px] font-extrabold text-brand-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-pastel-lavender dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
-                                >
-                                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                                    Template Kustom
-                                    {customTemplates.length > 0 && (
-                                        <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[9.5px] font-black text-white dark:bg-lime-400 dark:text-slate-950">
-                                            {customTemplates.length}
-                                        </span>
-                                    )}
-                                </button>
+                                {canWrite && (
+                                    <button onClick={startGenerateBatch} disabled={stats.available === 0} className={`inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-[11px] font-extrabold transition ${stats.available === 0 ? 'cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-600' : 'bg-lime-400 text-slate-950 shadow-lime hover:-translate-y-0.5 hover:bg-lime-300'}`}>
+                                        <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                                        Generate Otomatis
+                                    </button>
+                                )}
+                                {(canManageTemplates || customTemplates.length > 0) && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowTemplateModal(true)}
+                                        className="inline-flex items-center gap-1.5 rounded-2xl border border-brand-500/20 bg-pastel-lavender/80 px-3.5 py-2.5 text-[11px] font-extrabold text-brand-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-pastel-lavender dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+                                    >
+                                        <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                        Template Kustom
+                                        {customTemplates.length > 0 && (
+                                            <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[9.5px] font-black text-white dark:bg-lime-400 dark:text-slate-950">
+                                                {customTemplates.length}
+                                            </span>
+                                        )}
+                                    </button>
+                                )}
                                 <button onClick={startDownloadAll} className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-900 px-3.5 py-2.5 text-[11px] font-extrabold text-white shadow-pill transition hover:-translate-y-0.5 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100">
                                     <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                                     Download All
                                 </button>
-                                <button onClick={startDeleteAll} className="inline-flex items-center gap-1.5 rounded-2xl border border-rose-200 bg-pastel-rose px-3.5 py-2.5 text-[11px] font-extrabold text-rose-600 transition hover:-translate-y-0.5 hover:bg-rose-100 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15">
-                                    <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                                    Hapus Semua
-                                </button>
+                                {canWrite && (
+                                    <button onClick={startDeleteAll} className="inline-flex items-center gap-1.5 rounded-2xl border border-rose-200 bg-pastel-rose px-3.5 py-2.5 text-[11px] font-extrabold text-rose-600 transition hover:-translate-y-0.5 hover:bg-rose-100 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15">
+                                        <svg className="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                        Hapus Semua
+                                    </button>
+                                )}
                             </div>
                         </div>
                     </Surface>
@@ -634,7 +705,19 @@ export default function TabReguler({ auth }: { auth: any }) {
                                 </svg>
                             </IconTile>
                         }
-                        actions={<StatusBadge tone="info" dot={false} className="text-sikas-num">{stats.total}</StatusBadge>}
+                        actions={
+                            <div className="flex flex-wrap items-center justify-end gap-2">
+                                <TokoPenerimaToggle
+                                    checked={showTokoPenerima}
+                                    onChange={handleToggleTokoPenerima}
+                                    disabled={!canManageTemplates}
+                                    loading={savingTokoPenerima}
+                                />
+                                <StatusBadge tone="info" dot={false} className="text-sikas-num">
+                                    {stats.total}
+                                </StatusBadge>
+                            </div>
+                        }
                         contentClassName="bento-table-wrapper mx-4 mb-4"
                         footer={
                             <>
@@ -819,6 +902,7 @@ export default function TabReguler({ auth }: { auth: any }) {
             </div>
 
             {/* Modal Generate Batch */}
+            {canWrite && (
             <Modal show={confirmingBatchGenerate} onClose={closeModal} maxWidth="lg" panelClassName="!overflow-visible">
                 <div className="relative overflow-visible rounded-[26px]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
@@ -907,6 +991,7 @@ export default function TabReguler({ auth }: { auth: any }) {
                     </div>
                 </div>
             </Modal>
+            )}
 
             {/* Modal Download All */}
             <Modal show={confirmingDownload} onClose={closeModal} maxWidth="2xl">
@@ -1116,6 +1201,7 @@ export default function TabReguler({ auth }: { auth: any }) {
             </Modal>
 
             {/* Modal Delete All */}
+            {canWrite && (
             <Modal show={confirmingDeleteAll} onClose={closeModal} maxWidth="lg">
                 <form onSubmit={processDeleteAll} className="relative overflow-hidden">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-rose-500/10 blur-3xl dark:bg-rose-500/[0.08]" />
@@ -1165,6 +1251,7 @@ export default function TabReguler({ auth }: { auth: any }) {
                     </div>
                 </form>
             </Modal>
+            )}
 
             {/* Print Settings Modal */}
             <PrintSettingsModal

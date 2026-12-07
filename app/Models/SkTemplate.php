@@ -14,6 +14,7 @@ class SkTemplate extends Model
     protected $table = 'sk_templates';
 
     protected $fillable = [
+        'variant',
         'folder_id',
         'judul',
         'file_path',
@@ -22,6 +23,11 @@ class SkTemplate extends Model
         'tag_mappings',
         'created_by',
     ];
+
+    public function scopeForVariant($query, string $variant)
+    {
+        return $query->where('variant', $variant);
+    }
 
     protected $casts = [
         'detected_variables' => 'array',

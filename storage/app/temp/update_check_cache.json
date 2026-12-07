@@ -1,0 +1,23 @@
+{
+    "status": "ok",
+    "error_message": null,
+    "current_version": "2026.34",
+    "latest_version": "2026.34",
+    "tag_name": "v2026.34",
+    "release_name": "Rilis newSIKAS V.2026.34",
+    "changelog": "**Rillis newSIKAS v.2026.34**\r\n1. Penambahan Laporan Penutupan Kas Pada Rekapitulasi BKU",
+    "published_at": "05 December 2026, 11:26",
+    "has_update": false,
+    "platform": "windows",
+    "update_mode": "exe",
+    "cli_command": "sudo newsikas-update",
+    "asset": {
+        "name": "newSIKAS_Patch_2026_34.exe",
+        "size": 31488681,
+        "size_formatted": "30.03 MB",
+        "api_url": "https://api.github.com/repos/Mohdarsana79/newSIKAS-releases/releases/assets/836407562",
+        "download_url": "https://github.com/Mohdarsana79/newSIKAS-releases/releases/download/v2026.34/newSIKAS_Patch_2026_34.exe"
+    },
+    "checked_at": "07/12/2026 13:30:11",
+    "timestamp": 1796650211
+}

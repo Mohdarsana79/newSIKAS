@@ -2,10 +2,33 @@
 
 namespace App\Config;
 
+use App\Models\Bap;
 use App\Models\Bast;
+use App\Models\BosdaBap;
+use App\Models\BosdaBast;
+use App\Models\BosdaBukuKasUmum;
+use App\Models\BosdaBukuKasUmumUraianDetail;
+use App\Models\BosdaDokumen;
+use App\Models\BosdaKwitansi;
+use App\Models\BosdaLph;
+use App\Models\BosdaPenarikanTunai;
+use App\Models\BosdaPenerimaanDana;
+use App\Models\BosdaPenganggaran;
+use App\Models\BosdaRekamanPerubahan;
+use App\Models\BosdaRkas;
+use App\Models\BosdaRkasPerubahan;
+use App\Models\BosdaSetorTunai;
+use App\Models\BosdaSp2b;
+use App\Models\BosdaSpk;
+use App\Models\BosdaSpmth;
+use App\Models\BosdaSptj;
+use App\Models\BosdaSts;
+use App\Models\BosdaSuratPesanan;
+use App\Models\BosdaTandaTerima;
 use App\Models\BukuKasUmum;
 use App\Models\BukuKasUmumUraianDetail;
 use App\Models\Dokumen;
+use App\Models\KinerjaBap;
 use App\Models\KinerjaBast;
 use App\Models\KinerjaBukuKasUmum;
 use App\Models\KinerjaBukuKasUmumUraianDetail;
@@ -19,6 +42,7 @@ use App\Models\KinerjaRekamanPerubahan;
 use App\Models\KinerjaRkas;
 use App\Models\KinerjaRkasPerubahan;
 use App\Models\KinerjaSetorTunai;
+use App\Models\KinerjaSilpaBap;
 use App\Models\KinerjaSilpaBast;
 use App\Models\KinerjaSilpaBukuKasUmum;
 use App\Models\KinerjaSilpaBukuKasUmumUraianDetail;
@@ -31,12 +55,14 @@ use App\Models\KinerjaSilpaPenganggaran;
 use App\Models\KinerjaSilpaRkas;
 use App\Models\KinerjaSilpaSetorTunai;
 use App\Models\KinerjaSilpaSp2b;
+use App\Models\KinerjaSilpaSpk;
 use App\Models\KinerjaSilpaSpmth;
 use App\Models\KinerjaSilpaSptj;
 use App\Models\KinerjaSilpaSts;
 use App\Models\KinerjaSilpaSuratPesanan;
 use App\Models\KinerjaSilpaTandaTerima;
 use App\Models\KinerjaSp2b;
+use App\Models\KinerjaSpk;
 use App\Models\KinerjaSpmth;
 use App\Models\KinerjaSptj;
 use App\Models\KinerjaSts;
@@ -51,6 +77,7 @@ use App\Models\RekamanPerubahan;
 use App\Models\Rkas;
 use App\Models\RkasPerubahan;
 use App\Models\SetorTunai;
+use App\Models\SilpaBap;
 use App\Models\SilpaBast;
 use App\Models\SilpaBukuKasUmum;
 use App\Models\SilpaBukuKasUmumUraianDetail;
@@ -63,12 +90,14 @@ use App\Models\SilpaPenganggaran;
 use App\Models\SilpaRkas;
 use App\Models\SilpaSetorTunai;
 use App\Models\SilpaSp2b;
+use App\Models\SilpaSpk;
 use App\Models\SilpaSpmth;
 use App\Models\SilpaSptj;
 use App\Models\SilpaSts;
 use App\Models\SilpaSuratPesanan;
 use App\Models\SilpaTandaTerima;
 use App\Models\Sp2b;
+use App\Models\Spk;
 use App\Models\Spmth;
 use App\Models\Sptj;
 use App\Models\Sts;
@@ -87,6 +116,7 @@ use InvalidArgumentException;
  *   - kinerja       : BOSP Kinerja
  *   - silpa         : SiLPA BOSP Reguler
  *   - kinerja_silpa : SiLPA BOSP Kinerja
+ *   - bosda         : BOS Daerah (tanpa sinkronisasi ARKAS, pencairan per tahap)
  */
 class VariantConfig
 {
@@ -99,7 +129,9 @@ class VariantConfig
 
     const KINERJA_SILPA = 'kinerja_silpa';
 
-    const VARIANTS = [self::REGULER, self::KINERJA, self::SILPA, self::KINERJA_SILPA];
+    const BOSDA = 'bosda';
+
+    const VARIANTS = [self::REGULER, self::KINERJA, self::SILPA, self::KINERJA_SILPA, self::BOSDA];
 
     // ─── Model Resolution ──────────────────────────────────────────
 
@@ -155,6 +187,7 @@ class VariantConfig
             self::KINERJA => 'kinerja_penganggaran_id',
             self::SILPA => 'silpa_penganggaran_id',
             self::KINERJA_SILPA => 'kinerja_silpa_penganggaran_id',
+            self::BOSDA => 'bosda_penganggaran_id',
         };
     }
 
@@ -170,6 +203,7 @@ class VariantConfig
             self::KINERJA => 'kinerja_buku_kas_umum_id',
             self::SILPA => 'silpa_buku_kas_umum_id',
             self::KINERJA_SILPA => 'kinerja_silpa_buku_kas_umum_id',
+            self::BOSDA => 'bosda_buku_kas_umum_id',
         };
     }
 
@@ -185,6 +219,7 @@ class VariantConfig
             self::KINERJA => 'kinerja_penerimaan_dana_id',
             self::SILPA => 'silpa_penerimaan_dana_id',
             self::KINERJA_SILPA => 'kinerja_silpa_penerimaan_dana_id',
+            self::BOSDA => 'bosda_penerimaan_dana_id',
         };
     }
 
@@ -200,30 +235,43 @@ class VariantConfig
             self::KINERJA => 'kinerja_bku_uraian_detail_id',
             self::SILPA => 'silpa_bku_uraian_detail_id',
             self::KINERJA_SILPA => 'kinerja_silpa_bku_uraian_detail_id',
+            self::BOSDA => 'bosda_bku_uraian_detail_id',
         };
+    }
+
+    /**
+     * Menentukan apakah varian ini mendukung penarikan/pengecekan data dari database ARKAS.
+     */
+    public static function supportsArkas(string $variant): bool
+    {
+        self::validateVariant($variant);
+
+        return $variant !== self::BOSDA;
     }
 
     /**
      * Memetakan varian newSIKAS ke id_ref_sumber_dana pada database ARKAS.
+     * Mengembalikan null untuk varian non-ARKAS (seperti BOS Daerah).
      */
-    public static function arkasSumberDanaId(string $variant): int
+    public static function arkasSumberDanaId(string $variant): ?int
     {
         self::validateVariant($variant);
 
         return match ($variant) {
+            self::REGULER => 1,
             self::KINERJA => 12,
             self::SILPA => 33,
             self::KINERJA_SILPA => 35,
-            default => 1,
+            self::BOSDA => null,
         };
     }
 
-    // ─── Penerimaan Dana (sumber_dana) ─────────────────────────────
+    // ─── Penerimaan Dana (sumber_dana) ──────────────────────────────
 
     /**
      * Nilai sumber_dana yang valid untuk formulir Penerimaan Dana per varian.
      *
-     * Reguler & Kinerja memiliki dua tahap; SiLPA hanya satu nilai (tanpa tahap).
+     * Reguler, Kinerja, dan BOS Daerah memiliki dua tahap; SiLPA hanya satu nilai.
      */
     public static function sumberDanaOptions(string $variant): array
     {
@@ -234,14 +282,14 @@ class VariantConfig
             self::KINERJA => ['Bosp Kinerja Tahap 1', 'Bosp Kinerja Tahap 2'],
             self::SILPA => ['SiLPA BOSP Reguler'],
             self::KINERJA_SILPA => ['SiLPA BOSP Kinerja'],
+            self::BOSDA => ['BOS Daerah Tahap 1', 'BOS Daerah Tahap 2'],
         };
     }
 
     /**
-     * Nilai sumber_dana "Tahap 1" yang membawa saldo_awal carryover.
+     * Nilai sumber_dana tahap awal yang membawa saldo_awal carryover.
      *
-     * Hanya Reguler yang punya konsep saldo_awal carryover (Tahap 1).
-     * Kinerja & SiLPA mengembalikan null (tidak ada carryover saldo_awal).
+     * Berlaku untuk BOSP Reguler (Tahap 1) dan BOS Daerah (Tahap 1).
      */
     public static function sumberDanaTahap1(string $variant): ?string
     {
@@ -249,14 +297,13 @@ class VariantConfig
 
         return match ($variant) {
             self::REGULER => 'Bosp Reguler Tahap 1',
+            self::BOSDA => 'BOS Daerah Tahap 1',
             default => null,
         };
     }
 
     /**
-     * Nilai sumber_dana "Tahap 2" (digunakan untuk gating bulan Juli-Desember).
-     *
-     * Reguler & Kinerja punya Tahap 2; SiLPA mengembalikan null (tanpa gating).
+     * Nilai sumber_dana "Tahap 2" (digunakan untuk gating bulan Juli-Desember pada skema 2 tahap).
      */
     public static function sumberDanaTahap2(string $variant): ?string
     {
@@ -265,15 +312,34 @@ class VariantConfig
         return match ($variant) {
             self::REGULER => 'Bosp Reguler Tahap 2',
             self::KINERJA => 'Bosp Kinerja Tahap 2',
+            self::BOSDA => 'BOS Daerah Tahap 2',
             default => null,
+        };
+    }
+
+    /**
+     * Mengecek apakah sumber_dana adalah tahap awal pembawa carryover saldo_awal untuk varian ini.
+     */
+    public static function isInitialCarryoverStage(string $variant, ?string $sumberDana): bool
+    {
+        self::validateVariant($variant);
+
+        if (! is_string($sumberDana) || $sumberDana === '') {
+            return false;
+        }
+
+        return match ($variant) {
+            self::REGULER => $sumberDana === 'Bosp Reguler Tahap 1',
+            self::BOSDA => $sumberDana === 'BOS Daerah Tahap 1',
+            default => false,
         };
     }
 
     /**
      * Kolom penghubung RKAS pada tabel *_buku_kas_umum_uraian_details.
      *
-     * Reguler memakai dua kolom (rkas_id untuk Tahap 1, rkas_perubahan_id untuk Tahap 2).
-     * Varian lain hanya punya satu kolom *_rkas_id untuk seluruh tahap.
+     * Reguler, Kinerja, dan BOS Daerah memakai dua kolom (*_rkas_id untuk Tahap 1, *_rkas_perubahan_id untuk Tahap 2).
+     * Varian SiLPA hanya punya satu kolom *_rkas_id untuk seluruh tahap.
      */
     public static function uraianDetailRkasFk(string $variant, bool $isTahap2 = false): string
     {
@@ -284,6 +350,7 @@ class VariantConfig
             self::KINERJA => $isTahap2 ? 'kinerja_rkas_perubahan_id' : 'kinerja_rkas_id',
             self::SILPA => 'silpa_rkas_id',
             self::KINERJA_SILPA => 'kinerja_silpa_rkas_id',
+            self::BOSDA => $isTahap2 ? 'bosda_rkas_perubahan_id' : 'bosda_rkas_id',
         };
     }
 
@@ -302,7 +369,29 @@ class VariantConfig
             self::KINERJA => 'kinerja-',
             self::SILPA => 'silpa-',
             self::KINERJA_SILPA => 'kinerja-silpa-',
+            self::BOSDA => 'bosda-',
         };
+    }
+
+    /**
+     * Daftar prefix route non-reguler yang diurutkan dari terpanjang ke terpendek
+     * agar 'kinerja-silpa-' selalu dicocokkan sebelum 'kinerja-'.
+     *
+     * @return array<int, string>
+     */
+    public static function nonRegulerRoutePrefixes(): array
+    {
+        $prefixes = [];
+        foreach (self::VARIANTS as $variant) {
+            $prefix = self::routePrefix($variant);
+            if ($prefix !== '') {
+                $prefixes[] = $prefix;
+            }
+        }
+
+        usort($prefixes, static fn (string $a, string $b) => strlen($b) <=> strlen($a));
+
+        return $prefixes;
     }
 
     /**
@@ -337,6 +426,7 @@ class VariantConfig
             self::KINERJA => 'BOSP Kinerja',
             self::SILPA => 'SiLPA BOSP Reguler',
             self::KINERJA_SILPA => 'SiLPA BOSP Kinerja',
+            self::BOSDA => 'BOS Daerah',
         };
     }
 
@@ -393,16 +483,19 @@ class VariantConfig
                 self::KINERJA => KinerjaPenganggaran::class,
                 self::SILPA => SilpaPenganggaran::class,
                 self::KINERJA_SILPA => KinerjaSilpaPenganggaran::class,
+                self::BOSDA => BosdaPenganggaran::class,
             ],
             'rkas' => [
                 self::REGULER => Rkas::class,
                 self::KINERJA => KinerjaRkas::class,
                 self::SILPA => SilpaRkas::class,
                 self::KINERJA_SILPA => KinerjaSilpaRkas::class,
+                self::BOSDA => BosdaRkas::class,
             ],
             'rkas_perubahan' => [
                 self::REGULER => RkasPerubahan::class,
                 self::KINERJA => KinerjaRkasPerubahan::class,
+                self::BOSDA => BosdaRkasPerubahan::class,
                 // Silpa and KinerjaSilpa may not have perubahan
             ],
 
@@ -412,42 +505,49 @@ class VariantConfig
                 self::KINERJA => KinerjaBukuKasUmum::class,
                 self::SILPA => SilpaBukuKasUmum::class,
                 self::KINERJA_SILPA => KinerjaSilpaBukuKasUmum::class,
+                self::BOSDA => BosdaBukuKasUmum::class,
             ],
             'buku_kas_umum' => [
                 self::REGULER => BukuKasUmum::class,
                 self::KINERJA => KinerjaBukuKasUmum::class,
                 self::SILPA => SilpaBukuKasUmum::class,
                 self::KINERJA_SILPA => KinerjaSilpaBukuKasUmum::class,
+                self::BOSDA => BosdaBukuKasUmum::class,
             ],
             'bku_uraian_detail' => [
                 self::REGULER => BukuKasUmumUraianDetail::class,
                 self::KINERJA => KinerjaBukuKasUmumUraianDetail::class,
                 self::SILPA => SilpaBukuKasUmumUraianDetail::class,
                 self::KINERJA_SILPA => KinerjaSilpaBukuKasUmumUraianDetail::class,
+                self::BOSDA => BosdaBukuKasUmumUraianDetail::class,
             ],
             'buku_kas_umum_uraian_detail' => [
                 self::REGULER => BukuKasUmumUraianDetail::class,
                 self::KINERJA => KinerjaBukuKasUmumUraianDetail::class,
                 self::SILPA => SilpaBukuKasUmumUraianDetail::class,
                 self::KINERJA_SILPA => KinerjaSilpaBukuKasUmumUraianDetail::class,
+                self::BOSDA => BosdaBukuKasUmumUraianDetail::class,
             ],
             'penerimaan_dana' => [
                 self::REGULER => PenerimaanDana::class,
                 self::KINERJA => KinerjaPenerimaanDana::class,
                 self::SILPA => SilpaPenerimaanDana::class,
                 self::KINERJA_SILPA => KinerjaSilpaPenerimaanDana::class,
+                self::BOSDA => BosdaPenerimaanDana::class,
             ],
             'penarikan_tunai' => [
                 self::REGULER => PenarikanTunai::class,
                 self::KINERJA => KinerjaPenarikanTunai::class,
                 self::SILPA => SilpaPenarikanTunai::class,
                 self::KINERJA_SILPA => KinerjaSilpaPenarikanTunai::class,
+                self::BOSDA => BosdaPenarikanTunai::class,
             ],
             'setor_tunai' => [
                 self::REGULER => SetorTunai::class,
                 self::KINERJA => KinerjaSetorTunai::class,
                 self::SILPA => SilpaSetorTunai::class,
                 self::KINERJA_SILPA => KinerjaSilpaSetorTunai::class,
+                self::BOSDA => BosdaSetorTunai::class,
             ],
 
             // ── Fitur Pelengkap ─────────────────────────────
@@ -456,30 +556,49 @@ class VariantConfig
                 self::KINERJA => KinerjaKwitansi::class,
                 self::SILPA => SilpaKwitansi::class,
                 self::KINERJA_SILPA => KinerjaSilpaKwitansi::class,
+                self::BOSDA => BosdaKwitansi::class,
             ],
             'tanda_terima' => [
                 self::REGULER => TandaTerima::class,
                 self::KINERJA => KinerjaTandaTerima::class,
                 self::SILPA => SilpaTandaTerima::class,
                 self::KINERJA_SILPA => KinerjaSilpaTandaTerima::class,
+                self::BOSDA => BosdaTandaTerima::class,
             ],
             'dokumen' => [
                 self::REGULER => Dokumen::class,
                 self::KINERJA => KinerjaDokumen::class,
                 self::SILPA => SilpaDokumen::class,
                 self::KINERJA_SILPA => KinerjaSilpaDokumen::class,
+                self::BOSDA => BosdaDokumen::class,
             ],
             'bast' => [
                 self::REGULER => Bast::class,
                 self::KINERJA => KinerjaBast::class,
                 self::SILPA => SilpaBast::class,
                 self::KINERJA_SILPA => KinerjaSilpaBast::class,
+                self::BOSDA => BosdaBast::class,
             ],
             'surat_pesanan' => [
                 self::REGULER => SuratPesanan::class,
                 self::KINERJA => KinerjaSuratPesanan::class,
                 self::SILPA => SilpaSuratPesanan::class,
                 self::KINERJA_SILPA => KinerjaSilpaSuratPesanan::class,
+                self::BOSDA => BosdaSuratPesanan::class,
+            ],
+            'bap' => [
+                self::REGULER => Bap::class,
+                self::KINERJA => KinerjaBap::class,
+                self::SILPA => SilpaBap::class,
+                self::KINERJA_SILPA => KinerjaSilpaBap::class,
+                self::BOSDA => BosdaBap::class,
+            ],
+            'spk' => [
+                self::REGULER => Spk::class,
+                self::KINERJA => KinerjaSpk::class,
+                self::SILPA => SilpaSpk::class,
+                self::KINERJA_SILPA => KinerjaSilpaSpk::class,
+                self::BOSDA => BosdaSpk::class,
             ],
 
             // ── Laporan ─────────────────────────────────────
@@ -488,36 +607,42 @@ class VariantConfig
                 self::KINERJA => KinerjaSpmth::class,
                 self::SILPA => SilpaSpmth::class,
                 self::KINERJA_SILPA => KinerjaSilpaSpmth::class,
+                self::BOSDA => BosdaSpmth::class,
             ],
             'sptj' => [
                 self::REGULER => Sptj::class,
                 self::KINERJA => KinerjaSptj::class,
                 self::SILPA => SilpaSptj::class,
                 self::KINERJA_SILPA => KinerjaSilpaSptj::class,
+                self::BOSDA => BosdaSptj::class,
             ],
             'sp2b' => [
                 self::REGULER => Sp2b::class,
                 self::KINERJA => KinerjaSp2b::class,
                 self::SILPA => SilpaSp2b::class,
                 self::KINERJA_SILPA => KinerjaSilpaSp2b::class,
+                self::BOSDA => BosdaSp2b::class,
             ],
             'lph' => [
                 self::REGULER => Lph::class,
                 self::KINERJA => KinerjaLph::class,
                 self::SILPA => SilpaLph::class,
                 self::KINERJA_SILPA => KinerjaSilpaLph::class,
+                self::BOSDA => BosdaLph::class,
             ],
             'sts' => [
                 self::REGULER => Sts::class,
                 self::KINERJA => KinerjaSts::class,
                 self::SILPA => SilpaSts::class,
                 self::KINERJA_SILPA => KinerjaSilpaSts::class,
+                self::BOSDA => BosdaSts::class,
             ],
 
             // ── Rekaman Perubahan ────────────────────────────
             'rekaman_perubahan' => [
                 self::REGULER => RekamanPerubahan::class,
                 self::KINERJA => KinerjaRekamanPerubahan::class,
+                self::BOSDA => BosdaRekamanPerubahan::class,
             ],
         ];
     }

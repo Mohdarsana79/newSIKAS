@@ -11,22 +11,29 @@ class SecureEnvCommand extends Command
      * The name and signature of the console command.
      */
     protected $signature = 'sikas:secure-env
-                            {--restore : Kembalikan file .env dari ProgramData ke root project}
+                            {--restore : Kembalikan file .env dari direktori aman ke root project}
                             {--status : Periksa lokasi file .env yang aktif saat ini}
                             {--target= : Direktori kustom untuk pengamanan (opsional)}';
 
     /**
      * The console command description.
      */
-    protected $description = 'Amankan file .env ke folder C:\ProgramData\SIKAS untuk mencegah modifikasi oleh pengguna di komputer klien';
+    protected $description = 'Amankan file .env ke folder sistem terproteksi (C:\ProgramData\SIKAS di Windows atau /etc/newsikas di Linux)';
 
     /**
      * Execute the console command.
      */
     public function handle(): int
     {
-        $programData = getenv('ProgramData') ?: ($_SERVER['ProgramData'] ?? 'C:\ProgramData');
-        $targetDir = $this->option('target') ?: rtrim($programData, '\\/').DIRECTORY_SEPARATOR.'SIKAS';
+        if (PHP_OS_FAMILY === 'Windows') {
+            $programData = getenv('ProgramData') ?: ($_SERVER['ProgramData'] ?? 'C:\ProgramData');
+            $defaultTargetDir = rtrim($programData, '\\/').DIRECTORY_SEPARATOR.'SIKAS';
+        } else {
+            $linuxSecureDir = getenv('SIKAS_SECURE_ENV_DIR') ?: ($_SERVER['SIKAS_SECURE_ENV_DIR'] ?? '/etc/newsikas');
+            $defaultTargetDir = rtrim((string) $linuxSecureDir, '\\/');
+        }
+
+        $targetDir = $this->option('target') ?: $defaultTargetDir;
         $secureEnvPath = $targetDir.DIRECTORY_SEPARATOR.'.env';
         $rootEnvPath = base_path('.env');
 
@@ -36,13 +43,13 @@ class SecureEnvCommand extends Command
             $this->info("Lokasi file .env yang aktif: {$activePath}");
 
             if (file_exists($secureEnvPath) && ! file_exists($rootEnvPath)) {
-                $this->info('Status Keamanan: [TERKUNCI DI PROGRAMDATA] File .env aman dan tidak ada di root web.');
+                $this->info("Status Keamanan: [TERKUNCI DI {$targetDir}] File .env aman dan tidak ada di root web.");
             } elseif (file_exists($rootEnvPath) && ! file_exists($secureEnvPath)) {
                 $this->warn('Status Keamanan: [MODE PENGEMBANGAN / ROOT] File .env berada di root project.');
             } elseif (file_exists($rootEnvPath) && file_exists($secureEnvPath)) {
-                $this->warn('Status Keamanan: [PERINGATAN] File .env ditemukan di kedua lokasi (root dan ProgramData).');
+                $this->warn("Status Keamanan: [PERINGATAN] File .env ditemukan di kedua lokasi (root dan {$targetDir}).");
             } else {
-                $this->error('Status Keamanan: File .env tidak ditemukan di root maupun ProgramData.');
+                $this->error("Status Keamanan: File .env tidak ditemukan di root maupun {$targetDir}.");
             }
 
             return Command::SUCCESS;

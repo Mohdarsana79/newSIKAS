@@ -21,12 +21,32 @@ import AutoBackupPanel, {
     AutoBackupSetting,
     BackupRunItem,
     SchedulerCommands,
+    StorageEstimates,
     WindowsSchedulerStatus,
 } from './Partials/AutoBackupPanel';
+import LocalBackupFilePickerModal, { LocalBackupFileSelection } from './Partials/LocalBackupFilePickerModal';
+import ExternalStoragePanel from './Partials/ExternalStoragePanel';
+import StorageMonitorPanel from './Partials/StorageMonitorPanel';
+import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
+import { extractAxiosErrorMessage } from '@/lib/axiosError';
+
+type RestoreSource =
+    | { kind: 'upload'; file: File }
+    | { kind: 'existing'; fileName: string; sizeText: string }
+    | { kind: 'local_path'; path: string; name: string; sizeText: string };
+
+function formatClientFileSize(bytes: number): string {
+    if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    if (bytes >= 1024) return `${(bytes / 1024).toFixed(2)} KB`;
+    return `${bytes} B`;
+}
 
 interface BackupFile {
     name: string;
     size: string;
+    mode?: 'database_only' | 'light' | 'full' | 'sql';
     created_at: string;
     path: string;
 }
@@ -41,6 +61,7 @@ interface PageProps {
         storagePercentage: number;
         lastBackupDate: string;
     };
+    storageEstimates?: StorageEstimates | null;
     flash: {
         success?: string;
         error?: string;
@@ -59,6 +80,7 @@ export default function BackupIndex({
     auth,
     backupFiles,
     stats,
+    storageEstimates = null,
     flash,
     currentNpsn,
     autoBackupSetting,
@@ -69,10 +91,15 @@ export default function BackupIndex({
     canWriteBackup = true,
     appTimezone = 'UTC',
 }: PageProps) {
-    const [activeTab, setActiveTab] = useState<'manual' | 'auto'>(() => {
+    const vRoute = useVariantRoute();
+    const { canWrite: canWriteModule } = usePermission();
+    const effectiveCanWriteBackup = Boolean(canWriteBackup) && canWriteModule('backup');
+    const [activeTab, setActiveTab] = useState<'manual' | 'auto' | 'storage'>(() => {
         if (typeof window !== 'undefined') {
             const params = new URLSearchParams(window.location.search);
-            if (params.get('tab') === 'auto') return 'auto';
+            const t = params.get('tab');
+            if (t === 'auto') return 'auto';
+            if (t === 'storage') return 'storage';
         }
         return 'manual';
     });
@@ -94,7 +121,7 @@ export default function BackupIndex({
     };
     const submitNpsn = (e: React.FormEvent) => {
         e.preventDefault();
-        if (!isDatabaseReset || processingNpsn) return;
+        if (!effectiveCanWriteBackup || !isDatabaseReset || processingNpsn) return;
         postNpsn(route('backup.update-npsn'), {
             onSuccess: () => {
                 setShowNpsnModal(false);
@@ -106,30 +133,27 @@ export default function BackupIndex({
     };
 
     // Backup Form
-    const { data: backupData, setData: setBackupData, post: postBackup, processing: processingBackup, reset: resetBackupForm, errors: backupErrors } = useForm({
-        backup_name: ''
+    const { data: backupData, setData: setBackupData, post: postBackup, processing: processingBackup, reset: resetBackupForm, errors: backupErrors } = useForm<{
+        backup_name: string;
+    }>({
+        backup_name: '',
     });
 
-    // Restore Form
-    const { data: restoreData, setData: setRestoreData, post: postRestore, processing: processingRestore, errors: restoreErrors, reset: resetRestoreForm } = useForm<{
-        backup_file: File | null;
-    }>({
-        backup_file: null
-    });
     const fileInputRef = useRef<HTMLInputElement>(null);
 
     const handleCreateBackup = (e: React.FormEvent) => {
         e.preventDefault();
-        postBackup(route('backup.create'), {
+        if (!effectiveCanWriteBackup) return;
+        postBackup(vRoute('backup.create'), {
             onSuccess: () => {
                 resetBackupForm();
-                // Optional: Show success toast
             }
         });
     };
 
     // Restore State
-    const [restoreFile, setRestoreFile] = useState<File | null>(null);
+    const [restoreSource, setRestoreSource] = useState<RestoreSource | null>(null);
+    const [showLocalFilePicker, setShowLocalFilePicker] = useState(false);
     const [showRestoreModal, setShowRestoreModal] = useState(false);
     const [restoreProgress, setRestoreProgress] = useState(0);
     const [restoreStatus, setRestoreStatus] = useState<'idle' | 'uploading' | 'processing' | 'completed' | 'error'>('idle');
@@ -157,28 +181,10 @@ export default function BackupIndex({
         return () => clearTimers();
     }, []);
 
-    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-        const file = e.target.files?.[0];
-        if (file) {
-            setRestoreFile(file);
-            setShowRestoreModal(true);
-            setRestoreProgress(0);
-            displayedProgressRef.current = 0;
-            targetProgressRef.current = 0;
-            isCompletedRef.current = false;
-            setRestoreStatus('idle');
-            setRestoreMessage('');
-            setRestoreError('');
-            // Reset input value to allow selecting same file again if passed
-            e.target.value = '';
-        }
-    };
-
-    const closeRestoreModal = () => {
-        if (restoreStatus === 'uploading' || restoreStatus === 'processing') return; // Prevent closing while processing
-        clearTimers();
-        setShowRestoreModal(false);
-        setRestoreFile(null);
+    const openRestoreWithSource = (source: RestoreSource) => {
+        if (!effectiveCanWriteBackup) return;
+        setRestoreSource(source);
+        setShowRestoreModal(true);
         setRestoreProgress(0);
         displayedProgressRef.current = 0;
         targetProgressRef.current = 0;
@@ -186,17 +192,60 @@ export default function BackupIndex({
         setRestoreStatus('idle');
         setRestoreMessage('');
         setRestoreError('');
-        resetRestoreForm();
     };
 
-    const executeRestore = () => {
-        if (!restoreFile) return;
+    const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+        const file = e.target.files?.[0];
+        if (file) {
+            openRestoreWithSource({ kind: 'upload', file });
+            // Reset input value to allow selecting same file again if passed
+            e.target.value = '';
+        }
+    };
+
+    const handleSelectLocalBackupFile = (selection: LocalBackupFileSelection) => {
+        openRestoreWithSource({
+            kind: 'local_path',
+            path: selection.path,
+            name: selection.name,
+            sizeText: selection.sizeFormatted,
+        });
+    };
+
+    const handleRestoreExistingFile = (file: BackupFile) => {
+        openRestoreWithSource({
+            kind: 'existing',
+            fileName: file.name,
+            sizeText: file.size,
+        });
+    };
+
+    const closeRestoreModal = () => {
+        if (restoreStatus === 'uploading' || restoreStatus === 'processing') return; // Prevent closing while processing
+        clearTimers();
+        setShowRestoreModal(false);
+        setRestoreSource(null);
+        setRestoreProgress(0);
+        displayedProgressRef.current = 0;
+        targetProgressRef.current = 0;
+        isCompletedRef.current = false;
+        setRestoreStatus('idle');
+        setRestoreMessage('');
+        setRestoreError('');
+    };
+
+    const executeRestore = async () => {
+        if (!effectiveCanWriteBackup || !restoreSource) return;
 
         clearTimers();
         isCompletedRef.current = false;
         setRestoreError('');
-        setRestoreStatus('uploading');
-        setRestoreMessage('Mengunggah berkas cadangan ke server...');
+        setRestoreStatus(restoreSource.kind === 'upload' ? 'uploading' : 'processing');
+        setRestoreMessage(
+            restoreSource.kind === 'upload'
+                ? 'Menyiapkan unggahan bertahap (chunked) ke server...'
+                : 'Memvalidasi berkas cadangan & memulai pemulihan...',
+        );
 
         // Inisialisasi awal animasi smooth: mulai dari 1%
         displayedProgressRef.current = 1;
@@ -212,7 +261,6 @@ export default function BackupIndex({
             const target = targetProgressRef.current;
 
             if (current < target) {
-                // Kecepatan langkah disesuaikan dengan selisih jarak
                 const diff = target - current;
                 const step = diff > 25 ? 2 : 1;
                 const next = Math.min(target, current + step);
@@ -228,8 +276,6 @@ export default function BackupIndex({
                     }, 1500);
                 }
             } else if (current >= target && target < 95 && !isCompletedRef.current) {
-                // Ketika target server belum berganti (misal saat proses psql impor data transaksi):
-                // Lakukan creep halus bertahap (1% setiap 400ms) agar indikator tidak freeze
                 const now = Date.now();
                 if (now - lastCreepTime >= 400) {
                     lastCreepTime = now;
@@ -279,51 +325,111 @@ export default function BackupIndex({
                         }
                         setRestoreStatus('processing');
                     }
-                } catch (e) {
+                } catch {
                     // Abaikan kesalahan jaringan sesaat saat polling
                 }
             }, 500);
         };
 
-        // Kirim request restore ke backend
-        router.post(route('backup.restore'), {
-            backup_file: restoreFile,
-            restore_id: restoreId,
-        }, {
-            forceFormData: true,
-            onProgress: (progress) => {
-                if (progress && progress.total) {
-                    // Fase upload: mengalir mulus hingga 18%
-                    const uploadPct = Math.max(1, Math.min(18, Math.round((progress.loaded * 18) / progress.total)));
-                    targetProgressRef.current = Math.max(targetProgressRef.current, uploadPct);
-                    if (uploadPct >= 18) {
-                        setRestoreStatus('processing');
-                        setRestoreMessage('Berkas terunggah, memulai pemrosesan di server...');
-                    }
+        let activeUploadId: string | null = null;
+        let finalizedStarted = false;
+
+        try {
+            if (restoreSource.kind === 'upload') {
+                const file = restoreSource.file;
+                const CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB per potongan (mendukung > 2 GB)
+                const totalChunks = Math.max(1, Math.ceil(file.size / CHUNK_SIZE));
+
+                const initRes = await window.axios.post<{
+                    ok: boolean;
+                    upload_id?: string;
+                    message?: string;
+                }>(vRoute('backup.restore-chunk.init'), {
+                    filename: file.name,
+                    total_size: file.size,
+                    chunk_size: CHUNK_SIZE,
+                    total_chunks: totalChunks,
+                });
+
+                if (!initRes.data.ok || !initRes.data.upload_id) {
+                    throw new Error(initRes.data.message || 'Gagal memulai sesi upload restore.');
                 }
-            },
-            onStart: () => {
+
+                activeUploadId = initRes.data.upload_id;
+
+                for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+                    const start = chunkIndex * CHUNK_SIZE;
+                    const end = Math.min(file.size, start + CHUNK_SIZE);
+                    const fd = new FormData();
+                    fd.append('upload_id', activeUploadId);
+                    fd.append('chunk_index', String(chunkIndex));
+                    fd.append('chunk', file.slice(start, end), `${file.name}.part${chunkIndex}`);
+
+                    await window.axios.post(vRoute('backup.restore-chunk.upload'), fd);
+
+                    const pctShare = (chunkIndex + 1) / totalChunks;
+                    const uploadPct = Math.max(2, Math.min(22, Math.round(pctShare * 22)));
+                    targetProgressRef.current = Math.max(targetProgressRef.current, uploadPct);
+                    setRestoreMessage(
+                        `Mengunggah potongan ${chunkIndex + 1}/${totalChunks} (${Math.round(pctShare * 100)}%)...`,
+                    );
+                }
+
+                setRestoreStatus('processing');
+                setRestoreMessage('Menggabungkan potongan & memulai pemulihan di server...');
                 startPolling();
-            },
-            onSuccess: () => {
-                // Backend telah selesai merestore dan redirect
+                finalizedStarted = true;
+
+                const finRes = await window.axios.post<{ success: boolean; message?: string }>(
+                    vRoute('backup.restore-chunk.finalize'),
+                    {
+                        upload_id: activeUploadId,
+                        restore_id: restoreId,
+                    },
+                );
+
                 isCompletedRef.current = true;
                 targetProgressRef.current = 100;
-                setRestoreMessage('Pemulihan basis data & berkas berhasil! Memuat ulang...');
-            },
-            onError: (errors) => {
-                clearTimers();
-                setRestoreStatus('error');
-                const errKey = Object.keys(errors)[0];
-                const msg = errKey ? errors[errKey] : 'Gagal memulihkan database.';
-                setRestoreError(msg);
-                setRestoreMessage('Proses pemulihan gagal.');
-            },
-            preserveScroll: true
-        });
+                setRestoreMessage(finRes.data.message || 'Pemulihan basis data & berkas berhasil! Memuat ulang...');
+            } else if (restoreSource.kind === 'existing') {
+                startPolling();
+                const res = await window.axios.post<{ success: boolean; message?: string }>(
+                    vRoute('backup.restore-existing'),
+                    {
+                        file: restoreSource.fileName,
+                        restore_id: restoreId,
+                    },
+                );
+                isCompletedRef.current = true;
+                targetProgressRef.current = 100;
+                setRestoreMessage(res.data.message || 'Pemulihan basis data & berkas berhasil! Memuat ulang...');
+            } else {
+                startPolling();
+                const res = await window.axios.post<{ success: boolean; message?: string }>(
+                    vRoute('backup.restore-local-path'),
+                    {
+                        local_path: restoreSource.path,
+                        restore_id: restoreId,
+                    },
+                );
+                isCompletedRef.current = true;
+                targetProgressRef.current = 100;
+                setRestoreMessage(res.data.message || 'Pemulihan basis data & berkas berhasil! Memuat ulang...');
+            }
+        } catch (err: unknown) {
+            if (activeUploadId && !finalizedStarted) {
+                window.axios.post(vRoute('backup.restore-chunk.abort'), { upload_id: activeUploadId }).catch(() => {});
+            }
+            clearTimers();
+            setRestoreStatus('error');
+            setRestoreProgress(100);
+            setRestoreError(extractAxiosErrorMessage(err, 'Gagal memulihkan database.'));
+            setRestoreMessage('Proses pemulihan gagal.');
+        }
     };
 
     const confirmReset = () => {
+        if (!effectiveCanWriteBackup) return;
         setConfirmingReset(true);
     };
 
@@ -339,7 +445,7 @@ export default function BackupIndex({
     };
 
     const handleResetDatabase = async () => {
-        if (processingReset) return;
+        if (!effectiveCanWriteBackup || processingReset) return;
         setProcessingReset(true);
         setPasswordError('');
 
@@ -373,6 +479,9 @@ export default function BackupIndex({
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
+            if (!effectiveCanWriteBackup) {
+                return;
+            }
             if (
                 e.altKey &&
                 !e.ctrlKey &&
@@ -389,9 +498,10 @@ export default function BackupIndex({
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
-    }, [confirmingReset, showRestoreModal, confirmingDeletion]);
+    }, [confirmingDeletion, confirmingReset, effectiveCanWriteBackup, showRestoreModal]);
 
     const handleDelete = (fileName: string) => {
+        if (!effectiveCanWriteBackup) return;
         setFileToDelete(fileName);
         setConfirmingDeletion(true);
     };
@@ -403,6 +513,7 @@ export default function BackupIndex({
     };
 
     const executeDelete = () => {
+        if (!effectiveCanWriteBackup) return;
         if (fileToDelete) {
             setProcessingDelete(true);
             router.delete(route('backup.delete'), {
@@ -461,6 +572,7 @@ export default function BackupIndex({
                     autoBackupEnabled={Boolean(autoBackupSetting?.is_enabled)}
                     backupFiles={backupFiles}
                     stats={stats}
+                    storageEstimates={storageEstimates}
                     backupName={backupData.backup_name}
                     onBackupNameChange={(val) => setBackupData('backup_name', val)}
                     backupError={backupErrors.backup_name}
@@ -468,10 +580,14 @@ export default function BackupIndex({
                     onCreateBackup={handleCreateBackup}
                     isDatabaseReset={isDatabaseReset}
                     onConfirmReset={confirmReset}
-                    onTriggerRestore={() => fileInputRef.current?.click()}
+                    onTriggerRestore={() => {
+                        if (effectiveCanWriteBackup) fileInputRef.current?.click();
+                    }}
+                    onRestoreExistingFile={effectiveCanWriteBackup ? handleRestoreExistingFile : undefined}
                     onDownloadFile={handleDownload}
                     onDeleteFile={handleDelete}
                     flashAlerts={flashAlertNodes}
+                    canWrite={effectiveCanWriteBackup}
                 />
 
                 <div className="hidden space-y-4 md:block">
@@ -491,7 +607,7 @@ export default function BackupIndex({
                     <PillTabs
                         ariaLabel="Mode Manajemen Backup"
                         value={activeTab}
-                        onChange={(key) => setActiveTab(key as 'manual' | 'auto')}
+                        onChange={(key) => setActiveTab(key as 'manual' | 'auto' | 'storage')}
                         items={[
                             {
                                 key: 'manual',
@@ -505,6 +621,10 @@ export default function BackupIndex({
                                         Aktif
                                     </span>
                                 ) : undefined,
+                            },
+                            {
+                                key: 'storage',
+                                label: 'Monitor & Pembersih Storage',
                             },
                         ]}
                     />
@@ -581,13 +701,14 @@ export default function BackupIndex({
                 </div>
 
                 {/* Actions Area */}
+                {effectiveCanWriteBackup && (
                 <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
                     {/* Create Backup */}
                     <div className="lg:col-span-2">
                         <Surface
                             className="animate-rise"
                             title="Buat Backup Baru"
-                            subtitle="Mencakup seluruh data tabel database serta file fisik unggahan (gambar kop surat, logo daerah/sekolah, template Word, dan arsip dokumen)."
+                            subtitle="Mencadangkan seluruh data database PostgreSQL dalam arsip ZIP super ringan. Seluruh file upload (PDF, foto, Word, kop surat) tersimpan aman di Folder Penyimpanan Eksternal."
                             icon={
                                 <IconTile tone="violet" size="md">
                                     <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -595,8 +716,16 @@ export default function BackupIndex({
                                     </svg>
                                 </IconTile>
                             }
-                            actions={<StatusBadge tone="violet" dot={false}>Paket All-in-One</StatusBadge>}
+                            actions={
+                                <StatusBadge tone="success" dot={false}>
+                                    Database Saja
+                                </StatusBadge>
+                            }
                         >
+                            <div className="mb-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-2.5 text-[11px] font-medium leading-relaxed text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200">
+                                <strong>Mode Database Saja:</strong> Arsip backup hanya mengemas <code className="font-mono font-bold">database.sql</code> sehingga cepat dibuat dan ukuran berkas tetap kecil. Pastikan berkas fisik di <strong>Folder Eksternal</strong> (tab <strong>Storage</strong>) juga dicadangkan secara berkala.
+                            </div>
+
                             <form onSubmit={handleCreateBackup} className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-end">
                                 <div className="w-full flex-1">
                                     <InputLabel htmlFor="backup_name" value="Nama Backup (Opsional)" />
@@ -651,7 +780,7 @@ export default function BackupIndex({
                                 </p>
                             </div>
 
-                            <div className="border-t border-slate-100 pt-3 dark:border-white/5">
+                            <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-white/5">
                                 <input
                                     type="file"
                                     ref={fileInputRef}
@@ -667,13 +796,26 @@ export default function BackupIndex({
                                     <svg className="mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
                                     </svg>
-                                    Restore Database
+                                    Upload File Restore
                                 </SecondaryButton>
-                                <p className="mt-1 text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">Upload file .rsv (Maks. 2 GB)</p>
+                                <SecondaryButton
+                                    type="button"
+                                    onClick={() => setShowLocalFilePicker(true)}
+                                    className="w-full justify-center"
+                                >
+                                    <svg className="mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+                                    </svg>
+                                    Pilih File Lokal (Tanpa Upload)
+                                </SecondaryButton>
+                                <p className="mt-1 text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                    Mendukung berkas .rsv / .btb / .sql &gt; 2 GB (Chunked Upload / Lokal)
+                                </p>
                             </div>
                         </div>
                     </Surface>
                 </div>
+                )}
 
                 {/* Backup List */}
                 <div className="animate-rise">
@@ -690,10 +832,11 @@ export default function BackupIndex({
                         actions={<StatusBadge tone="info" dot={false} className="text-sikas-num">{backupFiles.length}</StatusBadge>}
                         contentClassName="bento-table-wrapper mx-4 mb-4"
                     >
-                        <table className="min-w-full">
+                                <table className="min-w-full">
                             <thead>
                                 <tr>
                                     <th className="text-left">Nama File</th>
+                                    <th className="text-left">Mode</th>
                                     <th className="text-left">Ukuran</th>
                                     <th className="text-left">Tanggal Dibuat</th>
                                     <th className="text-right">Aksi</th>
@@ -711,6 +854,28 @@ export default function BackupIndex({
                                                     {file.name}
                                                 </div>
                                             </td>
+                                            <td className="whitespace-nowrap">
+                                                <StatusBadge
+                                                    tone={
+                                                        file.mode === 'database_only'
+                                                            ? 'success'
+                                                            : file.mode === 'light'
+                                                              ? 'info'
+                                                              : file.mode === 'sql'
+                                                                ? 'neutral'
+                                                                : 'violet'
+                                                    }
+                                                    dot={false}
+                                                >
+                                                    {file.mode === 'database_only'
+                                                        ? 'Database'
+                                                        : file.mode === 'light'
+                                                          ? 'Ringan (Lama)'
+                                                          : file.mode === 'sql'
+                                                            ? 'SQL'
+                                                            : 'Penuh (Lama)'}
+                                                </StatusBadge>
+                                            </td>
                                             <td className="whitespace-nowrap text-sikas-num font-semibold text-slate-500 dark:text-slate-400">
                                                 {file.size}
                                             </td>
@@ -719,6 +884,19 @@ export default function BackupIndex({
                                             </td>
                                             <td className="whitespace-nowrap text-right">
                                                 <div className="flex items-center justify-end gap-1">
+                                                    {effectiveCanWriteBackup && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRestoreExistingFile(file)}
+                                                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200/70 bg-emerald-50/70 px-2.5 py-1.5 text-[10px] font-extrabold text-emerald-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-emerald-100 dark:border-emerald-400/20 dark:bg-emerald-500/15 dark:text-lime-300 dark:hover:bg-emerald-500/25"
+                                                            title="Restore langsung dari server"
+                                                        >
+                                                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                                            </svg>
+                                                            Restore
+                                                        </button>
+                                                    )}
                                                     <button
                                                         onClick={() => handleDownload(file.name)}
                                                         className="inline-flex items-center gap-1.5 rounded-xl border border-slate-100 bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-brand-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-brand-700 dark:border-white/10 dark:bg-white/5 dark:text-brand-300 dark:hover:bg-white/10"
@@ -729,23 +907,25 @@ export default function BackupIndex({
                                                         </svg>
                                                         Download
                                                     </button>
-                                                    <button
-                                                        onClick={() => handleDelete(file.name)}
-                                                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-100 bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
-                                                        title="Hapus"
-                                                    >
-                                                        <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                        </svg>
-                                                        Hapus
-                                                    </button>
+                                                    {effectiveCanWriteBackup && (
+                                                        <button
+                                                            onClick={() => handleDelete(file.name)}
+                                                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-100 bg-white px-2.5 py-1.5 text-[10px] font-extrabold text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
+                                                            title="Hapus"
+                                                        >
+                                                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                            </svg>
+                                                            Hapus
+                                                        </button>
+                                                    )}
                                                 </div>
                                             </td>
                                         </tr>
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan={4} className="p-0">
+                                        <td colSpan={5} className="p-0">
                                             <EmptyState
                                                 className="border-0 bg-transparent py-9 dark:bg-transparent"
                                                 icon={
@@ -773,15 +953,23 @@ export default function BackupIndex({
                         schedulerCommands={schedulerCommands}
                         windowsSchedulerStatus={windowsSchedulerStatus}
                         defaultBackupDir={defaultBackupDir}
-                        canWriteBackup={canWriteBackup}
+                        storageEstimates={storageEstimates}
+                        canWriteBackup={effectiveCanWriteBackup}
                         appTimezone={appTimezone}
                     />
+                )}
+
+                {activeTab === 'storage' && (
+                    <div className="space-y-6">
+                        <ExternalStoragePanel canWriteBackup={effectiveCanWriteBackup} />
+                        <StorageMonitorPanel canWriteBackup={effectiveCanWriteBackup} />
+                    </div>
                 )}
             </div>
 
             {/* Reset Confirmation Modal */}
             <Modal
-                show={confirmingReset}
+                show={effectiveCanWriteBackup && confirmingReset}
                 onClose={closeResetModal}
                 closeable={!processingReset}
                 ariaLabelledBy="reset-modal-title"
@@ -857,7 +1045,7 @@ export default function BackupIndex({
             </Modal>
 
             {/* Delete Confirmation Modal */}
-            <Modal show={confirmingDeletion} onClose={closeDeleteModal}>
+            <Modal show={effectiveCanWriteBackup && confirmingDeletion} onClose={closeDeleteModal}>
                 <div className="relative overflow-hidden bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-rose-500/10 blur-3xl" />
                     <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
@@ -904,7 +1092,7 @@ export default function BackupIndex({
             </Modal>
 
             {/* Restore Confirmation Modal */}
-            <Modal show={showRestoreModal} onClose={closeRestoreModal}>
+            <Modal show={effectiveCanWriteBackup && showRestoreModal} onClose={closeRestoreModal}>
                 <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-amber-400/10 blur-3xl" />
                     <div className="relative flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/5">
@@ -943,21 +1131,41 @@ export default function BackupIndex({
                                 </div>
                                 <div>
                                     <p className="text-[11px] font-medium leading-relaxed text-amber-800 dark:text-amber-200">
-                                        PERINGATAN: Proses ini akan <strong>MENIMPA</strong> skema database saat ini serta memulihkan file fisik unggahan (kop surat, logo, dan dokumen) dari file backup.
-                                        Pastikan Anda telah membuat backup data saat ini sebelum melanjutkan.
+                                        PERINGATAN: Proses ini akan <strong>MENIMPA</strong> skema dan seluruh data database saat ini dari file backup yang dipilih.
+                                        Pastikan Anda telah membuat backup terbaru sebelum melanjutkan.
                                     </p>
                                     <p className="mt-1 text-[10px] font-medium text-amber-700 dark:text-amber-300">
-                                        *File backup format lama (.sql polos) tetap didukung secara otomatis.
+                                        *Pengaturan jalur <strong>Folder Penyimpanan Eksternal</strong> di komputer ini tidak akan tertimpa. Arsip lama (.rsv dengan berkas fisik &amp; .sql polos) tetap didukung otomatis.
                                     </p>
                                 </div>
                             </div>
                         </div>
 
-                        {restoreFile && (
+                        {restoreSource && (
                             <div className="mb-4 rounded-2xl border border-slate-100 bg-slate-50/60 p-4 dark:border-white/5 dark:bg-white/[0.02]">
-                                <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">File yang dipilih:</p>
-                                <p className="text-[12px] font-extrabold text-slate-900 dark:text-white">{restoreFile.name}</p>
-                                <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500">Ukuran: {(restoreFile.size / 1024).toFixed(2)} KB</p>
+                                <div className="flex items-center justify-between gap-2">
+                                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">Berkas sumber restore:</p>
+                                    <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[9.5px] font-extrabold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
+                                        {restoreSource.kind === 'upload'
+                                            ? 'Upload Bertahap (Chunked)'
+                                            : restoreSource.kind === 'existing'
+                                              ? 'Riwayat Server'
+                                              : 'File Lokal Langsung (0 Upload)'}
+                                    </span>
+                                </div>
+                                <p className="mt-0.5 break-all text-[12px] font-extrabold text-slate-900 dark:text-white">
+                                    {restoreSource.kind === 'upload'
+                                        ? restoreSource.file.name
+                                        : restoreSource.kind === 'existing'
+                                          ? restoreSource.fileName
+                                          : restoreSource.name}
+                                </p>
+                                <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                    Ukuran:{' '}
+                                    {restoreSource.kind === 'upload'
+                                        ? formatClientFileSize(restoreSource.file.size)
+                                        : restoreSource.sizeText}
+                                </p>
                             </div>
                         )}
 
@@ -1051,7 +1259,7 @@ export default function BackupIndex({
 
             {/* NPSN Modal (Secret Alt+9) */}
             <Modal
-                show={showNpsnModal}
+                show={effectiveCanWriteBackup && showNpsnModal}
                 onClose={closeNpsnModal}
                 closeable={!processingNpsn}
                 ariaLabelledBy="npsn-modal-title"
@@ -1128,6 +1336,12 @@ export default function BackupIndex({
                     </div>
                 </div>
             </Modal>
+
+            <LocalBackupFilePickerModal
+                show={effectiveCanWriteBackup && showLocalFilePicker}
+                onClose={() => setShowLocalFilePicker(false)}
+                onSelect={handleSelectLocalBackupFile}
+            />
         </AuthenticatedLayout>
     );
 }

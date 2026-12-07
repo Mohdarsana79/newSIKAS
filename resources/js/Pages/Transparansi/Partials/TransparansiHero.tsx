@@ -175,7 +175,7 @@ export default function TransparansiHero({
                                     Varian Aktif
                                 </p>
                                 <p className="mt-1 truncate text-xs font-extrabold text-white tabular-nums sm:text-sm">
-                                    {aggregate.active_variants_count} dari 4
+                                    {aggregate.active_variants_count} dari {variants_summary.length}
                                 </p>
                             </div>
                         </div>
@@ -238,8 +238,8 @@ export default function TransparansiHero({
                         </div>
                     </div>
 
-                    {/* 4 Kartu Bento Varian BOSP (2x2 di Android, 4 kolom di Desktop) */}
-                    <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:mt-4 lg:grid-cols-4">
+                    {/* Kartu Bento Varian BOSP & BOS Daerah */}
+                    <div className="mt-3.5 grid grid-cols-2 gap-2.5 sm:mt-4 lg:grid-cols-5">
                         {variants_summary.map((item) => {
                             const active = selectedVariant === item.variant;
                             return (

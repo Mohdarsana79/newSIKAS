@@ -1,4 +1,7 @@
-import sqlite3
+try:
+    from sqlcipher3 import dbapi2 as sqlite3
+except ImportError:
+    import sqlite3
 import json
 import sys
 import os

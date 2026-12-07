@@ -43,6 +43,8 @@ interface MobileBkuViewProps {
     bulan: string;
     tahun: string;
     variantLabel?: string;
+    supportsArkas?: boolean;
+    canWrite?: boolean;
     isClosed: boolean;
     closingDate?: string;
     totalDanaTersedia: number;
@@ -80,13 +82,15 @@ type BkuFilterTab = 'all' | 'belanja' | 'kas' | 'pajak';
 
 function resolveItemDate(item: any): Date {
     const raw =
-        item.type === 'penerimaan'
-            ? item.tanggal_terima
-            : item.type === 'penarikan'
-              ? item.tanggal_penarikan
-              : item.type === 'setor'
-                ? item.tanggal_setor
-                : item.tanggal_transaksi;
+        item.type === 'saldo_awal'
+            ? item.tanggal_saldo_awal
+            : item.type === 'penerimaan'
+              ? item.tanggal_terima
+              : item.type === 'penarikan'
+                ? item.tanggal_penarikan
+                : item.type === 'setor'
+                  ? item.tanggal_setor
+                  : item.tanggal_transaksi;
     if (!raw) return new Date();
     const part = String(raw).split(/[T ]/)[0];
     const [y, m, d] = part.split('-').map(Number);
@@ -105,6 +109,8 @@ export default function MobileBkuView({
     bulan,
     tahun,
     variantLabel = 'BOSP Reguler',
+    supportsArkas = true,
+    canWrite = true,
     isClosed,
     closingDate,
     totalDanaTersedia,
@@ -170,8 +176,8 @@ export default function MobileBkuView({
 
     const visibleItems = useMemo(() => {
         return allList.filter((item) => {
-            if (filterTab === 'belanja') return !['penerimaan', 'penarikan', 'setor'].includes(item.type);
-            if (filterTab === 'kas') return ['penerimaan', 'penarikan', 'setor'].includes(item.type);
+            if (filterTab === 'belanja') return !['saldo_awal', 'penerimaan', 'penarikan', 'setor'].includes(item.type);
+            if (filterTab === 'kas') return ['saldo_awal', 'penerimaan', 'penarikan', 'setor'].includes(item.type);
             if (filterTab === 'pajak') return Number(item.total_pajak || 0) > 0;
             return true;
         });
@@ -195,8 +201,11 @@ export default function MobileBkuView({
         if (!selectedItem) return [];
         const list: MobileSheetAction[] = [];
 
+        if (selectedItem.type === 'saldo_awal') {
+            return list;
+        }
         if (['penerimaan', 'penarikan', 'setor'].includes(selectedItem.type)) {
-            if (!isClosed) {
+            if (canWrite && !isClosed) {
                 list.push({
                     id: 'delete',
                     label: 'Hapus Transaksi',
@@ -216,7 +225,7 @@ export default function MobileBkuView({
             onClick: () => onDetail(selectedItem),
         });
 
-        if (Number(selectedItem.total_pajak || 0) > 0) {
+        if (canWrite && Number(selectedItem.total_pajak || 0) > 0) {
             list.push({
                 id: 'pajak',
                 label: selectedItem.ntpn ? 'Lihat / Ubah Lapor Pajak' : 'Lapor Pajak (NTPN)',
@@ -226,7 +235,7 @@ export default function MobileBkuView({
             });
         }
 
-        if (!isClosed) {
+        if (canWrite && !isClosed) {
             list.push({
                 id: 'edit',
                 label: 'Edit Transaksi BKU',
@@ -244,7 +253,7 @@ export default function MobileBkuView({
         }
 
         return list;
-    }, [isClosed, onDelete, onDetail, onEdit, onLaporPajak, selectedItem]);
+    }, [canWrite, isClosed, onDelete, onDetail, onEdit, onLaporPajak, selectedItem]);
 
     const formattedClosingDate = useMemo(() => {
         if (!closingDate) return null;
@@ -286,7 +295,7 @@ export default function MobileBkuView({
                     </div>
                 </div>
 
-                {!isClosed && allList.length > 0 && (
+                {canWrite && !isClosed && allList.length > 0 && (
                     <motion.button
                         type="button"
                         whileTap={TAP_BUTTON}
@@ -352,19 +361,21 @@ export default function MobileBkuView({
                                 {hideBalance ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                             </motion.button>
 
-                            <motion.button
-                                type="button"
-                                whileTap={TAP_BUTTON}
-                                onClick={onToggleCloseBku}
-                                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm backdrop-blur-md transition active:bg-white/25"
-                            >
-                                {isClosed ? (
-                                    <Unlock className="h-3.5 w-3.5 text-lime-300" />
-                                ) : (
-                                    <Lock className="h-3.5 w-3.5 text-lime-300" />
-                                )}
-                                <span>{isClosed ? 'Buka BKU' : 'Tutup BKU'}</span>
-                            </motion.button>
+                            {canWrite && (
+                                <motion.button
+                                    type="button"
+                                    whileTap={TAP_BUTTON}
+                                    onClick={onToggleCloseBku}
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/15 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm backdrop-blur-md transition active:bg-white/25"
+                                >
+                                    {isClosed ? (
+                                        <Unlock className="h-3.5 w-3.5 text-lime-300" />
+                                    ) : (
+                                        <Lock className="h-3.5 w-3.5 text-lime-300" />
+                                    )}
+                                    <span>{isClosed ? 'Buka BKU' : 'Tutup BKU'}</span>
+                                </motion.button>
+                            )}
                         </div>
                     </div>
 
@@ -518,37 +529,41 @@ export default function MobileBkuView({
 
             {/* 3. Neo-Bento Quick Action Tiles */}
             {isClosed ? (
-                <div className="grid grid-cols-3 gap-2.5">
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_CARD}
-                        onClick={onToggleCloseBku}
-                        className="sikas-mobile-card flex flex-col items-center gap-2 p-3 text-center"
-                    >
-                        <IconTile tone="mint" size="lg" className="h-11 w-11 rounded-2xl">
-                            <Unlock className="h-5 w-5" />
-                        </IconTile>
-                        <span className="text-[11px] font-extrabold leading-tight text-slate-800 dark:text-white">
-                            Buka BKU
-                        </span>
-                    </motion.button>
+                <div className={cn('grid gap-2.5', canWrite ? 'grid-cols-3' : supportsArkas ? 'grid-cols-2' : 'grid-cols-1')}>
+                    {canWrite && (
+                        <motion.button
+                            type="button"
+                            whileTap={TAP_CARD}
+                            onClick={onToggleCloseBku}
+                            className="sikas-mobile-card flex flex-col items-center gap-2 p-3 text-center"
+                        >
+                            <IconTile tone="mint" size="lg" className="h-11 w-11 rounded-2xl">
+                                <Unlock className="h-5 w-5" />
+                            </IconTile>
+                            <span className="text-[11px] font-extrabold leading-tight text-slate-800 dark:text-white">
+                                Buka BKU
+                            </span>
+                        </motion.button>
+                    )}
 
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_CARD}
-                        onClick={onToggleArkasUraian}
-                        className={cn(
-                            'sikas-mobile-card flex flex-col items-center gap-2 p-3 text-center',
-                            showArkasUraian && 'ring-2 ring-lime-400/70',
-                        )}
-                    >
-                        <IconTile tone={showArkasUraian ? 'lime' : 'amber'} size="lg" className="h-11 w-11 rounded-2xl">
-                            <ArrowLeftRight className="h-5 w-5" />
-                        </IconTile>
-                        <span className="text-[11px] font-extrabold leading-tight text-slate-800 dark:text-white">
-                            {showArkasUraian ? 'Mode SIKAS' : 'Mode ARKAS'}
-                        </span>
-                    </motion.button>
+                    {supportsArkas && (
+                        <motion.button
+                            type="button"
+                            whileTap={TAP_CARD}
+                            onClick={onToggleArkasUraian}
+                            className={cn(
+                                'sikas-mobile-card flex flex-col items-center gap-2 p-3 text-center',
+                                showArkasUraian && 'ring-2 ring-lime-400/70',
+                            )}
+                        >
+                            <IconTile tone={showArkasUraian ? 'lime' : 'amber'} size="lg" className="h-11 w-11 rounded-2xl">
+                                <ArrowLeftRight className="h-5 w-5" />
+                            </IconTile>
+                            <span className="text-[11px] font-extrabold leading-tight text-slate-800 dark:text-white">
+                                {showArkasUraian ? 'Mode SIKAS' : 'Mode ARKAS'}
+                            </span>
+                        </motion.button>
+                    )}
 
                     <motion.div whileTap={TAP_CARD}>
                         <Link
@@ -565,51 +580,57 @@ export default function MobileBkuView({
                     </motion.div>
                 </div>
             ) : (
-                <div className="grid grid-cols-4 gap-2">
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_CARD}
-                        onClick={onOpenTarikTunai}
-                        className="sikas-mobile-card flex flex-col items-center gap-1.5 px-1.5 py-3 text-center"
-                    >
-                        <IconTile tone="sky" size="md" className="h-10 w-10 rounded-2xl">
-                            <ArrowDownLeft className="h-4 w-4" />
-                        </IconTile>
-                        <span className="text-[10.5px] font-extrabold leading-tight text-slate-800 dark:text-white">
-                            Tarik Tunai
-                        </span>
-                    </motion.button>
+                <div className={cn('grid gap-2', canWrite ? (supportsArkas ? 'grid-cols-4' : 'grid-cols-3') : (supportsArkas ? 'grid-cols-2' : 'grid-cols-1'))}>
+                    {canWrite && (
+                        <>
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_CARD}
+                                onClick={onOpenTarikTunai}
+                                className="sikas-mobile-card flex flex-col items-center gap-1.5 px-1.5 py-3 text-center"
+                            >
+                                <IconTile tone="sky" size="md" className="h-10 w-10 rounded-2xl">
+                                    <ArrowDownLeft className="h-4 w-4" />
+                                </IconTile>
+                                <span className="text-[10.5px] font-extrabold leading-tight text-slate-800 dark:text-white">
+                                    Tarik Tunai
+                                </span>
+                            </motion.button>
 
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_CARD}
-                        onClick={onOpenSetorTunai}
-                        className="sikas-mobile-card flex flex-col items-center gap-1.5 px-1.5 py-3 text-center"
-                    >
-                        <IconTile tone="mint" size="md" className="h-10 w-10 rounded-2xl">
-                            <ArrowUpRight className="h-4 w-4" />
-                        </IconTile>
-                        <span className="text-[10.5px] font-extrabold leading-tight text-slate-800 dark:text-white">
-                            Setor Tunai
-                        </span>
-                    </motion.button>
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_CARD}
+                                onClick={onOpenSetorTunai}
+                                className="sikas-mobile-card flex flex-col items-center gap-1.5 px-1.5 py-3 text-center"
+                            >
+                                <IconTile tone="mint" size="md" className="h-10 w-10 rounded-2xl">
+                                    <ArrowUpRight className="h-4 w-4" />
+                                </IconTile>
+                                <span className="text-[10.5px] font-extrabold leading-tight text-slate-800 dark:text-white">
+                                    Setor Tunai
+                                </span>
+                            </motion.button>
+                        </>
+                    )}
 
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_CARD}
-                        onClick={onToggleArkasUraian}
-                        className={cn(
-                            'sikas-mobile-card flex flex-col items-center gap-1.5 px-1.5 py-3 text-center',
-                            showArkasUraian && 'ring-2 ring-lime-400/70',
-                        )}
-                    >
-                        <IconTile tone={showArkasUraian ? 'lime' : 'amber'} size="md" className="h-10 w-10 rounded-2xl">
-                            <ArrowLeftRight className="h-4 w-4" />
-                        </IconTile>
-                        <span className="text-[10.5px] font-extrabold leading-tight text-slate-800 dark:text-white">
-                            {showArkasUraian ? 'SIKAS' : 'ARKAS'}
-                        </span>
-                    </motion.button>
+                    {supportsArkas && (
+                        <motion.button
+                            type="button"
+                            whileTap={TAP_CARD}
+                            onClick={onToggleArkasUraian}
+                            className={cn(
+                                'sikas-mobile-card flex flex-col items-center gap-1.5 px-1.5 py-3 text-center',
+                                showArkasUraian && 'ring-2 ring-lime-400/70',
+                            )}
+                        >
+                            <IconTile tone={showArkasUraian ? 'lime' : 'amber'} size="md" className="h-10 w-10 rounded-2xl">
+                                <ArrowLeftRight className="h-4 w-4" />
+                            </IconTile>
+                            <span className="text-[10.5px] font-extrabold leading-tight text-slate-800 dark:text-white">
+                                {showArkasUraian ? 'SIKAS' : 'ARKAS'}
+                            </span>
+                        </motion.button>
+                    )}
 
                     <motion.div whileTap={TAP_CARD}>
                         <Link
@@ -664,6 +685,23 @@ export default function MobileBkuView({
                             rightLabel={`${group.items.length} item`}
                         >
                             {group.items.map((item: any, idx: number) => {
+                                if (item.type === 'saldo_awal') {
+                                    return (
+                                        <MobileListItem
+                                            key={`saldo-awal-${item.id}`}
+                                            index={idx}
+                                            tone="sky"
+                                            icon={<ArrowDownLeft className="h-5 w-5" />}
+                                            title={`Dana SiLPA ${item.silpa_tahun}`}
+                                            subtitle="Saldo Awal Tahun Sebelumnya"
+                                            amount={`+${formatCurrency(item.saldo_awal)}`}
+                                            amountTone="positive"
+                                            meta="SiLPA"
+                                            onClick={() => setSelectedItem(item)}
+                                            showChevron
+                                        />
+                                    );
+                                }
                                 if (item.type === 'penerimaan') {
                                     return (
                                         <MobileListItem
@@ -717,6 +755,7 @@ export default function MobileBkuView({
                                 }
 
                                 const hasTax = Number(item.total_pajak || 0) > 0;
+                                const isSiplahTx = Boolean(item.is_siplah || item.ntpn === '-');
                                 const isTunai = String(item.jenis_transaksi || '').toLowerCase() === 'tunai';
                                 const tone: IconTileTone = hasTax
                                     ? item.ntpn
@@ -738,15 +777,24 @@ export default function MobileBkuView({
                                         amountTone="negative"
                                         meta={`${getDisplayBkuIdTransaksi(item)} • ${isTunai ? 'Tunai' : 'Bank'}`}
                                         badge={
-                                            hasTax ? (
-                                                <StatusBadge tone={item.ntpn ? 'success' : 'danger'} dot={false}>
-                                                    {item.ntpn ? (
-                                                        <CheckCircle2 className="h-3 w-3" />
-                                                    ) : (
-                                                        <Receipt className="h-3 w-3" />
+                                            hasTax || isSiplahTx ? (
+                                                <div className="flex flex-wrap items-center gap-1">
+                                                    {hasTax && (
+                                                        <StatusBadge tone={item.ntpn ? 'success' : 'danger'} dot={false}>
+                                                            {item.ntpn ? (
+                                                                <CheckCircle2 className="h-3 w-3" />
+                                                            ) : (
+                                                                <Receipt className="h-3 w-3" />
+                                                            )}
+                                                            Pajak {formatCurrency(item.total_pajak)}
+                                                        </StatusBadge>
                                                     )}
-                                                    Pajak {formatCurrency(item.total_pajak)}
-                                                </StatusBadge>
+                                                    {isSiplahTx && (
+                                                        <StatusBadge tone="info" dot={false}>
+                                                            SIPLah
+                                                        </StatusBadge>
+                                                    )}
+                                                </div>
                                             ) : undefined
                                         }
                                         onClick={() => setSelectedItem(item)}
@@ -776,7 +824,7 @@ export default function MobileBkuView({
                               ? 'BKU periode ini sudah ditutup. Ketuk Buka BKU jika ingin mencatat atau mengubah transaksi.'
                               : 'Gunakan tombol tambah di bawah untuk mencatat pembelanjaan atau tarik data dari ARKAS.'}
                     </p>
-                    {isClosed && !searchQuery.trim() && (
+                    {canWrite && isClosed && !searchQuery.trim() && (
                         <motion.button
                             type="button"
                             whileTap={TAP_BUTTON}
@@ -791,17 +839,19 @@ export default function MobileBkuView({
             )}
 
             {/* 7. Sticky Action Bar di atas Bottom Nav (Saat BKU Aktif) */}
-            {!isClosed && (
+            {canWrite && !isClosed && (
                 <StickyMobileActionBar>
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_BUTTON}
-                        onClick={onOpenArkasPull}
-                        className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3.5 py-2.5 text-[12px] font-extrabold text-slate-800 dark:bg-white/10 dark:text-white"
-                    >
-                        <Download className="h-4 w-4 text-emerald-600 dark:text-lime-300" />
-                        <span>ARKAS</span>
-                    </motion.button>
+                    {supportsArkas && (
+                        <motion.button
+                            type="button"
+                            whileTap={TAP_BUTTON}
+                            onClick={onOpenArkasPull}
+                            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3.5 py-2.5 text-[12px] font-extrabold text-slate-800 dark:bg-white/10 dark:text-white"
+                        >
+                            <Download className="h-4 w-4 text-emerald-600 dark:text-lime-300" />
+                            <span>ARKAS</span>
+                        </motion.button>
+                    )}
                     <motion.button
                         type="button"
                         whileTap={TAP_BUTTON}
@@ -825,13 +875,15 @@ export default function MobileBkuView({
                 }
                 title={
                     selectedItem
-                        ? selectedItem.type === 'penerimaan'
-                            ? 'Penerimaan Dana'
-                            : selectedItem.type === 'penarikan'
-                              ? 'Tarik Tunai'
-                              : selectedItem.type === 'setor'
-                                ? 'Setor Tunai'
-                                : getDisplayBkuUraian(selectedItem)
+                        ? selectedItem.type === 'saldo_awal'
+                            ? `Dana SiLPA ${selectedItem.silpa_tahun}`
+                            : selectedItem.type === 'penerimaan'
+                              ? 'Penerimaan Dana'
+                              : selectedItem.type === 'penarikan'
+                                ? 'Tarik Tunai'
+                                : selectedItem.type === 'setor'
+                                  ? 'Setor Tunai'
+                                  : getDisplayBkuUraian(selectedItem)
                         : ''
                 }
                 subtitle={
@@ -842,25 +894,27 @@ export default function MobileBkuView({
                 heroAmount={
                     selectedItem
                         ? formatCurrency(
-                              selectedItem.type === 'penerimaan'
-                                  ? selectedItem.jumlah_dana
-                                  : selectedItem.type === 'penarikan'
-                                    ? selectedItem.jumlah_penarikan
-                                    : selectedItem.type === 'setor'
-                                      ? selectedItem.jumlah_setor
-                                      : selectedItem.total_transaksi_kotor,
+                              selectedItem.type === 'saldo_awal'
+                                  ? selectedItem.saldo_awal
+                                  : selectedItem.type === 'penerimaan'
+                                    ? selectedItem.jumlah_dana
+                                    : selectedItem.type === 'penarikan'
+                                      ? selectedItem.jumlah_penarikan
+                                      : selectedItem.type === 'setor'
+                                        ? selectedItem.jumlah_setor
+                                        : selectedItem.total_transaksi_kotor,
                           )
                         : ''
                 }
                 heroBadge={
-                    selectedItem && !['penerimaan', 'penarikan', 'setor'].includes(selectedItem.type) ? (
+                    selectedItem && !['saldo_awal', 'penerimaan', 'penarikan', 'setor'].includes(selectedItem.type) ? (
                         <StatusBadge tone="violet" dot={false}>
                             {selectedItem.jenis_transaksi || 'Belanja'}
                         </StatusBadge>
                     ) : undefined
                 }
                 details={
-                    selectedItem && !['penerimaan', 'penarikan', 'setor'].includes(selectedItem.type)
+                    selectedItem && !['saldo_awal', 'penerimaan', 'penarikan', 'setor'].includes(selectedItem.type)
                         ? [
                               { label: 'ID Bukti', value: getDisplayBkuIdTransaksi(selectedItem) },
                               {

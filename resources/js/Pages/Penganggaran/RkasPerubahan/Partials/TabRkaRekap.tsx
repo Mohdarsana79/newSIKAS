@@ -154,7 +154,7 @@ export default function TabRkaRekap({ anggaran, rekapData, perTahapData, onPrint
                         <p className="mb-1">{anggaran.sekolah?.kecamatan}, {formatDateSafe(anggaran.tanggal_perubahan, 'd MMMM yyyy')}</p>
                         <p className="mb-20">Kepala Sekolah</p>
                         <p className="font-bold underline uppercase">{anggaran.kepala_sekolah || '....................'}</p>
-                        <p className="uppercase">NIP. {anggaran.nip_kepala_sekolah || '-'}</p>
+                        <p className="uppercase">{anggaran.jenis_nip_kepala_sekolah || 'NIP'}. {anggaran.nip_kepala_sekolah || '-'}</p>
                     </div>
                 </div>
             </div>

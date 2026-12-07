@@ -82,6 +82,7 @@ const VARIANT_SWITCHER = [
     { key: 'kinerja', label: 'BOSP Kinerja', routeName: 'kinerja-cetak-spj.index' },
     { key: 'silpa', label: 'SiLPA Reguler', routeName: 'silpa-cetak-spj.index' },
     { key: 'kinerja_silpa', label: 'SiLPA Kinerja', routeName: 'kinerja-silpa-cetak-spj.index' },
+    { key: 'bosda', label: 'BOS Daerah', routeName: 'bosda-cetak-spj.index' },
 ];
 
 const MONTHS_ID = [
@@ -629,6 +630,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
         kategori: SpjAttachmentCategory;
         periode_tag: SpjAttachmentPeriodeTag;
     }) => {
+        if (!canWrite) return;
         setIsUploadingAttachment(true);
         setFeedback(null);
         try {
@@ -659,6 +661,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
             periode_tag: SpjAttachmentPeriodeTag;
         },
     ) => {
+        if (!canWrite) return;
         setFeedback(null);
         try {
             await axios.patch(vRoute('api.cetak-spj.attachments.update', { attachment: id }), payload);
@@ -670,6 +673,7 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
     };
 
     const handleDeleteAttachment = async (id: number) => {
+        if (!canWrite) return;
         setFeedback(null);
         try {
             await axios.delete(vRoute('api.cetak-spj.attachments.destroy', { attachment: id }));
@@ -1536,7 +1540,6 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                     orderedChapters={orderedChapters}
                                     bundleConfig={bundleConfig}
                                     libreOfficeAvailable={manifest.meta.libreoffice_available}
-                                    isFetchingManifest={isFetchingManifest}
                                     onToggleItem={(itemKey, enabled) =>
                                         setBundleConfig((prev) => ({
                                             ...prev,
@@ -1554,18 +1557,6 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                                             return { ...prev, enabled_items: next };
                                         })
                                     }
-                                    onSelectTemplate={(itemKey, templateId) =>
-                                        setBundleConfig((prev) => ({
-                                            ...prev,
-                                            selected_templates: {
-                                                ...prev.selected_templates,
-                                                [itemKey]: templateId,
-                                            },
-                                        }))
-                                    }
-                                    onChangeSp2bMode={(nextMode) => {
-                                        void reloadManifest({ sp2b_mode: nextMode });
-                                    }}
                                     onOpenItemSettings={(chapter, item) =>
                                         setSettingsModalTarget({ chapter, item })
                                     }
@@ -2029,6 +2020,8 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                 isOpen={settingsModalTarget !== null}
                 item={settingsModalTarget?.item ?? null}
                 chapter={settingsModalTarget?.chapter ?? null}
+                isFetchingManifest={isFetchingManifest}
+                libreOfficeAvailable={manifest.meta.libreoffice_available}
                 selectedTemplateId={
                     settingsModalTarget
                         ? bundleConfig.selected_templates[settingsModalTarget.item.key] ||
@@ -2060,6 +2053,18 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                         : { paper_size: paperSize, orientation: 'portrait', font_size: '10pt' }
                 }
                 onClose={() => setSettingsModalTarget(null)}
+                onSelectTemplate={(itemKey, templateId) =>
+                    setBundleConfig((prev) => ({
+                        ...prev,
+                        selected_templates: {
+                            ...prev.selected_templates,
+                            [itemKey]: templateId,
+                        },
+                    }))
+                }
+                onChangeSp2bMode={(nextMode) => {
+                    void reloadManifest({ sp2b_mode: nextMode });
+                }}
                 onApply={(itemKey, settings) => {
                     setBundleConfig((prev) => ({
                         ...prev,
@@ -2068,23 +2073,6 @@ export default function CetakSpjIndex({ variant, initialManifest }: CetakSpjPage
                             [itemKey]: settings,
                         },
                     }));
-                }}
-                onApplyToChapter={(chapter, settings) => {
-                    setBundleConfig((prev) => {
-                        const nextSettings = { ...prev.item_print_settings };
-                        for (const it of chapter.items) {
-                            if (it.is_external || it.print_param_schema === 'none') continue;
-                            const tplId = prev.selected_templates[it.key] || it.default_template;
-                            const tplMeta = it.available_templates.find((t) => t.id === tplId);
-                            if (tplMeta?.is_custom) continue;
-                            nextSettings[it.key] = { ...settings };
-                        }
-                        return { ...prev, item_print_settings: nextSettings };
-                    });
-                    setFeedback({
-                        type: 'success',
-                        text: `Pengaturan ${settings.paper_size} · ${settings.orientation} · ${settings.font_size} diterapkan ke seluruh item di BAB ${chapter.roman}.`,
-                    });
                 }}
                 onResetItem={(itemKey) => {
                     setBundleConfig((prev) => {

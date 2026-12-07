@@ -29,6 +29,7 @@ export interface MobileStsViewProps {
     onOpenPayment: (item: any, isEdit?: boolean) => void;
     onOpenEdit: (item: any) => void;
     onDelete: (id: number) => void;
+    canWrite?: boolean;
 }
 
 type StsFilterTab = 'all' | 'unpaid' | 'parsial' | 'lunas';
@@ -50,6 +51,7 @@ export default function MobileStsView({
     onOpenPayment,
     onOpenEdit,
     onDelete,
+    canWrite = true,
 }: MobileStsViewProps) {
     const [filterTab, setFilterTab] = useState<StsFilterTab>('all');
     const [searchQuery, setSearchQuery] = useState('');
@@ -105,7 +107,7 @@ export default function MobileStsView({
     }, [filterTab, searchQuery, stsList]);
 
     const selectedActions = useMemo<MobileSheetAction[]>(() => {
-        if (!selectedItem) return [];
+        if (!selectedItem || !canWrite) return [];
         const actions: MobileSheetAction[] = [];
 
         if (Number(selectedItem.sisa || 0) > 0) {
@@ -145,7 +147,7 @@ export default function MobileStsView({
         });
 
         return actions;
-    }, [onDelete, onOpenEdit, onOpenPayment, selectedItem]);
+    }, [canWrite, onDelete, onOpenEdit, onOpenPayment, selectedItem]);
 
     return (
         <div className="space-y-4 pb-20 md:hidden">
@@ -417,17 +419,19 @@ export default function MobileStsView({
             </AnimatePresence>
 
             {/* 5. Sticky Action Bar */}
-            <StickyMobileActionBar>
-                <motion.button
-                    type="button"
-                    whileTap={TAP_BUTTON}
-                    onClick={onOpenCreate}
-                    className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2.5 text-[13px] font-extrabold text-white shadow-md"
-                >
-                    <Plus className="h-4 w-4" />
-                    <span>Tambah STS Baru</span>
-                </motion.button>
-            </StickyMobileActionBar>
+            {canWrite && (
+                <StickyMobileActionBar>
+                    <motion.button
+                        type="button"
+                        whileTap={TAP_BUTTON}
+                        onClick={onOpenCreate}
+                        className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2.5 text-[13px] font-extrabold text-white shadow-md"
+                    >
+                        <Plus className="h-4 w-4" />
+                        <span>Tambah STS Baru</span>
+                    </motion.button>
+                </StickyMobileActionBar>
+            )}
 
             {/* 6. Detail & Aksi CRUD Bottom Sheet */}
             <MobileActionSheet

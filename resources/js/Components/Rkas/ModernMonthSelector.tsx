@@ -1,11 +1,22 @@
 import BottomSheet from '@/Components/Mobile/BottomSheet';
+import { getEffectiveZoom, useModalPortalHost } from '@/Components/Rkas/modalSelectPortal';
 import IconTile from '@/Components/ui/IconTile';
 import { useIsMobile } from '@/Hooks/useMobileViewport';
 import { SPRING_SNAPPY, TAP_BUTTON } from '@/lib/mobileMotion';
 import { cn } from '@/lib/utils';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+const POPOVER_GAP = 8;
+const VIEWPORT_PADDING = 12;
+
+interface PopoverCoords {
+    left: number;
+    top: number;
+    ready: boolean;
+}
 
 const DEFAULT_MONTHS = [
     'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -48,7 +59,11 @@ export default function ModernMonthSelector({
 }: ModernMonthSelectorProps) {
     const isMobile = useIsMobile();
     const [open, setOpen] = useState(false);
+    const [coords, setCoords] = useState<PopoverCoords>({ left: 0, top: 0, ready: false });
     const containerRef = useRef<HTMLDivElement>(null);
+    const triggerRef = useRef<HTMLButtonElement>(null);
+    const popoverRef = useRef<HTMLDivElement>(null);
+    const portalHost = useModalPortalHost(containerRef);
 
     const orderedOptions = useMemo(() => {
         const list = allowAll ? ['Semua', ...months] : months;
@@ -62,30 +77,108 @@ export default function ModernMonthSelector({
     const tahap1Months = useMemo(() => months.filter((m) => TAHAP_1_SET.has(m)), [months]);
     const tahap2Months = useMemo(() => months.filter((m) => !TAHAP_1_SET.has(m)), [months]);
 
+    const closePopover = useCallback(() => {
+        setOpen(false);
+        setCoords((prev) => (prev.ready ? { left: 0, top: 0, ready: false } : prev));
+    }, []);
+
+    const updatePosition = useCallback(() => {
+        const buttonEl = triggerRef.current;
+        const panelEl = popoverRef.current;
+        if (!buttonEl || !panelEl || typeof window === 'undefined') return;
+
+        const buttonRect = buttonEl.getBoundingClientRect();
+        const panelRect = panelEl.getBoundingClientRect();
+        const zoom = getEffectiveZoom(panelEl) || getEffectiveZoom(buttonEl) || 1;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const vpPad = VIEWPORT_PADDING * zoom;
+        const gapPx = POPOVER_GAP * zoom;
+
+        let desiredLeft = buttonRect.left;
+        if (desiredLeft + panelRect.width > vw - vpPad) {
+            desiredLeft = buttonRect.right - panelRect.width;
+        }
+        desiredLeft = Math.max(vpPad, Math.min(desiredLeft, Math.max(vpPad, vw - panelRect.width - vpPad)));
+
+        const spaceBelow = vh - buttonRect.bottom - vpPad;
+        const spaceAbove = buttonRect.top - vpPad;
+        const desiredTop =
+            spaceBelow >= panelRect.height + gapPx || spaceBelow >= spaceAbove
+                ? Math.min(buttonRect.bottom + gapPx, Math.max(vpPad, vh - panelRect.height - vpPad))
+                : Math.max(vpPad, buttonRect.top - panelRect.height - gapPx);
+
+        const currentCssLeft = Number.parseFloat(panelEl.style.left || '0') || 0;
+        const currentCssTop = Number.parseFloat(panelEl.style.top || '0') || 0;
+        const originLeft = panelRect.left - currentCssLeft * zoom;
+        const originTop = panelRect.top - currentCssTop * zoom;
+
+        const nextLeft = Math.round(((desiredLeft - originLeft) / zoom) * 100) / 100;
+        const nextTop = Math.round(((desiredTop - originTop) / zoom) * 100) / 100;
+
+        setCoords((prev) =>
+            prev.ready && Math.abs(prev.left - nextLeft) <= 0.25 && Math.abs(prev.top - nextTop) <= 0.25
+                ? prev
+                : { left: nextLeft, top: nextTop, ready: true },
+        );
+    }, []);
+
+    useEffect(() => {
+        if (disabled && open) {
+            closePopover();
+        }
+    }, [disabled, open, closePopover]);
+
+    useLayoutEffect(() => {
+        if (!open || isMobile || !portalHost) return;
+        updatePosition();
+        const resizeObserver =
+            typeof ResizeObserver !== 'undefined' && popoverRef.current
+                ? new ResizeObserver(() => updatePosition())
+                : null;
+        if (resizeObserver && popoverRef.current) {
+            resizeObserver.observe(popoverRef.current);
+        }
+        window.addEventListener('resize', updatePosition);
+        window.addEventListener('scroll', updatePosition, true);
+        return () => {
+            resizeObserver?.disconnect();
+            window.removeEventListener('resize', updatePosition);
+            window.removeEventListener('scroll', updatePosition, true);
+        };
+    }, [open, isMobile, portalHost, updatePosition]);
+
     useEffect(() => {
         if (!open || isMobile) return;
 
-        const handleOutside = (e: MouseEvent) => {
-            if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-                setOpen(false);
+        const handleOutside = (e: PointerEvent) => {
+            const target = e.target;
+            if (!(target instanceof Node)) return;
+            if (containerRef.current?.contains(target) || popoverRef.current?.contains(target)) {
+                return;
             }
+            closePopover();
         };
         const handleEsc = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') setOpen(false);
+            if (e.key === 'Escape') {
+                e.stopPropagation();
+                closePopover();
+                triggerRef.current?.focus();
+            }
         };
 
-        document.addEventListener('mousedown', handleOutside);
-        document.addEventListener('keydown', handleEsc);
+        document.addEventListener('pointerdown', handleOutside, true);
+        document.addEventListener('keydown', handleEsc, true);
         return () => {
-            document.removeEventListener('mousedown', handleOutside);
-            document.removeEventListener('keydown', handleEsc);
+            document.removeEventListener('pointerdown', handleOutside, true);
+            document.removeEventListener('keydown', handleEsc, true);
         };
-    }, [open, isMobile]);
+    }, [open, isMobile, closePopover]);
 
     const handleSelect = (month: string) => {
         if (disabled || loading) return;
         onChange(month);
-        setOpen(false);
+        closePopover();
     };
 
     const handleStep = (delta: -1 | 1) => {
@@ -205,10 +298,11 @@ export default function ModernMonthSelector({
                 )}
 
                 <motion.button
+                    ref={triggerRef}
                     type="button"
                     whileTap={TAP_BUTTON}
                     disabled={disabled}
-                    onClick={() => setOpen((prev) => !prev)}
+                    onClick={() => (open ? closePopover() : setOpen(true))}
                     aria-haspopup="dialog"
                     aria-expanded={open}
                     className="flex min-h-[38px] min-w-[155px] items-center justify-between gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-slate-50 disabled:opacity-50 dark:hover:bg-white/[0.05]"
@@ -264,22 +358,34 @@ export default function ModernMonthSelector({
                 )}
             </div>
 
-            {/* Desktop Popover Calendar Grid (>= md) */}
-            {!isMobile && (
-                <AnimatePresence>
-                    {open && (
-                        <motion.div
-                            initial={{ opacity: 0, y: 8, scale: 0.97 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: 6, scale: 0.97 }}
-                            transition={SPRING_SNAPPY}
-                            className="absolute left-0 top-full z-50 mt-2 w-[330px] rounded-[24px] border border-slate-200/80 bg-white/95 p-4 shadow-float backdrop-blur-xl dark:border-white/10 dark:bg-[#15131F]/95"
-                        >
-                            {renderMonthGrid()}
-                        </motion.div>
-                    )}
-                </AnimatePresence>
-            )}
+            {/* Desktop Popover Calendar Grid (>= md) via Portal agar tidak terpotong card/Surface */}
+            {!isMobile &&
+                portalHost &&
+                createPortal(
+                    <AnimatePresence>
+                        {open && (
+                            <div
+                                ref={popoverRef}
+                                style={{ left: coords.left, top: coords.top }}
+                                className={cn(
+                                    'fixed z-[9999]',
+                                    !coords.ready && 'pointer-events-none opacity-0',
+                                )}
+                            >
+                                <motion.div
+                                    initial={{ opacity: 0, y: 8, scale: 0.97 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    exit={{ opacity: 0, y: 6, scale: 0.97 }}
+                                    transition={SPRING_SNAPPY}
+                                    className="w-[330px] rounded-[24px] border border-slate-200/80 bg-white/95 p-4 shadow-float backdrop-blur-xl dark:border-white/10 dark:bg-[#15131F]/95"
+                                >
+                                    {renderMonthGrid()}
+                                </motion.div>
+                            </div>
+                        )}
+                    </AnimatePresence>,
+                    portalHost,
+                )}
 
             {/* Android Bottom Sheet Month Picker (< md) */}
             {isMobile && (

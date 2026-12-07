@@ -232,14 +232,14 @@ body {
                     Bendahara {{ $sumberDana ?? 'BOSP Reguler' }}
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->kinerjaPenganggaran->bendahara }}</b><br>
-                    <span style="font-size: 9pt;">NIP. {{ $kwitansi->kinerjaPenganggaran->nip_bendahara }}</span>
+                    <span style="font-size: 9pt;">{{ $kwitansi->kinerjaPenganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $kwitansi->kinerjaPenganggaran->nip_bendahara }}</span>
                 </td>
                 <td>
                     <br>
                     Kepala Sekolah
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->kinerjaPenganggaran->kepala_sekolah }}</b><br>
-                    <span style="font-size: 9pt;">NIP. {{ $kwitansi->kinerjaPenganggaran->nip_kepala_sekolah }}</span>
+                    <span style="font-size: 9pt;">{{ $kwitansi->kinerjaPenganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $kwitansi->kinerjaPenganggaran->nip_kepala_sekolah }}</span>
                 </td>
                 <td>
                     <br>

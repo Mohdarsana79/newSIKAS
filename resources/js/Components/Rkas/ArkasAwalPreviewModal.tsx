@@ -3,16 +3,19 @@ import SecondaryButton from '@/Components/SecondaryButton';
 import IconTile from '@/Components/ui/IconTile';
 import {
     AlertTriangle,
+    ArrowLeftRight,
     ArrowRight,
     CheckCircle2,
     Download,
+    Layers,
+    Loader2,
     PlusCircle,
     RefreshCw,
     ShieldAlert,
     Trash2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { UnmatchedArkasItem } from './ArkasSyncReportModal';
+import { CrossMonthBkuPreservedItem, UnmatchedArkasItem } from './ArkasSyncReportModal';
 
 export interface ArkasPreviewUpdateItem {
     id: number;
@@ -73,6 +76,19 @@ export interface ArkasPreviewProtectedItem {
     keterangan: string;
 }
 
+export interface ArkasVersionOption {
+    id_anggaran: string;
+    is_revisi: number;
+    label: string;
+    is_pergeseran: boolean;
+    is_approve: number;
+    pagu: number;
+    create_date?: string | null;
+    last_update?: string | null;
+    total_alokasi: number;
+    total_alokasi_rp: number;
+}
+
 export interface ArkasAwalDiffPreview {
     has_differences: boolean;
     matched_direct: number;
@@ -81,6 +97,7 @@ export interface ArkasAwalDiffPreview {
     will_delete: ArkasPreviewDeleteItem[];
     protected_bku: ArkasPreviewProtectedItem[];
     protected_tahap1?: ArkasPreviewProtectedItem[];
+    cross_month_bku_preserved?: CrossMonthBkuPreservedItem[];
     unmatched_arkas: UnmatchedArkasItem[];
     total_sikas_rp: number;
     estimated_sikas_rp: number;
@@ -92,7 +109,12 @@ export interface ArkasAwalDiffPreview {
 export interface ArkasAwalPreviewData {
     status: string;
     exists: boolean;
+    selected_id_anggaran?: string | null;
     is_revisi?: number | null;
+    is_approve?: number;
+    is_pergeseran?: boolean;
+    available_versions?: ArkasVersionOption[];
+    include_tahap1?: boolean;
     tahun: number;
     sumber_dana: string;
     pagu: number;
@@ -112,12 +134,17 @@ interface ArkasAwalPreviewModalProps {
     scope?: 'awal' | 'perubahan';
     previewData: ArkasAwalPreviewData | null;
     isPulling: boolean;
+    isReloadingPreview?: boolean;
     pullMode: 'reconcile' | 'match_only' | null;
+    isPergeseranActive?: boolean;
+    includeTahap1?: boolean;
+    onChangeVersion?: (idAnggaran: string) => void;
+    onToggleIncludeTahap1?: (include: boolean) => void;
     onClose: () => void;
     onConfirmPull: (mode: 'reconcile' | 'match_only') => void;
 }
 
-type DiffTab = 'update' | 'insert' | 'delete' | 'warnings';
+type DiffTab = 'update' | 'insert' | 'delete' | 'warnings' | 'cross_month_bku';
 
 const formatRupiah = (amount: number): string =>
     `Rp ${new Intl.NumberFormat('id-ID').format(Math.abs(Math.round(amount || 0)))}`;
@@ -137,7 +164,12 @@ export default function ArkasAwalPreviewModal({
     scope = 'awal',
     previewData,
     isPulling,
+    isReloadingPreview = false,
     pullMode,
+    isPergeseranActive = false,
+    includeTahap1 = false,
+    onChangeVersion,
+    onToggleIncludeTahap1,
     onClose,
     onConfirmPull,
 }: ArkasAwalPreviewModalProps) {
@@ -151,12 +183,13 @@ export default function ArkasAwalPreviewModal({
     const willDelete = diff?.will_delete ?? [];
     const protectedBku = diff?.protected_bku ?? [];
     const protectedTahap1 = diff?.protected_tahap1 ?? [];
+    const crossMonthBku = diff?.cross_month_bku_preserved ?? [];
     const unmatchedArkas = diff?.unmatched_arkas ?? [];
     const warningsCount = protectedBku.length + protectedTahap1.length + unmatchedArkas.length;
     const hasDifferences = Boolean(diff?.has_differences);
     const hasActionableChanges =
         willUpdate.length > 0 || willInsert.length > 0 || willDelete.length > 0;
-    const hasTabContent = hasActionableChanges || warningsCount > 0;
+    const hasTabContent = hasActionableChanges || warningsCount > 0 || crossMonthBku.length > 0;
 
     useEffect(() => {
         if (!show || !diff) return;
@@ -172,6 +205,8 @@ export default function ArkasAwalPreviewModal({
             diff.unmatched_arkas.length > 0
         ) {
             setActiveTab('warnings');
+        } else if ((diff.cross_month_bku_preserved?.length ?? 0) > 0) {
+            setActiveTab('cross_month_bku');
         } else {
             setActiveTab('update');
         }
@@ -181,9 +216,15 @@ export default function ArkasAwalPreviewModal({
         return null;
     }
 
+    const availableVersions = previewData.available_versions ?? [];
+    const selectedVersionId = previewData.selected_id_anggaran ?? availableVersions.find((v) => v.is_revisi === Number(previewData.is_revisi ?? -1))?.id_anggaran ?? null;
     const isRevisi = Number(previewData.is_revisi ?? (isPerubahan ? 100 : 0));
+    const isDraftVersion = previewData.is_approve === 0;
+    const isPergeseranVersion = isPerubahan ? isRevisi > 100 : isRevisi > 0;
     const versionBadge = isPerubahan
-        ? `Perubahan (Revisi ${isRevisi})`
+        ? isRevisi > 100
+            ? `Pergeseran ${isRevisi - 100} Perubahan (Revisi ${isRevisi})`
+            : `RKAS Perubahan (Revisi ${isRevisi})`
         : isRevisi > 0
           ? `Pergeseran ${isRevisi}`
           : 'RKAS Murni';
@@ -195,9 +236,9 @@ export default function ArkasAwalPreviewModal({
         <Modal
             show={show}
             onClose={() => {
-                if (!isPulling) onClose();
+                if (!isPulling && !isReloadingPreview) onClose();
             }}
-            maxWidth={hasDifferences ? '2xl' : 'md'}
+            maxWidth={hasDifferences || crossMonthBku.length > 0 || availableVersions.length > 1 ? '2xl' : 'md'}
         >
             <div className="p-6">
                 {/* Header */}
@@ -222,13 +263,18 @@ export default function ArkasAwalPreviewModal({
                             </h2>
                             <span
                                 className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[9.5px] font-extrabold ${
-                                    isPerubahan || isRevisi > 0
+                                    isPergeseranVersion || isPerubahan
                                         ? 'bg-pastel-amber text-amber-800 dark:bg-amber-400/15 dark:text-amber-300'
                                         : 'bg-pastel-sky text-sky dark:bg-sky/15 dark:text-sky'
                                 }`}
                             >
                                 {versionBadge}
                             </span>
+                            {isDraftVersion && (
+                                <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[9.5px] font-extrabold text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">
+                                    Draf ARKAS
+                                </span>
+                            )}
                         </div>
                         <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                             {isInitialEmpty
@@ -239,6 +285,100 @@ export default function ArkasAwalPreviewModal({
                         </p>
                     </div>
                 </div>
+
+                {/* Pemilih Versi ARKAS (Murni / Pergeseran 1..N / Perubahan) */}
+                {availableVersions.length > 0 && (
+                    <div className="mb-4 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/[0.02]">
+                        <div className="mb-2 flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-extrabold uppercase tracking-[0.1em] text-slate-500 dark:text-slate-400">
+                                Pilih Versi ARKAS ({availableVersions.length} tersedia di arkas.db)
+                            </span>
+                            {isReloadingPreview && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-brand-600 dark:text-brand-300">
+                                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                                    Memuat pratinjau...
+                                </span>
+                            )}
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                            {availableVersions.map((ver) => {
+                                const isSelected =
+                                    selectedVersionId !== null
+                                        ? ver.id_anggaran === selectedVersionId
+                                        : ver.is_revisi === isRevisi;
+                                const canClick = Boolean(onChangeVersion) && !isSelected && !isPulling && !isReloadingPreview;
+                                return (
+                                    <button
+                                        key={ver.id_anggaran}
+                                        type="button"
+                                        disabled={!canClick}
+                                        onClick={() => onChangeVersion?.(ver.id_anggaran)}
+                                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[10.5px] font-bold transition ${
+                                            isSelected
+                                                ? 'border-brand-500 bg-brand-50 text-brand-800 ring-1 ring-brand-500/30 dark:border-brand-400 dark:bg-brand-500/15 dark:text-brand-200'
+                                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-default disabled:opacity-60 dark:border-white/10 dark:bg-[#1B1926] dark:text-slate-200 dark:hover:bg-white/5'
+                                        }`}
+                                    >
+                                        <span>{ver.label}</span>
+                                        <span
+                                            className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold ${
+                                                ver.is_approve === 1
+                                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300'
+                                            }`}
+                                        >
+                                            {ver.is_approve === 1 ? 'Disetujui' : 'Draf'}
+                                        </span>
+                                        <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
+                                            · {ver.total_alokasi} brs
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                )}
+
+                {/* Banner Konteks Mode Pergeseran / Riwayat Pergeseran */}
+                {!isInitialEmpty && (isPergeseranActive || isPergeseranVersion) && (
+                    <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-sky-200/80 bg-pastel-sky/60 p-3 text-[10.5px] font-medium text-sky-900 dark:border-sky-400/25 dark:bg-sky-500/10 dark:text-sky-200">
+                        <ArrowLeftRight className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-300" aria-hidden="true" />
+                        <div>
+                            {isPergeseranActive ? (
+                                <span>
+                                    <strong>Mode Pergeseran Aktif:</strong> Penyesuaian akan diterapkan langsung ke draft sesi Pergeseran saat ini, sehingga Anda dapat mengecek 3/4 card keseimbangan, mengajukan, atau membatalkan kembali ke baseline awal.
+                                </span>
+                            ) : isDraftVersion ? (
+                                <span>
+                                    <strong>Versi Pergeseran Draf:</strong> Karena versi ARKAS ini masih berstatus Draf, Mode Pergeseran akan otomatis dibuka setelah penarikan agar Anda bisa memeriksa keseimbangan kategori atau membatalkan (*rollback*).
+                                </span>
+                            ) : (
+                                <span>
+                                    <strong>Integrasi Riwayat Pergeseran:</strong> Apabila seluruh kategori rekening seimbang 100%, hasil tarikan akan otomatis tercatat pada <strong>Riwayat Pergeseran</strong>. Jika masih ada selisih kategori, Mode Pergeseran otomatis dibuka untuk peninjauan aman.
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
+
+                {/* Opsi Tahap 1 khusus RKAS Perubahan */}
+                {isPerubahan && !isInitialEmpty && onToggleIncludeTahap1 && (
+                    <label className="mb-4 flex cursor-pointer items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-2.5 text-[11px] font-semibold text-slate-700 transition hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.02] dark:text-slate-200">
+                        <input
+                            type="checkbox"
+                            checked={includeTahap1}
+                            disabled={isPulling || isReloadingPreview}
+                            onChange={(e) => onToggleIncludeTahap1(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500 dark:border-white/20 dark:bg-white/10"
+                        />
+                        <span>
+                            Sertakan penyesuaian <strong>Tahap 1 (Januari–Juni)</strong> untuk baris yang belum terpakai BKU
+                            <span className="mt-0.5 block text-[10px] font-normal text-slate-500 dark:text-slate-400">
+                                Centang opsi ini bila di ARKAS sempat ada pergeseran pada Tahap 1 sebelum Perubahan. Baris Tahap 1 yang sudah dibelanjakan di BKU tetap dilindungi ketat.
+                            </span>
+                        </span>
+                    </label>
+                )}
 
                 {/* Ringkasan Meta ARKAS */}
                 <div className="mb-4 grid grid-cols-2 gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3.5 text-[11px] dark:border-white/5 dark:bg-white/[0.03] sm:grid-cols-4">
@@ -355,7 +495,7 @@ export default function ArkasAwalPreviewModal({
 
                 {/* Branch 2: Sudah Terisi & 100% Cocok */}
                 {!isInitialEmpty && !hasDifferences && (
-                    <div className="mb-5 space-y-1.5 rounded-2xl border border-emerald-200/80 bg-pastel-mint/70 p-3.5 dark:border-emerald-400/20 dark:bg-mint/10">
+                    <div className="mb-5 space-y-2 rounded-2xl border border-emerald-200/80 bg-pastel-mint/70 p-3.5 dark:border-emerald-400/20 dark:bg-mint/10">
                         <p className="flex items-center gap-1.5 text-[11px] font-extrabold text-emerald-800 dark:text-emerald-200">
                             <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
                             Tidak ditemukan perubahan atau perbedaan anggaran
@@ -363,11 +503,16 @@ export default function ArkasAwalPreviewModal({
                         <p className="text-[10.5px] font-medium leading-relaxed text-emerald-900/90 dark:text-emerald-100/80">
                             Data {scopeTitle} SIKAS sudah sesuai dengan <strong>{versionBadge}</strong> ARKAS. Lanjutkan untuk melengkapi/memperbarui <strong>Uraian Arkas</strong> tanpa mengubah Uraian SIKAS.
                         </p>
+                        {crossMonthBku.length > 0 && (
+                            <p className="rounded-xl bg-teal-50/90 px-2.5 py-1.5 text-[10px] font-semibold text-teal-800 dark:bg-teal-500/15 dark:text-teal-200">
+                                {crossMonthBku.length} baris ber-BKU cocok 100% secara nilai &amp; volume (berbeda bulan dengan ARKAS) — bulan SIKAS tetap dipertahankan agar BKU aman, sedangkan Uraian ARKAS tetap disandingkan.
+                            </p>
+                        )}
                     </div>
                 )}
 
                 {/* Branch 3: Terdeteksi Perbedaan / Pergeseran */}
-                {!isInitialEmpty && hasDifferences && (
+                {!isInitialEmpty && (hasDifferences || crossMonthBku.length > 0) && (hasDifferences ? (
                     <div className="mb-5">
                         {/* Badge Ringkasan Rencana Aksi */}
                         <div className="mb-3 flex flex-wrap items-center gap-1.5">
@@ -387,6 +532,12 @@ export default function ArkasAwalPreviewModal({
                                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-1 text-[10px] font-extrabold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
                                     <Trash2 className="h-3 w-3" aria-hidden="true" />
                                     {willDelete.length} {isPerubahan ? 'Tahap 2 tanpa BKU akan dihapus' : 'tanpa BKU akan dihapus'}
+                                </span>
+                            )}
+                            {crossMonthBku.length > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-extrabold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+                                    <Layers className="h-3 w-3" aria-hidden="true" />
+                                    {crossMonthBku.length} BKU lintas bulan dipertahankan &amp; disandingkan
                                 </span>
                             )}
                             {warningsCount > 0 && (
@@ -473,6 +624,23 @@ export default function ArkasAwalPreviewModal({
                                     {isPerubahan
                                         ? `Dilindungi Tahap 1 / BKU & Peringatan (${warningsCount})`
                                         : `Dilindungi BKU / Peringatan (${warningsCount})`}
+                                </button>
+                            )}
+                            {crossMonthBku.length > 0 && (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    id="arkas-awal-tab-cross_month_bku"
+                                    aria-selected={activeTab === 'cross_month_bku'}
+                                    aria-controls="arkas-awal-diff-panel"
+                                    onClick={() => setActiveTab('cross_month_bku')}
+                                    className={`rounded-xl px-3 py-1.5 text-[10.5px] font-extrabold transition ${
+                                        activeTab === 'cross_month_bku'
+                                            ? 'bg-teal-600 text-white shadow-sm'
+                                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
+                                    }`}
+                                >
+                                    BKU Lintas Bulan ({crossMonthBku.length})
                                 </button>
                             )}
                         </div>
@@ -615,12 +783,21 @@ export default function ArkasAwalPreviewModal({
 
                             {activeTab === 'warnings' && (
                                 <div className="divide-y divide-slate-100 dark:divide-white/5">
-                                    {protectedBku.map((item) => (
+                                    {protectedBku.map((item) => {
+                                        const isTahap1Bulan = ['januari', 'februari', 'maret', 'april', 'mei', 'juni'].includes(
+                                            (item.bulan || '').trim().toLowerCase(),
+                                        );
+                                        return (
                                         <div key={`prot-${item.id}`} className="p-3">
                                             <div className="flex items-start justify-between gap-2">
                                                 <div>
                                                     <span className="inline-block rounded-md bg-pastel-amber px-1.5 py-0.5 text-[9px] font-extrabold text-amber-800 dark:bg-amber-400/15 dark:text-amber-300">
-                                                        {isPerubahan ? 'Dilindungi BKU Tahap 2' : 'Dilindungi BKU'} · {item.bulan}
+                                                        {isPerubahan
+                                                            ? isTahap1Bulan
+                                                                ? 'Dilindungi BKU Tahap 1'
+                                                                : 'Dilindungi BKU Tahap 2'
+                                                            : 'Dilindungi BKU'}{' '}
+                                                        · {item.bulan}
                                                     </span>
                                                     <div className="mt-1 font-bold text-slate-800 dark:text-slate-100">
                                                         {item.uraian}
@@ -634,7 +811,8 @@ export default function ArkasAwalPreviewModal({
                                                 </span>
                                             </div>
                                         </div>
-                                    ))}
+                                        );
+                                    })}
                                     {protectedTahap1.map((item) => (
                                         <div key={`t1-${item.id}`} className="p-3">
                                             <div className="flex items-start justify-between gap-2">
@@ -677,6 +855,35 @@ export default function ArkasAwalPreviewModal({
                                     ))}
                                 </div>
                             )}
+                            {activeTab === 'cross_month_bku' && crossMonthBku.length > 0 && (
+                                <div className="divide-y divide-slate-100 dark:divide-white/5">
+                                    {crossMonthBku.map((item) => (
+                                        <div key={`cmb-${item.id}`} className="p-3">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <div>
+                                                    <span className="inline-block rounded-md bg-teal-100 px-1.5 py-0.5 text-[9px] font-extrabold text-teal-800 dark:bg-teal-500/20 dark:text-teal-300">
+                                                        BKU {item.bulan_sikas} · ARKAS {item.bulan_arkas}
+                                                    </span>
+                                                    <div className="mt-1 font-bold text-slate-800 dark:text-slate-100">
+                                                        {item.uraian_sikas}
+                                                    </div>
+                                                    {item.uraian_arkas !== item.uraian_sikas && (
+                                                        <div className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
+                                                            ARKAS: {item.uraian_arkas}
+                                                        </div>
+                                                    )}
+                                                    <div className="mt-0.5 text-[10.5px] text-teal-700 dark:text-teal-300">
+                                                        {item.keterangan}
+                                                    </div>
+                                                </div>
+                                                <span className="whitespace-nowrap text-sikas-num text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                                    {formatRupiah(item.total)}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
                                 </div>
                             </>
                         )}
@@ -687,11 +894,42 @@ export default function ArkasAwalPreviewModal({
                                 : 'Catatan: Baris yang sudah dibelanjakan di BKU tetap dilindungi (tidak dihapus, tidak digeser bulannya, tidak diubah harga satuannya, dan volumenya tidak akan turun di bawah volume yang sudah terpakai di BKU).'}
                         </p>
                     </div>
-                )}
+                ) : (
+                    <div className="mb-5">
+                        <div className="mb-2 flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2.5 py-1 text-[10px] font-extrabold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+                                <Layers className="h-3 w-3" aria-hidden="true" />
+                                {crossMonthBku.length} BKU lintas bulan dipertahankan &amp; disandingkan
+                            </span>
+                        </div>
+                        <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200/80 dark:divide-white/5 dark:border-white/10">
+                            {crossMonthBku.map((item) => (
+                                <div key={`cmb-only-${item.id}`} className="p-3">
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div>
+                                            <span className="inline-block rounded-md bg-teal-100 px-1.5 py-0.5 text-[9px] font-extrabold text-teal-800 dark:bg-teal-500/20 dark:text-teal-300">
+                                                BKU {item.bulan_sikas} · ARKAS {item.bulan_arkas}
+                                            </span>
+                                            <div className="mt-1 font-bold text-slate-800 dark:text-slate-100">
+                                                {item.uraian_sikas}
+                                            </div>
+                                            <div className="mt-0.5 text-[10.5px] text-teal-700 dark:text-teal-300">
+                                                {item.keterangan}
+                                            </div>
+                                        </div>
+                                        <span className="whitespace-nowrap text-sikas-num text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                            {formatRupiah(item.total)}
+                                        </span>
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                ))}
 
                 {/* Footer Actions */}
                 <div className="flex flex-wrap items-center justify-end gap-2.5">
-                    <SecondaryButton onClick={onClose} disabled={isPulling}>
+                    <SecondaryButton onClick={onClose} disabled={isPulling || isReloadingPreview}>
                         Batal
                     </SecondaryButton>
 
@@ -699,7 +937,7 @@ export default function ArkasAwalPreviewModal({
                         <button
                             type="button"
                             onClick={() => onConfirmPull('match_only')}
-                            disabled={isPulling}
+                            disabled={isPulling || isReloadingPreview}
                             className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
                         >
                             {isPulling && pullMode === 'match_only'
@@ -711,7 +949,7 @@ export default function ArkasAwalPreviewModal({
                     <button
                         type="button"
                         onClick={() => onConfirmPull(primaryMode)}
-                        disabled={isPulling}
+                        disabled={isPulling || isReloadingPreview}
                         className="inline-flex items-center gap-2 rounded-2xl bg-lime-400 px-4 py-2.5 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                         {isPulling && (pullMode === primaryMode || !hasActionableChanges) ? (

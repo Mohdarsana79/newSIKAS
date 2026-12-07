@@ -160,14 +160,14 @@
                     Kepala Sekolah
                     <div class="signature-space"></div>
                     <strong><u>{{ $penganggaran->kepala_sekolah ?? '.........................' }}</u></strong><br>
-                    NIP. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}
+                    {{ $penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}
                 </td>
                 <td width="50%">
                     Kec. {{ $sekolah->kecamatan ?? '................' }}, {{ $tanggal_cetak }}<br>
                     Bendahara
                     <div class="signature-space"></div>
                     <strong><u>{{ $penganggaran->bendahara ?? '.........................' }}</u></strong><br>
-                    NIP. {{ $penganggaran->nip_bendahara ?? '.........................' }}
+                    {{ $penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $penganggaran->nip_bendahara ?? '.........................' }}
                 </td>
             </tr>
         </table>

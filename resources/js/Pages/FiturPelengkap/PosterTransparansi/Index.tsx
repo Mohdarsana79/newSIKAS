@@ -172,6 +172,7 @@ export default function PosterTransparansiIndex({
             kinerja: 'kinerja-poster-transparansi.index',
             silpa: 'silpa-poster-transparansi.index',
             kinerja_silpa: 'kinerja-silpa-poster-transparansi.index',
+            bosda: 'bosda-poster-transparansi.index',
         };
         const targetRoute = routeMap[targetVariant];
         if (targetRoute) {
@@ -219,6 +220,7 @@ export default function PosterTransparansiIndex({
         { key: 'kinerja', label: 'BOSP Kinerja' },
         { key: 'silpa', label: 'SiLPA Reguler' },
         { key: 'kinerja_silpa', label: 'SiLPA Kinerja' },
+        { key: 'bosda', label: 'BOS Daerah' },
     ];
 
     const compactRealisasi =
@@ -368,6 +370,7 @@ export default function PosterTransparansiIndex({
                                     { key: 'kinerja', label: 'BOSP Kinerja' },
                                     { key: 'silpa', label: 'SiLPA BOSP Reguler' },
                                     { key: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja' },
+                                    { key: 'bosda', label: 'BOS Daerah' },
                                 ]}
                                 onChange={handleVariantSwitch}
                             />

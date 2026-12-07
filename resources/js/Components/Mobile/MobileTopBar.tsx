@@ -20,6 +20,7 @@ const VARIANT_LABELS: Record<string, string> = {
     kinerja: 'BOSP Kinerja',
     silpa: 'SiLPA Reguler',
     kinerja_silpa: 'SiLPA Kinerja',
+    bosda: 'BOS Daerah',
 };
 
 function getGreeting(): string {
@@ -51,6 +52,9 @@ function deriveMobileTitle(componentName: string): { title: string; isHome: bool
         ['FiturPelengkap/TandaTerima', 'Tanda Terima'],
         ['FiturPelengkap/Bast', 'BAST'],
         ['FiturPelengkap/SuratPesanan', 'Surat Pesanan'],
+        ['FiturPelengkap/Bap', 'BAP'],
+        ['FiturPelengkap/Spk', 'SPK'],
+        ['FiturPelengkap/RekeningKoran', 'Rekening Koran'],
         ['FiturPelengkap/Laporan', 'Laporan BOSP'],
         ['FiturPelengkap/PosterTransparansi', 'Poster BOSP'],
         ['FiturPelengkap/CetakSpj', 'Cetak SPJ'],

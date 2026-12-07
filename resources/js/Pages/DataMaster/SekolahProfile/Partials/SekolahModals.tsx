@@ -7,6 +7,7 @@ import {
     Image as ImageIcon,
     Lock,
     MapPin,
+    Minus,
     RotateCw,
     Trash2,
     UploadCloud,
@@ -27,6 +28,10 @@ import {
     useModalPortalHost,
 } from '@/Components/Rkas/modalSelectPortal';
 import { cn } from '@/lib/utils';
+import { getKopMediaUrl } from '@/lib/kopMediaUrl';
+import { KopBorderStyle } from '@/lib/kopBorder';
+import KopBorderLine from '@/Components/KopBorderLine';
+import KopBorderSelector from './KopBorderSelector';
 
 export interface SekolahModalTarget {
     id: number;
@@ -68,7 +73,9 @@ export interface SekolahModalsProps {
     onCloseUpload: () => void;
     kopFile: File | null;
     onChangeKopFile: (file: File | null) => void;
-    kopErrors: { kop_surat?: string };
+    kopBorderUpload: KopBorderStyle;
+    onChangeKopBorderUpload: (border: KopBorderStyle) => void;
+    kopErrors: { kop_surat?: string; kop_border_upload?: string };
     kopProcessing: boolean;
     onSubmitKop: FormEventHandler;
     // Modal Hapus Kop
@@ -78,6 +85,8 @@ export interface SekolahModalsProps {
     // Modal Preview Kop
     isPreviewOpen: boolean;
     onClosePreview: () => void;
+    previewKopPath?: string;
+    previewKopBorder?: KopBorderStyle;
 }
 
 const STATUS_OPTIONS: SelectOption[] = [
@@ -264,6 +273,8 @@ export default function SekolahModals({
     onCloseUpload,
     kopFile,
     onChangeKopFile,
+    kopBorderUpload,
+    onChangeKopBorderUpload,
     kopErrors,
     kopProcessing,
     onSubmitKop,
@@ -272,6 +283,8 @@ export default function SekolahModals({
     onConfirmDeleteKop,
     isPreviewOpen,
     onClosePreview,
+    previewKopPath,
+    previewKopBorder = 'none',
 }: SekolahModalsProps) {
     const [kopPreviewUrl, setKopPreviewUrl] = useState<string | null>(null);
 
@@ -574,17 +587,17 @@ export default function SekolahModals({
                             <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/80 p-4 dark:border-white/10 dark:bg-white/[0.03]">
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     <StatusBadge tone="neutral" dot={false}>
-                                        .jpg / .jpeg / .png
+                                        .png / .jpg / .webp
                                     </StatusBadge>
                                     <StatusBadge tone="info" dot={false}>
-                                        Maks. 2 MB
+                                        Maks. 4 MB
                                     </StatusBadge>
                                     <StatusBadge tone="violet" dot={false}>
-                                        Ideal 2480 × 588 px
+                                        Ideal 2100 × 350 px (18 × 3 cm)
                                     </StatusBadge>
                                 </div>
                                 <p className="mt-2.5 text-[11px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
-                                    Resolusi di atas membantu hasil cetak dokumen SPJ dan laporan tampak tajam dan proporsional.
+                                    Disarankan rasio 5:1 – 6:1 (panjang 18–21 cm × tinggi 3–3,5 cm, minimal 1200 × 200 px) agar hasil cetak dokumen SPJ &amp; PDF tajam dan proporsional.
                                 </p>
                             </div>
 
@@ -602,7 +615,7 @@ export default function SekolahModals({
                                     <input
                                         id="kop_surat_upload"
                                         type="file"
-                                        accept="image/jpeg,image/png,image/jpg"
+                                        accept="image/jpeg,image/png,image/jpg,image/webp"
                                         className="sr-only"
                                         onChange={(e) =>
                                             onChangeKopFile(e.target.files ? e.target.files[0] : null)
@@ -611,12 +624,13 @@ export default function SekolahModals({
 
                                     {kopPreviewUrl && kopFile ? (
                                         <div className="w-full space-y-3">
-                                            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white p-1.5 shadow-sm dark:border-white/10 dark:bg-slate-900">
+                                            <div className="overflow-hidden rounded-xl border border-slate-200/80 bg-white p-2 shadow-sm dark:border-white/10">
                                                 <img
                                                     src={kopPreviewUrl}
                                                     alt="Pratinjau file kop surat"
                                                     className="mx-auto max-h-28 w-full object-contain"
                                                 />
+                                                <KopBorderLine border={kopBorderUpload} surface="paper" className="mt-1.5" />
                                             </div>
                                             <div className="flex items-center justify-between gap-2 text-left">
                                                 <div className="min-w-0">
@@ -649,6 +663,24 @@ export default function SekolahModals({
                                     )}
                                 </label>
                                 <InputError message={kopErrors.kop_surat} className="mt-1.5" />
+                            </div>
+
+                            {/* Pilihan Garis Pembatas Kop Upload */}
+                            <div>
+                                <div className="mb-1.5 flex items-center gap-1.5">
+                                    <Minus className="h-3.5 w-3.5 text-brand-600 dark:text-brand-300" />
+                                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                                        Garis Pembatas Kop Surat
+                                    </span>
+                                </div>
+                                <KopBorderSelector
+                                    name="modal_kop_border_upload"
+                                    value={kopBorderUpload}
+                                    onChange={onChangeKopBorderUpload}
+                                    variant="compact"
+                                    disabled={kopProcessing}
+                                />
+                                <InputError message={kopErrors.kop_border_upload} className="mt-1.5" />
                             </div>
                         </div>
 
@@ -756,12 +788,15 @@ export default function SekolahModals({
 
                     <div className="relative px-4 py-4 sm:px-6 sm:py-5">
                         <div className="rounded-[20px] border border-slate-200/80 bg-slate-50/90 p-3 sm:p-4 dark:border-white/10 dark:bg-white/[0.03]">
-                            {sekolah?.kop_surat ? (
-                                <img
-                                    src={`/storage/${sekolah.kop_surat.replace('public/', '')}`}
-                                    alt="Preview Kop Surat"
-                                    className="mx-auto max-h-[62vh] w-full rounded-xl border border-slate-200/80 bg-white object-contain p-2 shadow-sm dark:border-white/10"
-                                />
+                            {getKopMediaUrl(previewKopPath || sekolah?.kop_surat) ? (
+                                <div className="rounded-xl border border-slate-200/80 bg-white p-3 shadow-sm dark:border-white/10">
+                                    <img
+                                        src={getKopMediaUrl(previewKopPath || sekolah?.kop_surat) || ''}
+                                        alt="Preview Kop Surat"
+                                        className="mx-auto max-h-[58vh] w-full object-contain"
+                                    />
+                                    <KopBorderLine border={previewKopBorder} surface="paper" className="mt-2" />
+                                </div>
                             ) : (
                                 <p className="py-8 text-center text-xs font-semibold text-slate-400">
                                     Gambar kop surat tidak tersedia.

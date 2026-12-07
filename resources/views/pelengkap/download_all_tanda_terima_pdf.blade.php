@@ -247,7 +247,7 @@
                         <tr>
                             <td>Uraian</td>
                             <td>:</td>
-                            <td colspan="2">{{ $item['bukuKasUmum']->uraian_opsional ?? '-' }}</td>
+                            <td colspan="2">{{ ($item['bukuKasUmum']?->uraian_opsional ?: $item['bukuKasUmum']?->uraian) ?? '-' }}</td>
                             <td></td>
                         </tr>
                         <tr>
@@ -281,7 +281,9 @@
                     <!-- Row 1 - Data utama -->
                     <tr>
                         <td class="text-center">1</td>
-                        <td>{{ $item['bukuKasUmum']->nama_penerima_pembayaran ?? '-' }}</td>
+                        <td>@include('pelengkap.partials.tanda_terima_nama_cell', [
+                            'bku' => $item['bukuKasUmum'] ?? null,
+                        ])</td>
                         <td class="text-center">{{ $item['bukuKasUmum']->uraianDetails->first()->volume ?? '-' }}</td>
                         <td class="text-center">{{ $item['bukuKasUmum']->uraianDetails->first()->satuan ?? '-' }}</td>
                         <td class="currency" style="text-align: right;">Rp {{
@@ -312,7 +314,7 @@
                             {{ $item['penganggaran']->kepala_sekolah ?? '-' }}
                         </div>
                         <div class="signature-nip">
-                            NIP. {{ $item['penganggaran']->nip_kepala_sekolah ?? '-' }}
+                            {{ $item['penganggaran']->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $item['penganggaran']->nip_kepala_sekolah ?? '-' }}
                         </div>
                     </td>
                     <td style="font-size: {{ $fontSize ?? '10pt' }};">
@@ -322,7 +324,7 @@
                             {{ $item['penganggaran']->bendahara ?? '-' }}
                         </div>
                         <div class="signature-nip">
-                            NIP. {{ $item['penganggaran']->nip_bendahara ?? '-' }}
+                            {{ $item['penganggaran']->jenis_nip_bendahara ?? 'NIP' }}. {{ $item['penganggaran']->nip_bendahara ?? '-' }}
                         </div>
                     </td>
                 </tr>

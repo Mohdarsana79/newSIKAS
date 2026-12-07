@@ -1,5 +1,6 @@
 <?php
 
+use App\Exceptions\ExternalStorageNotReadyException;
 use App\Http\Middleware\CheckNpsnLicense;
 use App\Http\Middleware\DetectVariant;
 use App\Http\Middleware\EnforceModulePermissions;
@@ -11,6 +12,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
+use Illuminate\Http\Request;
 
 $app = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -38,15 +40,33 @@ $app = Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->render(function (ExternalStorageNotReadyException $e, Request $request) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'error_code' => $e->errorCode,
+                    'message' => $e->getMessage(),
+                    'configured_path' => $e->configuredPath,
+                ], 422);
+            }
+
+            return redirect()->back()
+                ->with('error', $e->getMessage())
+                ->withErrors(['external_storage' => $e->getMessage()]);
+        });
     })->create();
 
-// Deteksi folder konfigurasi aman (C:\ProgramData\SIKAS\.env)
+// Deteksi folder konfigurasi aman (.env di C:\ProgramData\SIKAS pada Windows atau /etc/newsikas pada Linux)
 if (! $app->runningUnitTests()) {
-    $programData = getenv('ProgramData') ?: ($_SERVER['ProgramData'] ?? 'C:\ProgramData');
-    $secureDir = rtrim($programData, '\\/').DIRECTORY_SEPARATOR.'SIKAS';
+    if (PHP_OS_FAMILY === 'Windows') {
+        $programData = getenv('ProgramData') ?: ($_SERVER['ProgramData'] ?? 'C:\ProgramData');
+        $secureDir = rtrim($programData, '\\/').DIRECTORY_SEPARATOR.'SIKAS';
+    } else {
+        $secureEnvDir = getenv('SIKAS_SECURE_ENV_DIR') ?: ($_SERVER['SIKAS_SECURE_ENV_DIR'] ?? '/etc/newsikas');
+        $secureDir = rtrim((string) $secureEnvDir, '\\/');
+    }
 
-    if (file_exists($secureDir.DIRECTORY_SEPARATOR.'.env')) {
+    if ($secureDir !== '' && file_exists($secureDir.DIRECTORY_SEPARATOR.'.env')) {
         $app->useEnvironmentPath($secureDir);
     }
 }

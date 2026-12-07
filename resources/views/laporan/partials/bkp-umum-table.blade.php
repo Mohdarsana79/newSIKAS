@@ -13,17 +13,31 @@
         </thead>
         <tbody>
             @php
-                $runningBalance = $saldoAwal;
+                $saldoAwalBank = $saldoAwalBank ?? $saldoAwal ?? 0;
+                $saldoAwalTunai = $saldoAwalTunai ?? 0;
+                $runningBalance = $saldoAwalBank + $saldoAwalTunai;
             @endphp
-            <!-- Saldo Awal Row -->
+            <!-- Saldo Awal Bank Row -->
             <tr>
                 <td style="border: 1px solid #000; padding: 5px;">01-{{ substr($bulan, 0, 3) }}-{{ $tahun }}</td>
                 <td style="border: 1px solid #000; padding: 5px;"></td>
                 <td style="border: 1px solid #000; padding: 5px;"></td>
                 <td style="border: 1px solid #000; padding: 5px; font-weight: bold;">
-                    Saldo Awal bulan {{ ucfirst($bulan) }} {{ $tahun }}
+                    {{ $uraianSaldoAwalBank ?? ('Saldo Bank Bulan ' . ucfirst($bulan) . ' ' . $tahun) }}
                 </td>
-                <td style="border: 1px solid #000; padding: 5px; text-align: right;">{{ number_format($saldoAwal, 0, ',', '.') }}</td>
+                <td style="border: 1px solid #000; padding: 5px; text-align: right;">{{ number_format($saldoAwalBank, 0, ',', '.') }}</td>
+                <td style="border: 1px solid #000; padding: 5px; text-align: right;">0</td>
+                <td style="border: 1px solid #000; padding: 5px; text-align: right; font-weight: bold;">{{ number_format($saldoAwalBank, 0, ',', '.') }}</td>
+            </tr>
+            <!-- Saldo Awal Tunai Row -->
+            <tr>
+                <td style="border: 1px solid #000; padding: 5px;">01-{{ substr($bulan, 0, 3) }}-{{ $tahun }}</td>
+                <td style="border: 1px solid #000; padding: 5px;"></td>
+                <td style="border: 1px solid #000; padding: 5px;"></td>
+                <td style="border: 1px solid #000; padding: 5px; font-weight: bold;">
+                    {{ $uraianSaldoAwalTunai ?? ('Saldo Tunai Bulan ' . ucfirst($bulan) . ' ' . $tahun) }}
+                </td>
+                <td style="border: 1px solid #000; padding: 5px; text-align: right;">{{ number_format($saldoAwalTunai, 0, ',', '.') }}</td>
                 <td style="border: 1px solid #000; padding: 5px; text-align: right;">0</td>
                 <td style="border: 1px solid #000; padding: 5px; text-align: right; font-weight: bold;">{{ number_format($runningBalance, 0, ',', '.') }}</td>
             </tr>
@@ -91,7 +105,7 @@
                 <td>: Rp. {{ number_format($danaSekolah, 0, ',', '.') }}</td>
             </tr>
              <tr>
-                <td style="padding-left: 20px;">2. Dana BOSP</td>
+                <td style="padding-left: 20px;">2. Dana {{ $sumberDana ?? 'BOSP' }}</td>
                 <td>: Rp. {{ number_format($danaBosp, 0, ',', '.') }}</td>
             </tr>
             <tr>

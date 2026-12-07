@@ -134,6 +134,7 @@ class BhpController extends Controller
                 'periode' => $periode,
                 'periodeInfo' => $periodeInfo,
                 'penganggaran' => $penganggaran,
+                'sumberDana' => VariantConfig::title($this->variant),
                 'sekolah' => $sekolah,
                 'bhpData' => $bhpData,
                 'tanggal_cetak' => $tanggalCetakObj->locale('id')->translatedFormat('d F Y'),
@@ -153,7 +154,7 @@ class BhpController extends Controller
                 'defaultFont' => 'Arial',
                 'isHtml5ParserEnabled' => true,
                 'isRemoteEnabled' => true,
-                'chroot' => [base_path(), public_path(), storage_path('app/public')],
+                'chroot' => app(\App\Services\ExternalStorageService::class)->dompdfChrootPaths(),
             ]);
 
             return $pdf->stream("Rekapitulasi_BHP_{$periode}_{$tahun}.pdf");

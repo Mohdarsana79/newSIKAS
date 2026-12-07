@@ -18,15 +18,17 @@ import {
     ShieldCheck,
     Sun,
     UserRound,
+    Volume2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import AiVoiceApiForm from './Partials/AiVoiceApiForm';
 import DeepSeekApiForm from './Partials/DeepSeekApiForm';
 import ProfileHeroCard from './Partials/ProfileHeroCard';
 import SecurityCodeForm from './Partials/SecurityCodeForm';
 import UpdatePasswordForm from './Partials/UpdatePasswordForm';
 import UpdateProfileInformationForm from './Partials/UpdateProfileInformationForm';
 
-type ProfileMobileSheet = 'biodata' | 'password' | 'deepseek' | 'security' | null;
+type ProfileMobileSheet = 'biodata' | 'password' | 'deepseek' | 'voice' | 'security' | null;
 
 export default function Edit({
     auth,
@@ -34,11 +36,21 @@ export default function Edit({
     mustVerifyEmail,
     status,
     hasDeepSeekKey = false,
+    ttsProvider = 'browser',
+    hasGeminiKey = false,
+    hasOpenAiKey = false,
 }: PageProps<{
     mustVerifyEmail: boolean;
     status?: string;
     hasDeepSeekKey?: boolean;
+    ttsProvider?: 'browser' | 'edge' | 'gemini' | 'openai';
+    hasGeminiKey?: boolean;
+    hasOpenAiKey?: boolean;
 }>) {
+    const isNeuralVoiceActive =
+        ttsProvider === 'edge' ||
+        (ttsProvider === 'gemini' && hasGeminiKey) ||
+        (ttsProvider === 'openai' && hasOpenAiKey);
     const [securityEnabled, setSecurityEnabled] = useState(
         Boolean(auth.user.is_security_code_enabled),
     );
@@ -157,6 +169,28 @@ export default function Edit({
                     />
                     <MobileListItem
                         index={4}
+                        tone="sky"
+                        icon={<Volume2 className="h-5 w-5" />}
+                        title="Suara AI Copilot (Neural TTS)"
+                        subtitle={
+                            isNeuralVoiceActive
+                                ? ttsProvider === 'edge'
+                                    ? 'Edge Neural · 12 karakter (Gratis & Cepat)'
+                                    : ttsProvider === 'gemini'
+                                      ? 'Gemini Neural · 30 karakter aktif'
+                                      : 'OpenAI Neural · 11 karakter aktif'
+                                : 'Mode suara browser (gratis)'
+                        }
+                        badge={
+                            <StatusBadge tone={isNeuralVoiceActive ? 'success' : 'neutral'} dot={false}>
+                                {isNeuralVoiceActive ? 'Neural' : 'Browser'}
+                            </StatusBadge>
+                        }
+                        onClick={() => setActiveSheet('voice')}
+                        showChevron
+                    />
+                    <MobileListItem
+                        index={5}
                         tone="peach"
                         icon={isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
                         title="Tampilan Tema"
@@ -212,6 +246,15 @@ export default function Edit({
                     subtitle="Aktifkan asisten cerdas SIKAS AI Copilot"
                 >
                     <DeepSeekApiForm />
+                </BottomSheet>
+
+                <BottomSheet
+                    open={activeSheet === 'voice'}
+                    onClose={() => setActiveSheet(null)}
+                    title="Suara AI Copilot (Neural TTS)"
+                    subtitle="Pilih Gemini (30 suara) atau OpenAI (11 suara)"
+                >
+                    <AiVoiceApiForm />
                 </BottomSheet>
             </div>
 
@@ -284,6 +327,11 @@ export default function Edit({
                     >
                         <SecurityCodeForm onStatusChange={setSecurityEnabled} />
                     </div>
+                </div>
+
+                {/* Baris 4: Konfigurasi Suara AI Copilot (Neural TTS) */}
+                <div className="animate-rise" style={{ animationDelay: '250ms' }}>
+                    <AiVoiceApiForm />
                 </div>
             </div>
         </AuthenticatedLayout>

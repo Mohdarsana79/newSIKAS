@@ -33,6 +33,11 @@ abstract class SpjDocxTemplateEngine
         'kop_surat' => ['width' => '482pt', 'height' => '', 'ratio' => true, 'fit_margin' => true],
         'logo_sekolah' => ['width' => '55pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
         'logo_daerah' => ['width' => '55pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
+        'foto_dokumentasi_1' => ['width' => '210pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
+        'foto_dokumentasi_2' => ['width' => '210pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
+        'foto_dokumentasi_3' => ['width' => '210pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
+        'foto_dokumentasi_4' => ['width' => '210pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
+        'logo_bank' => ['width' => '75pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
     ];
 
     public function __construct(
@@ -107,12 +112,12 @@ abstract class SpjDocxTemplateEngine
         string $missingMessage = 'File template tidak ditemukan di penyimpanan.',
         bool $clearUnmatchedTextVars = false
     ): string {
-        $localDisk = Storage::disk('local');
-        if (! $storedFilePath || ! $localDisk->exists($storedFilePath)) {
+        $templatePath = $storedFilePath
+            ? app(ExternalStorageService::class)->resolveReadPath(ExternalStorageService::VISIBILITY_PRIVATE, $storedFilePath)
+            : null;
+        if ($templatePath === null) {
             throw new KwitansiTemplateException($missingMessage);
         }
-
-        $templatePath = $localDisk->path($storedFilePath);
         $tempDir = $this->ensureTempDir();
         $outputPath = $tempDir.DIRECTORY_SEPARATOR.$outputPrefix.uniqid('', true).'.docx';
 
@@ -1767,6 +1772,17 @@ abstract class SpjDocxTemplateEngine
         $clean = ltrim((string) preg_replace('#^public/#i', '', $normalized), '/');
         if ($clean === '' || str_contains($clean, '..')) {
             return null;
+        }
+
+        $resolvedPublic = app(ExternalStorageService::class)->resolveReadPath(
+            ExternalStorageService::VISIBILITY_PUBLIC,
+            $clean,
+        );
+        if ($resolvedPublic !== null && is_file($resolvedPublic) && is_readable($resolvedPublic)) {
+            $ext = strtolower(pathinfo($resolvedPublic, PATHINFO_EXTENSION));
+            if (in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'bmp'], true)) {
+                return $resolvedPublic;
+            }
         }
 
         $baseCandidates = [

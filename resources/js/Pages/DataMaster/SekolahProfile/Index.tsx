@@ -1,13 +1,14 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
-import { Head, useForm, usePage } from '@inertiajs/react';
+import { Head, router, useForm } from '@inertiajs/react';
 import { PageProps } from '@/types';
 import PrimaryButton from '@/Components/PrimaryButton';
 import SecondaryButton from '@/Components/SecondaryButton';
 import { FormEventHandler, useState, useEffect } from 'react';
 import DangerButton from '@/Components/DangerButton';
 import KopSuratBuilder from './Partials/KopSuratBuilder';
+import KopUploadPanel from './Partials/KopUploadPanel';
 import SekolahModals from './Partials/SekolahModals';
-import { Building2, Sparkles, Image as ImageIcon, FileText } from 'lucide-react';
+import { Building2, Sparkles, Image as ImageIcon, UploadCloud, CheckCircle2, AlertTriangle, RefreshCw } from 'lucide-react';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import PillTabs from '@/Components/ui/PillTabs';
@@ -15,6 +16,11 @@ import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import EmptyState from '@/Components/ui/EmptyState';
 import MobileSekolahProfileView from '@/Components/Mobile/MobileSekolahProfileView';
+import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
+import { getKopMediaUrl } from '@/lib/kopMediaUrl';
+import { KopBorderStyle, normalizeKopBorder, resolveActiveKopBorder } from '@/lib/kopBorder';
+import KopBorderLine from '@/Components/KopBorderLine';
 
 interface Sekolah {
     id: number;
@@ -28,28 +34,75 @@ interface Sekolah {
     provinsi: string;
     alamat: string;
     kop_surat?: string;
+    kop_surat_upload?: string;
+    kop_surat_builder?: string;
     logo_daerah?: string;
     logo_sekolah?: string;
     kop_mode?: string;
-    kop_border?: 'double' | 'single' | 'none';
+    kop_border?: KopBorderStyle;
+    kop_border_upload?: KopBorderStyle;
     kop_teks_html?: string;
     kop_jenis?: string;
+    kop_dokumen?: Record<string, boolean>;
     website_sync_url?: string;
     website_sync_token?: string;
 }
 
 export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekolah?: Sekolah; licensedNpsn?: string }>) {
+    const vroute = useVariantRoute();
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('sekolah_profile');
     const [activeTab, setActiveTab] = useState<'profil' | 'kop'>('profil');
+    const activeKopJenis: 'upload' | 'builder' =
+        (sekolah?.kop_jenis || '').toLowerCase() === 'upload' ? 'upload' : 'builder';
+    const [kopSubMode, setKopSubMode] = useState<'upload' | 'builder'>(activeKopJenis);
+    const [switchingKopJenis, setSwitchingKopJenis] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
 
     const [isUploadOpen, setIsUploadOpen] = useState(false);
     const [isDeleteKopOpen, setIsDeleteKopOpen] = useState(false);
+    const [deleteKopScope, setDeleteKopScope] = useState<'all' | 'upload' | 'builder'>('all');
     const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+    const [previewBorderOverride, setPreviewBorderOverride] = useState<KopBorderStyle | null>(null);
     const [kopImageError, setKopImageError] = useState(false);
+    const [kopImageRetryCount, setKopImageRetryCount] = useState(0);
+
+    const activeKopPath =
+        activeKopJenis === 'upload'
+            ? sekolah?.kop_surat_upload || sekolah?.kop_surat
+            : sekolah?.kop_surat_builder || sekolah?.kop_surat;
+    const baseActiveKopUrl = getKopMediaUrl(activeKopPath);
+    const activeKopUrl = baseActiveKopUrl
+        ? kopImageRetryCount > 0
+            ? `${baseActiveKopUrl}${baseActiveKopUrl.includes('?') ? '&' : '?'}r=${kopImageRetryCount}`
+            : baseActiveKopUrl
+        : null;
+    const previewKopPath =
+        activeTab === 'kop' && kopSubMode === 'upload'
+            ? sekolah?.kop_surat_upload || sekolah?.kop_surat
+            : activeKopPath;
+    const savedUploadBorder = normalizeKopBorder(sekolah?.kop_border_upload, 'none');
+    const activeKopBorder = resolveActiveKopBorder(sekolah);
+    const previewKopBorder: KopBorderStyle =
+        previewBorderOverride ??
+        (activeTab === 'kop' && kopSubMode === 'upload' ? savedUploadBorder : activeKopBorder);
+
+    const openPreviewModal = (overrideBorder?: KopBorderStyle) => {
+        setPreviewBorderOverride(overrideBorder ?? null);
+        setIsPreviewOpen(true);
+    };
+
+    const hasUploadedKop = Boolean(sekolah?.kop_surat_upload || (activeKopJenis === 'upload' && sekolah?.kop_surat));
+    const hasBuilderKop = Boolean(sekolah?.kop_surat_builder || sekolah?.kop_teks_html || (activeKopJenis === 'builder' && sekolah?.kop_surat));
 
     useEffect(() => {
         setKopImageError(false);
-    }, [sekolah?.kop_surat]);
+        setKopImageRetryCount(0);
+    }, [sekolah?.kop_surat, sekolah?.kop_surat_upload, sekolah?.kop_surat_builder, sekolah?.kop_jenis]);
+
+    useEffect(() => {
+        setKopSubMode(activeKopJenis);
+    }, [activeKopJenis]);
 
     // Form for Data Sekolah
     const { data, setData, post, put, processing, errors, reset } = useForm({
@@ -69,13 +122,16 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
         data: kopData,
         setData: setKopData,
         post: postKop,
-        delete: deleteKop,
         processing: kopProcessing,
         errors: kopErrors,
-        reset: resetKop,
     } = useForm({
         kop_surat: null as File | null,
+        kop_border_upload: savedUploadBorder as KopBorderStyle,
     });
+
+    useEffect(() => {
+        setKopData('kop_border_upload', savedUploadBorder);
+    }, [savedUploadBorder]);
 
     useEffect(() => {
         if (sekolah) {
@@ -97,12 +153,13 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
+        if (!canWrite) return;
         if (sekolah) {
-            put(route('sekolah-profile.update', sekolah.id), {
+            put(vroute('sekolah-profile.update', sekolah.id), {
                 onSuccess: () => setIsModalOpen(false),
             });
         } else {
-            post(route('sekolah-profile.store'), {
+            post(vroute('sekolah-profile.store'), {
                 onSuccess: () => setIsModalOpen(false),
             });
         }
@@ -110,26 +167,53 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
 
     const submitKop: FormEventHandler = (e) => {
         e.preventDefault();
+        if (!canWrite) return;
         if (sekolah) {
-            postKop(route('sekolah-profile.upload-kop', sekolah.id), {
+            postKop(vroute('sekolah-profile.upload-kop', sekolah.id), {
+                forceFormData: true,
                 onSuccess: () => {
-                    resetKop();
+                    setKopData('kop_surat', null);
                     setIsUploadOpen(false);
                 },
             });
         }
     };
 
-    const handleDeleteKop = () => {
+    const handleDeleteKop = (scope: 'all' | 'upload' | 'builder' = 'all') => {
+        if (!canWrite) return;
+        setDeleteKopScope(scope);
         setIsDeleteKopOpen(true);
     };
 
     const confirmDeleteKop = () => {
+        if (!canWrite) return;
         if (sekolah) {
-            deleteKop(route('sekolah-profile.delete-kop', sekolah.id), {
+            router.delete(vroute('sekolah-profile.delete-kop', sekolah.id), {
+                data: { scope: deleteKopScope },
                 onSuccess: () => setIsDeleteKopOpen(false),
             });
         }
+    };
+
+    const handleSwitchKopJenis = (target: 'upload' | 'builder') => {
+        if (!sekolah || switchingKopJenis) return;
+        setKopSubMode(target);
+        if (!canWrite || target === activeKopJenis) return;
+
+        const targetReady = target === 'upload' ? hasUploadedKop : hasBuilderKop;
+        if (!targetReady) {
+            return;
+        }
+
+        setSwitchingKopJenis(true);
+        router.post(
+            vroute('sekolah-profile.update-kop-jenis', sekolah.id),
+            { kop_jenis: target },
+            {
+                preserveScroll: true,
+                onFinish: () => setSwitchingKopJenis(false),
+            },
+        );
     };
 
     return (
@@ -143,10 +227,15 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                     onChangeTab={setActiveTab}
                     kopImageError={kopImageError}
                     onKopImageError={() => setKopImageError(true)}
-                    onOpenEditModal={() => setIsModalOpen(true)}
-                    onOpenPreviewKop={() => setIsPreviewOpen(true)}
-                    onOpenUploadKop={() => setIsUploadOpen(true)}
-                    onDeleteKop={handleDeleteKop}
+                    onOpenEditModal={() => {
+                        if (canWrite) setIsModalOpen(true);
+                    }}
+                    onOpenPreviewKop={() => openPreviewModal()}
+                    onOpenUploadKop={() => {
+                        if (canWrite) setIsUploadOpen(true);
+                    }}
+                    onDeleteKop={() => handleDeleteKop('all')}
+                    canWrite={canWrite}
                 />
 
                 <div className="hidden space-y-4 md:block">
@@ -161,16 +250,18 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                     badge={<StatusBadge tone="violet" dot={false}>Data Master</StatusBadge>}
                     subtitle="Identitas satuan pendidikan dan pengaturan kop surat resmi."
                     actions={
-                        <PrimaryButton onClick={() => setIsModalOpen(true)}>
-                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                {sekolah ? (
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                ) : (
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                                )}
-                            </svg>
-                            {sekolah ? 'Update Data' : 'Input Data'}
-                        </PrimaryButton>
+                        canWrite ? (
+                            <PrimaryButton onClick={() => setIsModalOpen(true)}>
+                                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    {sekolah ? (
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                    ) : (
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                                    )}
+                                </svg>
+                                {sekolah ? 'Update Data' : 'Input Data'}
+                            </PrimaryButton>
+                        ) : undefined
                     }
                 />
 
@@ -201,7 +292,7 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                                     ),
                                     badge: (
                                         <span className="ml-1.5 rounded-full bg-brand-500/10 px-2 py-0.5 text-[9px] font-extrabold text-brand-600 dark:text-brand-300">
-                                            Tiptap Builder
+                                            {activeKopJenis === 'upload' ? 'Mode Upload' : 'Kop Builder'}
                                         </span>
                                     ),
                                 },
@@ -355,9 +446,11 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                                             title="Data Sekolah Belum Lengkap"
                                             description="Silakan lengkapi data profil sekolah untuk memulai menggunakan aplikasi SIKAS."
                                             action={
-                                                <PrimaryButton onClick={() => setIsModalOpen(true)}>
-                                                    Update Data Sekarang
-                                                </PrimaryButton>
+                                                canWrite ? (
+                                                    <PrimaryButton onClick={() => setIsModalOpen(true)}>
+                                                        Update Data Sekarang
+                                                    </PrimaryButton>
+                                                ) : undefined
                                             }
                                         />
                                     )}
@@ -370,6 +463,13 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                                     className="flex h-full flex-col"
                                     title="Kop Sekolah"
                                     subtitle="Pratinjau dan pengaturan kop surat."
+                                    actions={
+                                        activeKopPath ? (
+                                            <StatusBadge tone={activeKopJenis === 'upload' ? 'info' : 'violet'} dot={false}>
+                                                {activeKopJenis === 'upload' ? 'Gambar Upload' : 'Kop Builder'}
+                                            </StatusBadge>
+                                        ) : undefined
+                                    }
                                     icon={
                                         <IconTile tone="rose" size="md">
                                             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -378,15 +478,18 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                                         </IconTile>
                                     }
                                 >
-                                    {sekolah?.kop_surat && !kopImageError ? (
+                                    {activeKopUrl && !kopImageError ? (
                                         <div className="flex flex-1 flex-col gap-4">
-                                            <div className="group relative flex min-h-[200px] flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-2 dark:border-white/10 dark:bg-white/[0.02]" onClick={() => setIsPreviewOpen(true)}>
-                                                <img
-                                                    src={`/storage/${sekolah.kop_surat.replace('public/', '')}`}
-                                                    alt="Kop Surat"
-                                                    className="h-auto w-full rounded-xl shadow-sm transition-transform duration-300 group-hover:scale-105"
-                                                    onError={() => setKopImageError(true)}
-                                                />
+                                            <div className="group relative flex min-h-[200px] flex-1 cursor-pointer items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/60 p-2 dark:border-white/10 dark:bg-white/[0.02]" onClick={() => openPreviewModal()}>
+                                                <div className="w-full rounded-xl bg-white p-2.5 shadow-sm transition-transform duration-300 group-hover:scale-[1.02]">
+                                                    <img
+                                                        src={activeKopUrl}
+                                                        alt="Kop Surat"
+                                                        className="h-auto w-full object-contain"
+                                                        onError={() => setKopImageError(true)}
+                                                    />
+                                                    <KopBorderLine border={activeKopBorder} surface="paper" className="mt-1.5" />
+                                                </div>
                                                 <div className="absolute inset-0 flex flex-col items-center justify-center rounded-xl bg-black/40 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
                                                     <svg className="mb-2 h-10 w-10 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -394,20 +497,37 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                                                     <span className="text-[12px] font-extrabold text-white">Klik untuk Perbesar</span>
                                                 </div>
                                             </div>
-                                            <div className="space-y-2">
-                                                <PrimaryButton
-                                                    onClick={() => setActiveTab('kop')}
-                                                    className="w-full justify-center text-[11px]"
-                                                >
-                                                    Buka Editor Kop
-                                                </PrimaryButton>
-                                                <DangerButton onClick={handleDeleteKop} className="w-full justify-center text-[11px]">
-                                                    <svg className="w-3.5 h-3.5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                    </svg>
-                                                    Hapus Kop Surat
-                                                </DangerButton>
-                                            </div>
+                                            {canWrite && (
+                                                <div className="space-y-2">
+                                                    <DangerButton onClick={() => handleDeleteKop('all')} className="w-full justify-center text-[11px]">
+                                                        <svg className="w-3.5 h-3.5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                        </svg>
+                                                        Hapus Kop Aktif
+                                                    </DangerButton>
+                                                </div>
+                                            )}
+                                        </div>
+                                    ) : activeKopPath && kopImageError ? (
+                                        <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-amber-300/80 bg-amber-50/70 p-6 text-center dark:border-amber-400/30 dark:bg-amber-500/10">
+                                            <AlertTriangle className="mb-2 h-7 w-7 text-amber-500" />
+                                            <p className="text-[12px] font-bold text-amber-800 dark:text-amber-200">
+                                                Pratinjau Kop Gagal Dimuat
+                                            </p>
+                                            <p className="mt-1 text-[10.5px] text-amber-700/80 dark:text-amber-300/80">
+                                                File kop tersimpan tidak dapat ditampilkan. Coba muat ulang pratinjau atau unggah ulang di tab Pengaturan Kop Surat.
+                                            </p>
+                                            <SecondaryButton
+                                                type="button"
+                                                onClick={() => {
+                                                    setKopImageError(false);
+                                                    setKopImageRetryCount((c) => c + 1);
+                                                }}
+                                                className="mt-3 text-[11px]"
+                                            >
+                                                <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+                                                Muat Ulang Pratinjau
+                                            </SecondaryButton>
                                         </div>
                                     ) : (
                                         <div className="flex flex-1 flex-col">
@@ -419,20 +539,13 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                                                     </svg>
                                                 }
                                                 title="Kop Surat Belum Ada"
-                                                description="Gunakan fitur Kop Surat Builder interaktif untuk membuat kop surat resmi berstandar dinas dengan logo pemda dan logo sekolah."
+                                                description={'Atur kop surat (Upload Gambar Kop atau Kop Surat Builder) melalui tab "Pengaturan Kop Surat".'}
                                                 action={
-                                                    <div className="w-full max-w-xs space-y-2">
-                                                        <PrimaryButton
-                                                            onClick={() => setActiveTab('kop')}
-                                                            disabled={!sekolah}
-                                                            className="w-full justify-center text-[11px]"
-                                                        >
-                                                            <Sparkles className="w-4 h-4" />
-                                                            Desain Kop Surat (Tiptap)
-                                                        </PrimaryButton>
-
-                                                        {!sekolah && <p className="mt-2 rounded-lg bg-rose-50 px-2 py-1 text-[10.5px] font-semibold text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">Input data sekolah dulu!</p>}
-                                                    </div>
+                                                    !sekolah ? (
+                                                        <p className="mt-2 rounded-lg bg-rose-50 px-2.5 py-1 text-[10.5px] font-semibold text-rose-600 dark:bg-rose-500/10 dark:text-rose-300">
+                                                            Input data sekolah dulu!
+                                                        </p>
+                                                    ) : undefined
                                                 }
                                             />
                                         </div>
@@ -444,11 +557,112 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                 )}
                 </div>
 
-                {/* TAB 2: PENGATURAN KOP SURAT (TIPTAP BUILDER - SATU INSTANCE MOBILE & DESKTOP) */}
+                {/* TAB 2: PENGATURAN KOP SURAT (PILIH MODE UPLOAD GAMBAR VS KOP BUILDER - MOBILE & DESKTOP) */}
                 {activeTab === 'kop' && (
-                    <div className="animate-rise">
+                    <div className="animate-rise space-y-4">
                         {sekolah ? (
-                            <KopSuratBuilder sekolah={sekolah} />
+                            <>
+                                {/* Pemilih Mode Kop Aktif untuk Semua Dokumen PDF */}
+                                <Surface
+                                    title="Pilih Sumber Kop Surat Aktif"
+                                    subtitle="Tentukan apakah dokumen PDF menggunakan Gambar Kop Sekolah yang diunggah atau desain dari Kop Surat Builder. Keduanya tersimpan terpisah dan dapat diganti kapan saja."
+                                    icon={
+                                        <IconTile tone="violet" size="md">
+                                            <ImageIcon className="h-5 w-5" />
+                                        </IconTile>
+                                    }
+                                    actions={
+                                        <StatusBadge tone={activeKopJenis === 'upload' ? 'info' : 'violet'} dot>
+                                            Aktif: {activeKopJenis === 'upload' ? 'Gambar Kop Upload' : 'Kop Surat Builder'}
+                                        </StatusBadge>
+                                    }
+                                >
+                                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                                        {/* Opsi 1: Gambar Kop Upload */}
+                                        <div
+                                            onClick={() => handleSwitchKopJenis('upload')}
+                                            className={`cursor-pointer rounded-2xl border-2 p-4 transition-all ${
+                                                kopSubMode === 'upload'
+                                                    ? 'border-sky-500 bg-sky-50/60 shadow-sm dark:border-sky-400/70 dark:bg-sky-500/10'
+                                                    : 'border-slate-200/80 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.02]'
+                                            }`}
+                                        >
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="flex items-center gap-3">
+                                                    <IconTile tone="sky" size="md">
+                                                        <UploadCloud className="h-5 w-5" />
+                                                    </IconTile>
+                                                    <div>
+                                                        <h4 className="text-[13px] font-extrabold text-slate-900 dark:text-white">
+                                                            Gambar Kop Sekolah (Upload)
+                                                        </h4>
+                                                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                                            Unggah file gambar kop utuh berformat PNG / JPG / WEBP.
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                {activeKopJenis === 'upload' && hasUploadedKop ? (
+                                                    <StatusBadge tone="success" dot={false}>
+                                                        <CheckCircle2 className="mr-1 h-3 w-3" />
+                                                        Aktif di PDF
+                                                    </StatusBadge>
+                                                ) : (
+                                                    <StatusBadge tone={hasUploadedKop ? 'info' : 'neutral'} dot={false}>
+                                                        {hasUploadedKop ? 'Siap Dipakai' : 'Belum Upload'}
+                                                    </StatusBadge>
+                                                )}
+                                            </div>
+                                        </div>
+
+                                        {/* Opsi 2: Kop Surat Builder */}
+                                        <div
+                                            onClick={() => handleSwitchKopJenis('builder')}
+                                            className={`cursor-pointer rounded-2xl border-2 p-4 transition-all ${
+                                                kopSubMode === 'builder'
+                                                    ? 'border-brand-500 bg-pastel-lavender/50 shadow-sm dark:border-lime-400/70 dark:bg-lime-400/10'
+                                                    : 'border-slate-200/80 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.02]'
+                                            }`}
+                                        >
+                                            <div className="flex items-start justify-between gap-3">
+                                                <div className="flex items-center gap-3">
+                                                    <IconTile tone="violet" size="md">
+                                                        <Sparkles className="h-5 w-5" />
+                                                    </IconTile>
+                                                    <div>
+                                                        <h4 className="text-[13px] font-extrabold text-slate-900 dark:text-white">
+                                                            Kop Surat Builder (Tiptap)
+                                                        </h4>
+                                                        <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                                            Susun teks, font, garis pemisah, dan 1–2 logo secara interaktif.
+                                                        </p>
+                                                    </div>
+                                                </div>
+                                                {activeKopJenis === 'builder' && hasBuilderKop ? (
+                                                    <StatusBadge tone="success" dot={false}>
+                                                        <CheckCircle2 className="mr-1 h-3 w-3" />
+                                                        Aktif di PDF
+                                                    </StatusBadge>
+                                                ) : (
+                                                    <StatusBadge tone={hasBuilderKop ? 'violet' : 'neutral'} dot={false}>
+                                                        {hasBuilderKop ? 'Siap Dipakai' : 'Belum Disimpan'}
+                                                    </StatusBadge>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                </Surface>
+
+                                {kopSubMode === 'upload' ? (
+                                    <KopUploadPanel
+                                        sekolah={sekolah}
+                                        onOpenPreview={(liveBorder) => openPreviewModal(liveBorder)}
+                                        onDeleteUploadedKop={() => handleDeleteKop('upload')}
+                                        canWrite={canWrite}
+                                    />
+                                ) : (
+                                    <KopSuratBuilder sekolah={sekolah} canWrite={canWrite} />
+                                )}
+                            </>
                         ) : (
                             <EmptyState
                                 className="py-12"
@@ -456,14 +670,16 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
                                 title="Data Profil Sekolah Belum Lengkap"
                                 description={'Silakan lengkapi identitas profil sekolah terlebih dahulu pada tab "Profil & Data Sekolah" sebelum menyusun kop surat resmi.'}
                                 action={
-                                    <PrimaryButton
-                                        onClick={() => {
-                                            setActiveTab('profil');
-                                            setIsModalOpen(true);
-                                        }}
-                                    >
-                                        Lengkapi Profil Sekolah
-                                    </PrimaryButton>
+                                    canWrite ? (
+                                        <PrimaryButton
+                                            onClick={() => {
+                                                setActiveTab('profil');
+                                                setIsModalOpen(true);
+                                            }}
+                                        >
+                                            Lengkapi Profil Sekolah
+                                        </PrimaryButton>
+                                    ) : undefined
                                 }
                             />
                         )}
@@ -474,25 +690,35 @@ export default function Index({ auth, sekolah, licensedNpsn }: PageProps<{ sekol
             <SekolahModals
                 sekolah={sekolah}
                 licensedNpsn={licensedNpsn}
-                isModalOpen={isModalOpen}
+                isModalOpen={canWrite && isModalOpen}
                 onCloseModal={() => setIsModalOpen(false)}
                 data={data}
                 setData={setData}
                 errors={errors}
                 processing={processing}
                 onSubmit={submit}
-                isUploadOpen={isUploadOpen}
-                onCloseUpload={() => setIsUploadOpen(false)}
+                isUploadOpen={canWrite && isUploadOpen}
+                onCloseUpload={() => {
+                    setKopData('kop_border_upload', savedUploadBorder);
+                    setIsUploadOpen(false);
+                }}
                 kopFile={kopData.kop_surat}
                 onChangeKopFile={(file) => setKopData('kop_surat', file)}
+                kopBorderUpload={kopData.kop_border_upload}
+                onChangeKopBorderUpload={(border) => setKopData('kop_border_upload', border)}
                 kopErrors={kopErrors}
                 kopProcessing={kopProcessing}
                 onSubmitKop={submitKop}
-                isDeleteKopOpen={isDeleteKopOpen}
+                isDeleteKopOpen={canWrite && isDeleteKopOpen}
                 onCloseDeleteKop={() => setIsDeleteKopOpen(false)}
                 onConfirmDeleteKop={confirmDeleteKop}
                 isPreviewOpen={isPreviewOpen}
-                onClosePreview={() => setIsPreviewOpen(false)}
+                onClosePreview={() => {
+                    setIsPreviewOpen(false);
+                    setPreviewBorderOverride(null);
+                }}
+                previewKopPath={previewKopPath}
+                previewKopBorder={previewKopBorder}
             />
         </AuthenticatedLayout>
     );

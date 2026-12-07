@@ -1,4 +1,7 @@
-import sqlite3
+try:
+    from sqlcipher3 import dbapi2 as sqlite3
+except ImportError:
+    import sqlite3
 import json
 import sys
 import os
@@ -109,11 +112,15 @@ def fetch_saldo_awal(cursor, id_anggaran_list, tahun, sumber_dana_id):
         rows = cursor.fetchall()
         if rows:
             seen_ref = {}
-            for ref_bku, _tgl, saldo in rows:
+            earliest_tgl = None
+            for ref_bku, tgl, saldo in rows:
+                tgl_clean = normalize_date(tgl)
+                if tgl_clean and (earliest_tgl is None or tgl_clean < earliest_tgl):
+                    earliest_tgl = tgl_clean
                 if ref_bku not in seen_ref:
                     seen_ref[ref_bku] = float(saldo or 0)
             total_saldo = round(sum(seen_ref.values()), 2)
-            return (total_saldo, f"{tahun}-01-01") if total_saldo > 0 else (0.0, None)
+            return (total_saldo, earliest_tgl or f"{tahun}-01-01") if total_saldo > 0 else (0.0, None)
 
     return 0.0, None
 
@@ -185,6 +192,7 @@ def main():
         items = []
         seen_signatures = set()
         found_tahap_set = set()
+        zero_amount_stages_by_tahap = {}
 
         # 1. Baca penerimaan dana dari BKU (kas_umum id_ref_bku = 2)
         if id_anggaran_list:
@@ -203,11 +211,19 @@ def main():
             )
             for _id_ku, tgl, uraian, saldo in cursor.fetchall():
                 nominal = round(float(saldo or 0), 2)
-                if nominal <= 0:
-                    continue
                 tgl_clean = normalize_date(tgl)
                 uraian_clean = clean_str(uraian) or f"Terima Dana {nama_sumber_dana} {tahun}"
                 tahap = detect_tahap(uraian_clean, tgl_clean, sumber_dana_id)
+                if nominal <= 0:
+                    if tahap is not None and tahap not in zero_amount_stages_by_tahap:
+                        zero_amount_stages_by_tahap[tahap] = {
+                            "tahap": tahap,
+                            "tanggal_terima": tgl_clean,
+                            "jumlah_dana": 0.0,
+                            "uraian": uraian_clean,
+                            "source": "bku",
+                        }
+                    continue
                 sig = (tahap, tgl_clean, nominal)
                 if sig in seen_signatures:
                     continue
@@ -223,9 +239,14 @@ def main():
                 })
 
         # 2. Lengkapi dari tabel salur untuk tahap yang belum tercatat di kas_umum
+        # Cek apakah kolom `jenis` tersedia pada tabel `salur` (untuk kompatibilitas arkas.db versi lama)
+        cursor.execute("PRAGMA table_info(salur);")
+        salur_columns = {row[1] for row in cursor.fetchall()}
+        jenis_select = "COALESCE(jenis, '')" if "jenis" in salur_columns else "''"
+
         cursor.execute(
-            """
-                SELECT tahap, COALESCE(nilai_salur_bersih, 0), tanggal_disetujui
+            f"""
+                SELECT tahap, COALESCE(nilai_salur_bersih, 0), tanggal_disetujui, {jenis_select} as jenis
                 FROM salur
                 WHERE tahun = ?
                   AND id_ref_sumber_dana = ?
@@ -236,14 +257,30 @@ def main():
             (tahun, sumber_dana_id),
         )
         salur_by_tahap = {}
-        for tahap_raw, nilai_bersih, tgl_disetujui in cursor.fetchall():
-            tahap_val = int(tahap_raw) if tahap_raw is not None and sumber_dana_id in MULTI_STAGE_SUMBER_DANA_IDS else None
+        salur_silpa_fallback = None
+        for tahap_raw, nilai_bersih, tgl_disetujui, jenis_raw in cursor.fetchall():
             nominal = round(float(nilai_bersih or 0), 2)
             tgl_clean = normalize_date(tgl_disetujui)
+            jenis_clean = clean_str(jenis_raw).lower()
+            is_silpa_salur = (jenis_clean == 'silpa') or (
+                sumber_dana_id in MULTI_STAGE_SUMBER_DANA_IDS
+                and tahap_raw is not None
+                and int(tahap_raw) == 0
+            )
+            if is_silpa_salur:
+                # Baris salur SiLPA / tahap 0 merupakan carry-over saldo awal (jangan digandakan ke daftar penerimaan tahap),
+                # namun tanggal_disetujui-nya menjadi tanggal sinkronisasi salur SiLPA untuk pencatatan di SIKAS.
+                if salur_silpa_fallback is None or (tgl_clean and not salur_silpa_fallback[1]):
+                    salur_silpa_fallback = (nominal, tgl_clean or f"{tahun}-01-01", bool(tgl_clean))
+                continue
+
+            tahap_val = int(tahap_raw) if tahap_raw is not None and sumber_dana_id in MULTI_STAGE_SUMBER_DANA_IDS else None
             if tahap_val in found_tahap_set:
                 continue
             if tahap_val is None and len(items) > 0:
                 continue
+            if tahap_val is not None:
+                zero_amount_stages_by_tahap.pop(tahap_val, None)
             if tahap_val not in salur_by_tahap:
                 salur_by_tahap[tahap_val] = {
                     "tahap": tahap_val,
@@ -268,7 +305,18 @@ def main():
 
         items.sort(key=lambda x: (x["tahap"] if x["tahap"] is not None else 99, x["tanggal_terima"] or ""))
 
+        zero_amount_stages = [
+            entry
+            for tahap_key, entry in sorted(zero_amount_stages_by_tahap.items(), key=lambda kv: kv[0])
+            if tahap_key not in found_tahap_set
+        ]
+
         saldo_awal, tanggal_saldo_awal = fetch_saldo_awal(cursor, id_anggaran_list, tahun, sumber_dana_id)
+        if saldo_awal <= 0 and salur_silpa_fallback is not None and salur_silpa_fallback[0] > 0:
+            saldo_awal = salur_silpa_fallback[0]
+            tanggal_saldo_awal = salur_silpa_fallback[1]
+        elif saldo_awal > 0 and salur_silpa_fallback is not None and salur_silpa_fallback[2]:
+            tanggal_saldo_awal = salur_silpa_fallback[1]
 
         conn.close()
 
@@ -282,6 +330,7 @@ def main():
                 "saldo_awal": 0.0,
                 "tanggal_saldo_awal": None,
                 "items": [],
+                "zero_amount_stages": zero_amount_stages,
                 "message": f"Tidak ditemukan data penerimaan dana {nama_sumber_dana} di ARKAS untuk Tahun {tahun}."
             }))
             sys.exit(0)
@@ -295,6 +344,7 @@ def main():
             "saldo_awal": saldo_awal,
             "tanggal_saldo_awal": tanggal_saldo_awal,
             "items": items,
+            "zero_amount_stages": zero_amount_stages,
             "db_path": db_path
         }))
         sys.exit(0)

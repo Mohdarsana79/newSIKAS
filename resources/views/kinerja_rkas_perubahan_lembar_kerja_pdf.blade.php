@@ -223,7 +223,7 @@
                 <div style="height: 60px;"></div>
                 <p class="font-bold" style="text-decoration: underline;">
                     {{ $anggaran['kepala_sekolah'] ?? 'Dra. MASITAH ABDULLAH' }}</p>
-                <p>NIP. {{ $anggaran['nip_kepala_sekolah'] ?? '196909172007012017' }}</p>
+                <p>{{ $anggaran['jenis_nip_kepala_sekolah'] ?? 'NIP' }}. {{ $anggaran['nip_kepala_sekolah'] ?? '196909172007012017' }}</p>
             </div>
         </div>
     </body>

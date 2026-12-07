@@ -210,7 +210,7 @@
                     <div class="signature-space"></div>
                     <p class="font-bold" style="text-decoration: underline;">
                         {{ $anggaran['kepala_sekolah'] ?? '....................' }}</p>
-                    <p>NIP. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
+                    <p>{{ $anggaran['jenis_nip_kepala_sekolah'] ?? 'NIP' }}. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
                 </td>
                 <td class="text-center" style="width: 50%; vertical-align: top;">
                     <p>Kec. {{ $anggaran['sekolah']['kecamatan'] ?? '...' }},
@@ -220,7 +220,7 @@
                     <div class="signature-space"></div>
                     <p class="font-bold" style="text-decoration: underline;">
                         {{ $anggaran['bendahara'] ?? '....................' }}</p>
-                    <p>NIP. {{ $anggaran['nip_bendahara'] ?? '-' }}</p>
+                    <p>{{ $anggaran['jenis_nip_bendahara'] ?? 'NIP' }}. {{ $anggaran['nip_bendahara'] ?? '-' }}</p>
                 </td>
             </tr>
         </table>

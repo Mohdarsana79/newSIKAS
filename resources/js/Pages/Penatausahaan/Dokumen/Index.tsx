@@ -9,6 +9,7 @@ import TabReguler from './components/TabReguler';
 import TabSilpa from './components/TabSilpa';
 import TabKinerja from './components/TabKinerja';
 import TabKinerjaSilpa from './components/TabKinerjaSilpa';
+import TabBosda from './components/TabBosda';
 
 interface Props {
     auth: any;
@@ -22,6 +23,7 @@ export default function Index({ auth, penganggarans }: Props) {
     if (routePrefix === 'silpa-') activeTab = 'silpa';
     else if (routePrefix === 'kinerja-') activeTab = 'kinerja';
     else if (routePrefix === 'kinerja-silpa-') activeTab = 'kinerja_silpa';
+    else if (routePrefix === 'bosda-') activeTab = 'bosda';
 
     return (
         <AuthenticatedLayout>
@@ -55,6 +57,8 @@ export default function Index({ auth, penganggarans }: Props) {
                                     if (activeTab !== 'kinerja') router.visit(route('kinerja-dokumen.index'));
                                 } else if (key === 'kinerja_silpa') {
                                     if (activeTab !== 'kinerja_silpa') router.visit(route('kinerja-silpa-dokumen.index'));
+                                } else if (key === 'bosda') {
+                                    if (activeTab !== 'bosda') router.visit(route('bosda-dokumen.index'));
                                 }
                             }}
                             items={[
@@ -62,6 +66,7 @@ export default function Index({ auth, penganggarans }: Props) {
                                 { key: 'silpa', label: 'SiLPA BOSP' },
                                 { key: 'kinerja', label: 'BOSP Kinerja' },
                                 { key: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja' },
+                                { key: 'bosda', label: 'BOS Daerah' },
                             ]}
                         />
                     </Surface>
@@ -71,6 +76,7 @@ export default function Index({ auth, penganggarans }: Props) {
                 {activeTab === 'silpa' && <TabSilpa auth={auth} silpaPenganggarans={penganggarans} />}
                 {activeTab === 'kinerja' && <TabKinerja auth={auth} kinerjaPenganggarans={penganggarans} />}
                 {activeTab === 'kinerja_silpa' && <TabKinerjaSilpa auth={auth} kinerjaSilpaPenganggarans={penganggarans} />}
+                {activeTab === 'bosda' && <TabBosda auth={auth} bosdaPenganggarans={penganggarans} />}
             </div>
         </AuthenticatedLayout>
     );

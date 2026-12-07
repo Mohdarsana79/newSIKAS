@@ -61,6 +61,7 @@ export interface MobileArkasToolsViewProps {
     onExportCsv: () => void;
     isExporting: boolean;
     onOpenAiModal: () => void;
+    canWrite?: boolean;
 }
 
 function formatRp(val: any): string {
@@ -101,6 +102,7 @@ export default function MobileArkasToolsView({
     onExportCsv,
     isExporting,
     onOpenAiModal,
+    canWrite = true,
 }: MobileArkasToolsViewProps) {
     const [yearSheetOpen, setYearSheetOpen] = useState(false);
     const [selectedItem, setSelectedItem] = useState<any | null>(null);
@@ -412,16 +414,18 @@ export default function MobileArkasToolsView({
                             <span>{isExporting ? '...' : 'CSV'}</span>
                         </motion.button>
 
-                        <motion.button
-                            type="button"
-                            whileTap={TAP_BUTTON}
-                            disabled={loading}
-                            onClick={onOpenSyncModal}
-                            className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2 text-[13px] font-extrabold text-white shadow-md disabled:opacity-50"
-                        >
-                            <RefreshCw className="h-4 w-4" />
-                            <span>Sync Database ARKAS</span>
-                        </motion.button>
+                        {canWrite && (
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_BUTTON}
+                                disabled={loading}
+                                onClick={onOpenSyncModal}
+                                className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2 text-[13px] font-extrabold text-white shadow-md disabled:opacity-50"
+                            >
+                                <RefreshCw className="h-4 w-4" />
+                                <span>Sync Database ARKAS</span>
+                            </motion.button>
+                        )}
                     </StickyMobileActionBar>
                 </div>
             ) : (

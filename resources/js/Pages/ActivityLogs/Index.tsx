@@ -39,6 +39,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Select, { ClassNamesConfig } from 'react-select';
 import ActivityLogDetailModal from './Partials/ActivityLogDetailModal';
 import ActivityLogPruneModal from './Partials/ActivityLogPruneModal';
+import usePermission from '@/Hooks/usePermission';
 import type {
     ActivityLogFilterOptions,
     ActivityLogFilters,
@@ -82,8 +83,10 @@ export default function ActivityLogsIndex({
     filters,
     stats,
     filterOptions,
-    canPrune,
+    canPrune: canPruneProp,
 }: ActivityLogsPageProps) {
+    const { canWrite } = usePermission();
+    const canPrune = Boolean(canPruneProp && canWrite('activity_logs'));
     const { props } = usePage<PageProps<{ flash?: { success?: string; error?: string } }>>();
     const flash = props.flash;
 
@@ -890,7 +893,9 @@ export default function ActivityLogsIndex({
             </div>
 
             <ActivityLogDetailModal log={selectedLog} onClose={() => setSelectedLog(null)} />
-            <ActivityLogPruneModal show={showPruneModal} onClose={() => setShowPruneModal(false)} />
+            {canPrune && (
+                <ActivityLogPruneModal show={showPruneModal} onClose={() => setShowPruneModal(false)} />
+            )}
         </AuthenticatedLayout>
     );
 }

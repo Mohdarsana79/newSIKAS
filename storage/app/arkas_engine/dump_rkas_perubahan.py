@@ -1,4 +1,7 @@
-import sqlite3
+try:
+    from sqlcipher3 import dbapi2 as sqlite3
+except ImportError:
+    import sqlite3
 import json
 import sys
 import os
@@ -58,7 +61,19 @@ def main():
         mode = sys.argv[1].lower().strip('-')
         tahun = int(sys.argv[2])
         sumber_dana_id = int(sys.argv[3])
-        manual_db_path = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] != "" else None
+
+        selected_id_anggaran_arg = None
+        prefer_pergeseran = False
+        manual_db_path = None
+        for extra_arg in sys.argv[4:]:
+            if extra_arg.startswith('--id-anggaran='):
+                val = extra_arg.split('=', 1)[1].strip()
+                if val:
+                    selected_id_anggaran_arg = val
+            elif extra_arg == '--prefer-pergeseran':
+                prefer_pergeseran = True
+            elif not extra_arg.startswith('--') and extra_arg != "" and manual_db_path is None:
+                manual_db_path = extra_arg
 
         db_path = find_arkas_db(manual_db_path)
         if not db_path:
@@ -86,31 +101,91 @@ def main():
             }))
             sys.exit(1)
 
-        # Cari anggaran perubahan resmi (is_revisi >= 100, is_approve = 1, soft_delete = 0)
-        query_anggaran = """
-            SELECT a.id_anggaran, a.jumlah, a.tahun_anggaran, a.id_ref_sumber_dana, a.is_approve, a.is_revisi
+        # Ambil seluruh versi aktif RKAS Perubahan (is_revisi >= 100, soft_delete = 0), baik Perubahan dasar (100)
+        # maupun Pergeseran Perubahan (101+), termasuk yang sudah disetujui (is_approve = 1) maupun draf (is_approve = 0).
+        query_versions = """
+            SELECT
+                a.id_anggaran,
+                a.jumlah,
+                a.tahun_anggaran,
+                a.id_ref_sumber_dana,
+                COALESCE(a.is_approve, 0) as is_approve,
+                COALESCE(a.is_revisi, 0) as is_revisi,
+                a.create_date,
+                a.last_update,
+                (
+                    SELECT count(p.id_rapbs_periode)
+                    FROM rapbs r
+                    JOIN rapbs_periode p ON r.id_rapbs = p.id_rapbs AND p.soft_delete = 0
+                    WHERE r.id_anggaran = a.id_anggaran AND r.soft_delete = 0
+                ) as total_alokasi,
+                (
+                    SELECT coalesce(sum(p.jumlah), 0)
+                    FROM rapbs r
+                    JOIN rapbs_periode p ON r.id_rapbs = p.id_rapbs AND p.soft_delete = 0
+                    WHERE r.id_anggaran = a.id_anggaran AND r.soft_delete = 0
+                ) as total_alokasi_rp
             FROM anggaran a
-            WHERE a.tahun_anggaran = ? 
-              AND a.id_ref_sumber_dana = ? 
-              AND a.is_revisi >= 100 
+            WHERE a.tahun_anggaran = ?
+              AND a.id_ref_sumber_dana = ?
+              AND COALESCE(a.is_revisi, 0) >= 100
               AND a.soft_delete = 0
-              AND a.is_approve = 1
-            ORDER BY a.is_revisi DESC, a.create_date DESC
-            LIMIT 1
+            ORDER BY COALESCE(a.is_revisi, 0) ASC, a.create_date ASC
         """
-        cursor.execute(query_anggaran, (tahun, sumber_dana_id))
-        anggaran_row = cursor.fetchone()
+        cursor.execute(query_versions, (tahun, sumber_dana_id))
+        version_rows = cursor.fetchall()
 
-        if not anggaran_row:
+        if not version_rows:
             print(json.dumps({
                 "status": "success",
                 "exists": False,
-                "message": f"Tidak ditemukan data RKAS Perubahan yang disetujui (is_revisi >= 100) di ARKAS untuk Tahun {tahun}."
+                "available_versions": [],
+                "selected_id_anggaran": None,
+                "message": f"Tidak ditemukan data RKAS Perubahan (is_revisi >= 100) di ARKAS untuk Tahun {tahun}."
             }))
             conn.close()
             sys.exit(0)
 
-        id_anggaran, pagu_jumlah, tahun_anggaran, ref_sd_id, is_approve, is_revisi = anggaran_row
+        available_versions = []
+        version_map = {}
+        for row in version_rows:
+            v_id, v_pagu, v_tahun, v_sd, v_approve, v_revisi, v_created, v_updated, v_cnt, v_rp = row
+            revisi_int = int(v_revisi or 100)
+            pergeseran_ke = max(0, revisi_int - 100)
+            entry = {
+                "id_anggaran": v_id,
+                "is_revisi": revisi_int,
+                "label": "RKAS Perubahan" if revisi_int == 100 else f"Pergeseran {pergeseran_ke} Perubahan",
+                "is_pergeseran": revisi_int > 100,
+                "is_approve": int(v_approve or 0),
+                "pagu": float(v_pagu or 0),
+                "create_date": v_created,
+                "last_update": v_updated,
+                "total_alokasi": int(v_cnt or 0),
+                "total_alokasi_rp": float(v_rp or 0),
+            }
+            available_versions.append(entry)
+            version_map[v_id] = row
+
+        selected_row = None
+        if selected_id_anggaran_arg and selected_id_anggaran_arg in version_map:
+            selected_row = version_map[selected_id_anggaran_arg]
+        elif prefer_pergeseran:
+            pergeseran_candidates = [r for r in version_rows if int(r[5] or 0) > 100]
+            if pergeseran_candidates:
+                approved_p = [r for r in pergeseran_candidates if int(r[4] or 0) == 1]
+                pool = approved_p if approved_p else pergeseran_candidates
+                selected_row = max(pool, key=lambda r: (int(r[5] or 0), str(r[6] or '')))
+
+        if selected_row is None:
+            approved_all = [r for r in version_rows if int(r[4] or 0) == 1]
+            pool = approved_all if approved_all else version_rows
+            selected_row = max(pool, key=lambda r: (int(r[5] or 0), str(r[6] or '')))
+
+        id_anggaran, pagu_jumlah, tahun_anggaran, ref_sd_id, is_approve, is_revisi = selected_row[:6]
+        is_approve = int(is_approve or 0)
+        is_revisi = int(is_revisi or 100)
+        is_pergeseran = is_revisi > 100
 
         # Ambil nama sumber dana
         cursor.execute("SELECT nama_sumber_dana FROM ref_sumber_dana WHERE id_ref_sumber_dana = ?;", (sumber_dana_id,))
@@ -139,12 +214,15 @@ def main():
                 "status": "success",
                 "exists": True,
                 "id_anggaran": id_anggaran,
+                "selected_id_anggaran": id_anggaran,
                 "is_revisi": is_revisi,
+                "is_pergeseran": is_pergeseran,
                 "tahun": tahun,
                 "sumber_dana_id": sumber_dana_id,
                 "sumber_dana": nama_sumber_dana,
                 "pagu": pagu_jumlah,
                 "is_approve": is_approve,
+                "available_versions": available_versions,
                 "total_kegiatan": total_kegiatan,
                 "total_alokasi": total_alokasi,
                 "total_alokasi_rp": total_alokasi_rp,
@@ -199,11 +277,15 @@ def main():
                 "status": "success",
                 "exists": True,
                 "id_anggaran": id_anggaran,
+                "selected_id_anggaran": id_anggaran,
                 "is_revisi": is_revisi,
+                "is_pergeseran": is_pergeseran,
+                "is_approve": is_approve,
                 "tahun": tahun,
                 "sumber_dana_id": sumber_dana_id,
                 "sumber_dana": nama_sumber_dana,
                 "pagu": pagu_jumlah,
+                "available_versions": available_versions,
                 "count": len(results),
                 "data": results,
                 "db_path": db_path

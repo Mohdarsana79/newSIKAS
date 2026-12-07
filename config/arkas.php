@@ -22,6 +22,8 @@ return [
 
     'engine_dir' => storage_path('app/arkas_engine'),
 
+    'python_binary' => env('ARKAS_PYTHON_PATH', ''),
+
     'max_upload_mb' => (int) env('ARKAS_MAX_UPLOAD_MB', 500),
 
     'chunk_size_mb' => (int) env('ARKAS_CHUNK_SIZE_MB', 2),

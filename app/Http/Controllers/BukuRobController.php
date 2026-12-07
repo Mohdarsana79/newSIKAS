@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Models\SekolahProfile; // CHANGED FROM Sekolah
 use App\Services\BkuArkasDisplayService;
 use App\Services\BukuKasService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -100,8 +101,12 @@ class BukuRobController extends Controller
                     'sekolah' => $penganggaran->sekolah,
                     'kepala_sekolah' => $penganggaran->kepala_sekolah,
                     'nip_kepala_sekolah' => $penganggaran->nip_kepala_sekolah,
+                    'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                    'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                     'bendahara' => $penganggaran->bendahara,
                     'nip_bendahara' => $penganggaran->nip_bendahara,
+                    'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                    'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
                     'tanggal_penutupan' => $tanggalTutup->locale('id')->translatedFormat('d F Y'),
                 ],
             ]);
@@ -203,7 +208,7 @@ class BukuRobController extends Controller
                 'isHtml5ParserEnabled' => true,
                 'isRemoteEnabled' => true,
                 'isPhpEnabled' => true,
-                'chroot' => realpath(base_path()),
+                'chroot' => app(\App\Services\ExternalStorageService::class)->dompdfChrootPaths(),
             ]);
             $filename = "BKP_ROB_{$bulanInput}_{$tahun}.pdf";
 

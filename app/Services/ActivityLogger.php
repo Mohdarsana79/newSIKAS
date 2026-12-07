@@ -94,6 +94,7 @@ class ActivityLogger
             VariantConfig::KINERJA => 'BOSP Kinerja',
             VariantConfig::SILPA => 'SiLPA BOSP Reguler',
             VariantConfig::KINERJA_SILPA => 'SiLPA BOSP Kinerja',
+            VariantConfig::BOSDA => 'BOS Daerah',
             'global' => 'Global / Sistem',
         ];
     }
@@ -561,6 +562,9 @@ class ActivityLogger
             if (Str::startsWith($routeName, 'silpa-')) {
                 return VariantConfig::SILPA;
             }
+            if (Str::startsWith($routeName, 'bosda-')) {
+                return VariantConfig::BOSDA;
+            }
         }
 
         $boundVariant = app()->bound('variant') ? app('variant') : null;
@@ -577,6 +581,9 @@ class ActivityLogger
         }
         if (Str::startsWith($path, 'silpa/')) {
             return VariantConfig::SILPA;
+        }
+        if (Str::startsWith($path, 'bosda/')) {
+            return VariantConfig::BOSDA;
         }
 
         return VariantConfig::REGULER;

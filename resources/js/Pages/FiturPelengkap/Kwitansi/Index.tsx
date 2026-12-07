@@ -13,6 +13,7 @@ export default function KwitansiIndex({ auth }: { auth: any }) {
     if (routePrefix === 'silpa-') activeTab = 'SiLPA BOSP Reguler';
     else if (routePrefix === 'kinerja-') activeTab = 'BOSP Kinerja';
     else if (routePrefix === 'kinerja-silpa-') activeTab = 'SiLPA BOSP Kinerja';
+    else if (routePrefix === 'bosda-') activeTab = 'BOS Daerah';
 
     return (
         <AuthenticatedLayout>
@@ -46,6 +47,7 @@ export default function KwitansiIndex({ auth }: { auth: any }) {
                                 { key: 'BOSP Kinerja', label: 'BOSP Kinerja' },
                                 { key: 'SiLPA BOSP Reguler', label: 'SiLPA BOSP Reguler' },
                                 { key: 'SiLPA BOSP Kinerja', label: 'SiLPA BOSP Kinerja' },
+                                { key: 'BOS Daerah', label: 'BOS Daerah' },
                             ]}
                             onChange={(key) => {
                                 if (key === 'BOSP Reguler') {
@@ -56,6 +58,8 @@ export default function KwitansiIndex({ auth }: { auth: any }) {
                                     if (activeTab !== 'SiLPA BOSP Reguler') router.visit(route('silpa-kwitansi.index'));
                                 } else if (key === 'SiLPA BOSP Kinerja') {
                                     if (activeTab !== 'SiLPA BOSP Kinerja') router.visit(route('kinerja-silpa-kwitansi.index'));
+                                } else if (key === 'BOS Daerah') {
+                                    if (activeTab !== 'BOS Daerah') router.visit(route('bosda-kwitansi.index'));
                                 }
                             }}
                         />

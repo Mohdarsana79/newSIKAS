@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 
 class ArkasEngineService
@@ -234,6 +235,69 @@ class ArkasEngineService
     }
 
     /**
+     * Resolve Python executable across Windows (bundled python.exe) and Linux (.venv / system python3).
+     */
+    public function resolvePythonExecutable(?string $engineDir = null, ?string $osFamily = null): ?string
+    {
+        $configured = trim((string) config('arkas.python_binary', ''));
+        if ($configured !== '' && is_file($configured)) {
+            return $configured;
+        }
+
+        $dir = rtrim((string) ($engineDir ?? config('arkas.engine_dir', storage_path('app/arkas_engine'))), '\\/');
+        $family = $osFamily ?? PHP_OS_FAMILY;
+
+        if ($family === 'Windows') {
+            $winPython = $dir.DIRECTORY_SEPARATOR.'python.exe';
+
+            return is_file($winPython) ? $winPython : null;
+        }
+
+        $linuxCandidates = [
+            $dir.'/.venv/bin/python3',
+            $dir.'/.venv/bin/python',
+            $dir.'/python3',
+        ];
+
+        foreach ($linuxCandidates as $candidate) {
+            if (is_file($candidate)) {
+                return $candidate;
+            }
+        }
+
+        if ($osFamily === null) {
+            $systemPython = (new ExecutableFinder)->find('python3');
+            if (is_string($systemPython) && $systemPython !== '' && is_file($systemPython)) {
+                return $systemPython;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolve Python script (.py) or compiled bytecode (.pyc) inside engine directory.
+     */
+    public function resolveScriptPath(string $scriptName, ?string $engineDir = null): ?string
+    {
+        $dir = rtrim((string) ($engineDir ?? config('arkas.engine_dir', storage_path('app/arkas_engine'))), '\\/');
+        $pyPath = $dir.DIRECTORY_SEPARATOR.$scriptName;
+
+        if (is_file($pyPath)) {
+            return $pyPath;
+        }
+
+        if (str_ends_with($scriptName, '.py')) {
+            $pycPath = $dir.DIRECTORY_SEPARATOR.substr($scriptName, 0, -3).'.pyc';
+            if (is_file($pycPath)) {
+                return $pycPath;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Execute an ARKAS Python script and return its decoded JSON response (never throws on missing DB/engine).
      *
      * @param  array<int, string>  $args
@@ -248,11 +312,10 @@ class ArkasEngineService
         array $extraEnv = []
     ): array {
         $engineDir = rtrim((string) config('arkas.engine_dir', storage_path('app/arkas_engine')), '\\/');
-        $pythonExe = PHP_OS_FAMILY === 'Windows' ? 'python.exe' : 'python3';
-        $pythonPath = $engineDir.DIRECTORY_SEPARATOR.$pythonExe;
-        $scriptPath = $engineDir.DIRECTORY_SEPARATOR.$scriptName;
+        $pythonPath = $this->resolvePythonExecutable($engineDir);
+        $scriptPath = $this->resolveScriptPath($scriptName, $engineDir);
 
-        if (! is_file($pythonPath) || ! is_file($scriptPath)) {
+        if ($pythonPath === null || $scriptPath === null) {
             return [
                 'status' => 'error',
                 'error_type' => 'ENGINE_NOT_FOUND',

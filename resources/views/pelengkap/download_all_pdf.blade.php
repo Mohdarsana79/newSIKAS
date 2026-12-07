@@ -321,7 +321,7 @@
                 <tr>
                     <td class="label-col">Sumber Dana</td>
                     <td class="separator">:</td>
-                    <td class="info-content info-code-width">BOS Pusat</td>
+                    <td class="info-content info-code-width">{{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOS Pusat' }}</td>
 
                     <td class="label-col label-col-right">No</td>
                     <td class="separator">:</td>
@@ -498,15 +498,19 @@
                             <p>{{ $tanggalLunas ?? '-' }}</p>
                             <p class="role">Bendahara {{ $sumberDana ?? 'BOSP Reguler' }}</p>
                             <p class="name">{{ $kwitansi->penganggaran->bendahara }}</p>
-                            <p class="nip">NIP. {{ $kwitansi->penganggaran->nip_bendahara }}</p>
+                            <p class="nip">{{ $kwitansi->penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $kwitansi->penganggaran->nip_bendahara }}</p>
                         </div>
                     </td>
                     <td>
                         <div class="signature-block">
                             <p>&nbsp;</p>
                             <p class="role">Yang Menerima</p>
-                            <p class="name">..........................................</p>
-                            <p class="nip">&nbsp;</p>
+                            @include('pelengkap.partials.kwitansi_penerima_signature', [
+                                'bku' => $kwitansi->bukuKasUmum ?? null,
+                                'showTokoPenerima' => $showTokoPenerima ?? false,
+                                'style' => 'block',
+                                'dots' => '..........................................',
+                            ])
                         </div>
                     </td>
                 </tr>
@@ -518,7 +522,7 @@
             <p>Mengetahui,</p>
             <p class="role">Kepala Sekolah</p>
             <p class="name">{{ $kwitansi->penganggaran->kepala_sekolah }}</p>
-            <p class="nip">NIP. {{ $kwitansi->penganggaran->nip_kepala_sekolah }}</p>
+            <p class="nip">{{ $kwitansi->penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $kwitansi->penganggaran->nip_kepala_sekolah }}</p>
         </div>
     </div>
     @endforeach

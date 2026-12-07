@@ -14,11 +14,17 @@ class SkFolder extends Model
     protected $table = 'sk_folders';
 
     protected $fillable = [
+        'variant',
         'nama_folder',
         'deskripsi',
         'warna',
         'created_by',
     ];
+
+    public function scopeForVariant($query, string $variant)
+    {
+        return $query->where('variant', $variant);
+    }
 
     public function user(): BelongsTo
     {

@@ -177,14 +177,14 @@
                     Kepala Sekolah
                     <div class="signature-space"></div>
                     <span style="font-weight: bold;">{{ $report['kepala_sekolah']['nama'] ?? '...................' }}</span><br>
-                    NIP. {{ $report['kepala_sekolah']['nip'] ?? '...................' }}
+                    {{ $report['kepala_sekolah']['jenis_nip'] ?? 'NIP' }}. {{ $report['kepala_sekolah']['nip'] ?? '...................' }}
                 </td>
                 <td width="50%">
                     Kec. {{ $report['sekolah']['kecamatan'] }}, {{ $report['formatAkhirBulanLengkapHari'] }}<br>
                     Bendahara
                     <div class="signature-space"></div>
                     <span style="font-weight: bold;">{{ $report['bendahara']['nama'] ?? '...................' }}</span><br>
-                    NIP. {{ $report['bendahara']['nip'] ?? '...................' }}
+                    {{ $report['bendahara']['jenis_nip'] ?? 'NIP' }}. {{ $report['bendahara']['nip'] ?? '...................' }}
                 </td>
             </tr>
         </table>

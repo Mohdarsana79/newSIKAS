@@ -7,6 +7,8 @@ use App\Models\SekolahProfile;
 use App\Models\SpjExternalAttachment;
 use App\Models\SpjPrintPreset;
 use App\Services\ActivityLogger;
+use App\Services\ExternalStorageService;
+use App\Services\ImageOptimizationService;
 use App\Services\SpjPrintManifestService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -149,9 +151,14 @@ class CetakSpjController extends Controller
         ]);
 
         $file = $validated['photo'];
-        $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
-        $filename = Str::uuid()->toString().'.'.$ext;
-        $path = $file->storeAs('spj_cover_photos/shared', $filename, 'public');
+        $optimized = app(ImageOptimizationService::class)->storeWithPreset(
+            $file,
+            'spj_cover_photos/shared',
+            'public',
+            ImageOptimizationService::PRESET_COVER_PHOTO,
+            Str::uuid()->toString(),
+        );
+        $path = $optimized['path'];
 
         if (! is_string($path) || $path === '') {
             return response()->json([
@@ -197,9 +204,7 @@ class CetakSpjController extends Controller
         }
 
         foreach (array_unique($oldPathsToDelete) as $oldPath) {
-            if (Storage::disk('public')->exists($oldPath)) {
-                Storage::disk('public')->delete($oldPath);
-            }
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PUBLIC, $oldPath);
         }
 
         return response()->json([
@@ -270,9 +275,7 @@ class CetakSpjController extends Controller
         }
 
         foreach (array_unique($pathsToDelete) as $delPath) {
-            if (Storage::disk('public')->exists($delPath)) {
-                Storage::disk('public')->delete($delPath);
-            }
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PUBLIC, $delPath);
         }
 
         return response()->json([
@@ -315,7 +318,12 @@ class CetakSpjController extends Controller
         $tahun = (int) $validated['tahun_anggaran'];
         $filename = Str::uuid()->toString().'.pdf';
         $relativeDir = "spj_attachments/{$variant}/{$tahun}";
-        $storedPath = $file->storeAs($relativeDir, $filename, 'local');
+        $storedPath = app(ExternalStorageService::class)->storeUploadedFile(
+            $file,
+            $relativeDir,
+            ExternalStorageService::VISIBILITY_PRIVATE,
+            $filename,
+        );
 
         if (! is_string($storedPath) || $storedPath === '') {
             return response()->json([
@@ -407,9 +415,7 @@ class CetakSpjController extends Controller
         abort_if($attachment->variant !== $variant, Response::HTTP_NOT_FOUND);
 
         $judul = $attachment->judul;
-        if (Storage::disk('local')->exists($attachment->file_path)) {
-            Storage::disk('local')->delete($attachment->file_path);
-        }
+        app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $attachment->file_path);
 
         $attachment->delete();
 
@@ -435,12 +441,15 @@ class CetakSpjController extends Controller
         $variant = $this->resolveVariant();
         abort_if($attachment->variant !== $variant, Response::HTTP_NOT_FOUND);
 
-        $disk = Storage::disk('local');
-        abort_unless($disk->exists($attachment->file_path), Response::HTTP_NOT_FOUND);
+        $fullPath = app(ExternalStorageService::class)->resolveReadPath(
+            ExternalStorageService::VISIBILITY_PRIVATE,
+            $attachment->file_path,
+        );
+        abort_if($fullPath === null, Response::HTTP_NOT_FOUND);
 
         $safeFilename = Str::slug($attachment->judul, '_').'.pdf';
 
-        return response()->file($disk->path($attachment->file_path), [
+        return response()->file($fullPath, [
             'Content-Type' => 'application/pdf',
             'Content-Disposition' => 'inline; filename="'.$safeFilename.'"',
         ]);

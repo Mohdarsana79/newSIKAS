@@ -5,10 +5,10 @@ namespace App\Http\Controllers;
 use App\Config\VariantConfig;
 use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SekolahProfile;
-use App\Models\Sp2b;
 use App\Models\SpjTemplate;
 use App\Services\BukuKasService;
 use App\Services\SpjTemplateService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -218,7 +218,6 @@ class Sp2bController extends Controller
                 // Define dates based on Tahap
                 $startDate = $tahap == '1' ? "$tahun-01-01" : "$tahun-07-01";
                 $endDate = $tahap == '1' ? "$tahun-06-30" : "$tahun-12-31";
-
                 $startMonth = $tahap == '1' ? 1 : 7;
 
                 // Getting previous balance
@@ -243,16 +242,9 @@ class Sp2bController extends Controller
                 $pendapatan = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                     ->where(function ($q) use ($tahap) {
                         if (in_array($this->variant, ['silpa', 'kinerja_silpa'])) {
-                            // Untuk SiLPA, pendapatan masuk ke periode saat tanggal_terimanya berada
-                            // SP2B/LPH biasanya mengecek berdasar nama tahap untuk Reguler,
-                            // tapi untuk SiLPA cukup kita izinkan semua (karena cuma 1 pencairan).
-                            // Tapi agar tidak double di tahap 2, kita bisa memfilter berdasarkan tanggal jika dibutuhkan
-                            // Namun dalam prakteknya untuk SP2B, filter by name adalah standar yang dibuat sebelumnya.
-                            // Kita terima saja semua SiLPA jika tahap 1 (kebanyakan SiLPA dicatat di awal tahun).
                             if ($tahap == '1') {
-                                $q->whereNotNull('sumber_dana'); // Terima semua untuk SiLPA di Tahap 1
+                                $q->whereNotNull('sumber_dana');
                             } else {
-                                // Tahap 2: Bisa saja dicatat di Juli ke atas.
                                 $q->whereMonth('tanggal_terima', '>=', 7);
                             }
                         } else {
@@ -353,6 +345,8 @@ class Sp2bController extends Controller
             'kepala_sekolah' => (object) [
                 'nama' => $penganggaran->kepala_sekolah,
                 'nip' => $penganggaran->nip_kepala_sekolah,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
             ],
             'tanggal_cetak' => Carbon::parse($sp2b->tanggal_sp2b)->locale('id')->isoFormat('D MMMM Y'),
             'periode_text' => $periode_text.'Tahun Anggaran '.$penganggaran->tahun_anggaran,

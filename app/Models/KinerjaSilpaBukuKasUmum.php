@@ -57,6 +57,16 @@ class KinerjaSilpaBukuKasUmum extends Model
         return KinerjaSilpaSuratPesanan::class;
     }
 
+    protected function bapModelClass(): string
+    {
+        return KinerjaSilpaBap::class;
+    }
+
+    protected function spkModelClass(): string
+    {
+        return KinerjaSilpaSpk::class;
+    }
+
     // ─── Backward Compatibility Aliases ───────────────────────────
     public function kinerjaSilpaPenganggaran()
     {

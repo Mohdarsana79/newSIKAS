@@ -18,7 +18,7 @@ use Throwable;
 
 class SmartNotificationService
 {
-    public const DISMISS_KEY_REGEX = '/^setor_pajak:(reguler|kinerja|silpa|kinerja_silpa):(20\d{2}):(1[0-2]|[1-9])$/';
+    public const DISMISS_KEY_REGEX = '/^setor_pajak:(reguler|kinerja|silpa|kinerja_silpa|bosda):(20\d{2}):(1[0-2]|[1-9])$/';
 
     private const BULAN_NAMES = [
         1 => 'Januari',

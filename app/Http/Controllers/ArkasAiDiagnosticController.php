@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Config\VariantConfig;
 use App\Services\Ai\ArkasDiagnosticService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +22,14 @@ class ArkasAiDiagnosticController extends Controller
      */
     public function diagnoseSystem(Request $request, ArkasDiagnosticService $diagnosticService): JsonResponse
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak terhubung dengan database ARKAS.',
+            ], 422);
+        }
+
         try {
             $user = $request->user();
             $tahun = (int) $request->input('tahun', 2026);
@@ -48,6 +57,14 @@ class ArkasAiDiagnosticController extends Controller
      */
     public function diagnoseContext(Request $request, ArkasDiagnosticService $diagnosticService): JsonResponse
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak terhubung dengan database ARKAS.',
+            ], 422);
+        }
+
         try {
             $request->validate([
                 'scope' => 'required|string|in:bku_month,rkas',

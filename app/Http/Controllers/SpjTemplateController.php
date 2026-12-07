@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\KwitansiTemplateException;
 use App\Models\SpjTemplate;
+use App\Services\ExternalStorageService;
 use App\Services\SpjTemplateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -102,7 +103,12 @@ class SpjTemplateController extends Controller
         }
 
         $storedName = Str::uuid().'.docx';
-        $storedPath = $file->storeAs(SpjTemplate::storageDirectoryForType($type), $storedName, 'local');
+        $storedPath = app(ExternalStorageService::class)->storeUploadedFile(
+            $file,
+            SpjTemplate::storageDirectoryForType($type),
+            ExternalStorageService::VISIBILITY_PRIVATE,
+            $storedName,
+        );
         if (! is_string($storedPath) || $storedPath === '') {
             return response()->json([
                 'success' => false,
@@ -133,7 +139,7 @@ class SpjTemplateController extends Controller
                 'created_by' => $request->user()?->id,
             ]);
         } catch (\Throwable $e) {
-            Storage::disk('local')->delete($storedPath);
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $storedPath);
             Log::error("Failed to persist {$type} template record: ".$e->getMessage());
 
             return response()->json([
@@ -214,7 +220,12 @@ class SpjTemplateController extends Controller
             }
 
             $storedName = Str::uuid().'.docx';
-            $storedPath = $file->storeAs(SpjTemplate::storageDirectoryForType($type), $storedName, 'local');
+            $storedPath = app(ExternalStorageService::class)->storeUploadedFile(
+                $file,
+                SpjTemplate::storageDirectoryForType($type),
+                ExternalStorageService::VISIBILITY_PRIVATE,
+                $storedName,
+            );
             if (! is_string($storedPath) || $storedPath === '') {
                 return response()->json([
                     'success' => false,
@@ -243,7 +254,7 @@ class SpjTemplateController extends Controller
             $template->update($updatePayload);
         } catch (\Throwable $e) {
             if ($newStoredPath !== null) {
-                Storage::disk('local')->delete($newStoredPath);
+                app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $newStoredPath);
             }
             Log::error("Failed to update {$type} template record: ".$e->getMessage());
 
@@ -253,8 +264,8 @@ class SpjTemplateController extends Controller
             ], 500);
         }
 
-        if ($oldPath !== null && $oldPath !== $template->file_path && Storage::disk('local')->exists($oldPath)) {
-            Storage::disk('local')->delete($oldPath);
+        if ($oldPath !== null && $oldPath !== $template->file_path) {
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $oldPath);
         }
 
         $template->load('creator:id,name');
@@ -281,8 +292,8 @@ class SpjTemplateController extends Controller
         $filePath = $template->file_path;
         $template->delete();
 
-        if ($filePath && Storage::disk('local')->exists($filePath)) {
-            Storage::disk('local')->delete($filePath);
+        if ($filePath) {
+            app(ExternalStorageService::class)->delete(ExternalStorageService::VISIBILITY_PRIVATE, $filePath);
         }
 
         $label = SpjTemplate::labelForType($type);
@@ -290,6 +301,46 @@ class SpjTemplateController extends Controller
         return response()->json([
             'success' => true,
             'message' => "Template {$label} berhasil dihapus.",
+        ]);
+    }
+
+    /**
+     * Simpan nilai default untuk tag kustom tambahan (di luar katalog sistem) pada template.
+     */
+    public function updateCustomValues(Request $request, string $type, SpjTemplate $template): JsonResponse
+    {
+        if (! in_array($type, SpjTemplate::TYPES, true) || $template->document_type !== $type) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Template tidak ditemukan untuk jenis dokumen ini.',
+            ], 404);
+        }
+
+        $validated = $request->validate([
+            'default_custom_values' => ['nullable', 'array', 'max:100'],
+            'default_custom_values.*' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $sanitized = [];
+        foreach (($validated['default_custom_values'] ?? []) as $rawKey => $rawVal) {
+            $key = trim(preg_replace('/^\$\{?|\}?$/', '', (string) $rawKey));
+            if ($key === '' || ! preg_match('/^[A-Za-z0-9_.\-]+$/', $key)) {
+                continue;
+            }
+            $val = trim((string) ($rawVal ?? ''));
+            if ($val !== '') {
+                $sanitized[$key] = $val;
+            }
+        }
+
+        $template->default_custom_values = $sanitized === [] ? null : $sanitized;
+        $template->save();
+        $template->load('creator:id,name');
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Nilai default tag kustom berhasil disimpan.',
+            'data' => $this->serializeTemplate($template),
         ]);
     }
 
@@ -305,8 +356,10 @@ class SpjTemplateController extends Controller
             ], 404);
         }
 
-        $disk = Storage::disk('local');
-        if (! $template->file_path || ! $disk->exists($template->file_path)) {
+        $fullPath = $template->file_path
+            ? app(ExternalStorageService::class)->resolveReadPath(ExternalStorageService::VISIBILITY_PRIVATE, $template->file_path)
+            : null;
+        if ($fullPath === null) {
             return response()->json([
                 'success' => false,
                 'message' => 'File sumber template tidak ditemukan di penyimpanan.',
@@ -316,7 +369,7 @@ class SpjTemplateController extends Controller
         $safeName = (Str::slug($template->nama ?: "template-{$type}", '_') ?: "template_{$type}").'.docx';
 
         return response()->download(
-            $disk->path($template->file_path),
+            $fullPath,
             $safeName,
             ['Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']
         );
@@ -343,6 +396,17 @@ class SpjTemplateController extends Controller
             SpjTemplate::TYPE_SPTJ => 'Contoh_Template_SPTJ_SIKAS.docx',
             SpjTemplate::TYPE_SP2B => 'Contoh_Template_SP2B_SIKAS.docx',
             SpjTemplate::TYPE_LPH => 'Contoh_Template_LPH_SIKAS.docx',
+            SpjTemplate::TYPE_BKP_BANK => 'Contoh_Template_BKP_Bank_SIKAS.docx',
+            SpjTemplate::TYPE_BKP_PEMBANTU => 'Contoh_Template_BKP_Pembantu_Tunai_SIKAS.docx',
+            SpjTemplate::TYPE_BKP_UMUM => 'Contoh_Template_BKP_Umum_SIKAS.docx',
+            SpjTemplate::TYPE_BKP_PAJAK => 'Contoh_Template_BKP_Pajak_SIKAS.docx',
+            SpjTemplate::TYPE_ROB => 'Contoh_Template_ROB_SIKAS.docx',
+            SpjTemplate::TYPE_REG => 'Contoh_Template_Registrasi_Penutupan_Kas_SIKAS.docx',
+            SpjTemplate::TYPE_BA => 'Contoh_Template_Berita_Acara_Penutupan_Kas_SIKAS.docx',
+            SpjTemplate::TYPE_REALISASI => 'Contoh_Template_Realisasi_Dana_SIKAS.docx',
+            SpjTemplate::TYPE_REK_REALISASI => 'Contoh_Template_Rekap_Realisasi_Per_Rekening_SIKAS.docx',
+            SpjTemplate::TYPE_BHP => 'Contoh_Template_BHP_SIKAS.docx',
+            SpjTemplate::TYPE_BHM => 'Contoh_Template_BHM_SIKAS.docx',
         ];
 
         return response()
@@ -379,6 +443,7 @@ class SpjTemplateController extends Controller
             'original_filename' => $template->original_filename,
             'file_size' => $template->file_size,
             'has_item_table' => (bool) $template->has_item_table,
+            'default_custom_values' => is_array($template->default_custom_values) ? $template->default_custom_values : (object) [],
             'detected_variables' => [
                 'recognized' => array_values($detected['recognized'] ?? []),
                 'unrecognized' => array_values($detected['unrecognized'] ?? []),

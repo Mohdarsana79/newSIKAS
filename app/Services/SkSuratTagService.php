@@ -143,13 +143,13 @@ class SkSuratTagService extends SpjDocxTemplateEngine
             ],
             [
                 'id' => 'penganggaran',
-                'group' => 'Penganggaran & Pengelola BOSP',
+                'group' => 'Penganggaran & Pengelola Dana',
                 'source' => 'penganggaran',
-                'source_label' => 'Penganggaran BOSP',
+                'source_label' => 'Penganggaran',
                 'type' => 'text',
-                'description' => 'Menyesuaikan Varian BOSP (Reguler / Kinerja / SiLPA) & Tahun Anggaran yang dipilih saat membuat surat.',
+                'description' => 'Menyesuaikan Varian Sumber Dana (BOSP Reguler / BOSP Kinerja / SiLPA / BOS Daerah) & Tahun Anggaran yang dipilih saat membuat surat.',
                 'items' => [
-                    ['key' => 'sumber_dana', 'tag' => '${sumber_dana}', 'label' => 'Sumber Dana (Varian BOSP)', 'example' => $ex('sumber_dana', 'BOSP Reguler')],
+                    ['key' => 'sumber_dana', 'tag' => '${sumber_dana}', 'label' => 'Sumber Dana (Varian Anggaran)', 'example' => $ex('sumber_dana', 'BOSP Reguler')],
                     ['key' => 'tahun_anggaran', 'tag' => '${tahun_anggaran}', 'label' => 'Tahun Anggaran', 'example' => $ex('tahun_anggaran', date('Y')), 'aliases' => ['tahun']],
                     ['key' => 'pagu_anggaran', 'tag' => '${pagu_anggaran}', 'label' => 'Pagu Anggaran (Angka)', 'example' => $ex('pagu_anggaran', '150.000.000')],
                     ['key' => 'pagu_anggaran_rupiah', 'tag' => '${pagu_anggaran_rupiah}', 'label' => 'Pagu Anggaran (Rp)', 'example' => $ex('pagu_anggaran_rupiah', 'Rp 150.000.000')],
@@ -221,7 +221,7 @@ class SkSuratTagService extends SpjDocxTemplateEngine
                 'source' => 'penerimaan',
                 'source_label' => 'Penerimaan Dana',
                 'type' => 'text',
-                'description' => 'Data penyaluran / penerimaan dana BOSP yang dipilih pada varian & tahun anggaran aktif.',
+                'description' => 'Data penyaluran / penerimaan dana yang dipilih pada varian & tahun anggaran aktif.',
                 'items' => [
                     ['key' => 'penerimaan_sumber', 'tag' => '${penerimaan_sumber}', 'label' => 'Keterangan Sumber Penerimaan', 'example' => 'BOSP Reguler Tahap 1'],
                     ['key' => 'penerimaan_tanggal', 'tag' => '${penerimaan_tanggal}', 'label' => 'Tanggal Terima Dana', 'example' => '20 Januari 2026'],
@@ -462,7 +462,7 @@ class SkSuratTagService extends SpjDocxTemplateEngine
     }
 
     /**
-     * Ambil opsi sumber data lintas 4 varian BOSP untuk picker di modal Buat/Edit Surat.
+     * Ambil opsi sumber data lintas seluruh varian anggaran untuk picker di modal Buat/Edit Surat.
      *
      * @param  array<string, mixed>  $params
      * @return array<string, mixed>
@@ -1015,12 +1015,12 @@ class SkSuratTagService extends SpjDocxTemplateEngine
             throw new \RuntimeException('Dokumen tidak memiliki master template.');
         }
 
-        $localDisk = Storage::disk('local');
-        if (! $template->file_path || ! $localDisk->exists($template->file_path)) {
+        $templatePath = $template->file_path
+            ? app(ExternalStorageService::class)->resolveReadPath(ExternalStorageService::VISIBILITY_PRIVATE, $template->file_path)
+            : null;
+        if ($templatePath === null) {
             throw new \RuntimeException('File master template tidak ditemukan di storage: '.$template->file_path);
         }
-
-        $templatePath = $localDisk->path($template->file_path);
 
         try {
             $this->assertSafeDocxArchive($templatePath);
@@ -1304,7 +1304,23 @@ class SkSuratTagService extends SpjDocxTemplateEngine
     protected function buildLiveExampleValues(): array
     {
         $sekolah = SekolahProfile::first();
+        $resolvedVariant = VariantConfig::REGULER;
         $penganggaran = Penganggaran::query()->orderByDesc('tahun_anggaran')->first();
+
+        if (! $penganggaran) {
+            foreach (VariantConfig::VARIANTS as $variantKey) {
+                if ($variantKey === VariantConfig::REGULER) {
+                    continue;
+                }
+                $modelClass = VariantConfig::getModelClass('penganggaran', $variantKey);
+                $candidate = $modelClass::query()->orderByDesc('tahun_anggaran')->first();
+                if ($candidate && (! $penganggaran || (int) $candidate->tahun_anggaran > (int) $penganggaran->tahun_anggaran)) {
+                    $penganggaran = $candidate;
+                    $resolvedVariant = $variantKey;
+                }
+            }
+        }
+
         $pagu = (float) ($penganggaran?->pagu_anggaran ?? 0);
         $terbilangPagu = $pagu > 0 ? $this->convertToText($pagu) : '';
 
@@ -1318,7 +1334,7 @@ class SkSuratTagService extends SpjDocxTemplateEngine
             'provinsi' => (string) ($sekolah?->provinsi ?? ''),
             'status_sekolah' => (string) ($sekolah?->status_sekolah ?? ''),
             'jenjang_sekolah' => (string) ($sekolah?->jenjang_sekolah ?? ''),
-            'sumber_dana' => VariantConfig::title(VariantConfig::REGULER),
+            'sumber_dana' => VariantConfig::title($resolvedVariant),
             'tahun_anggaran' => (string) ($penganggaran?->tahun_anggaran ?? date('Y')),
             'pagu_anggaran' => $pagu > 0 ? $this->formatNumber($pagu) : '',
             'pagu_anggaran_rupiah' => $pagu > 0 ? $this->formatRupiah($pagu) : '',

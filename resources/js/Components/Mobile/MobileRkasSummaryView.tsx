@@ -95,6 +95,7 @@ export interface MobileRkasSummaryViewProps {
     onToggleArkasUraian?: () => void;
     dateLabel: string;
     dateFormatted: string;
+    canEditDate?: boolean;
     onOpenDateModal: () => void;
     onOpenPrintModal: (target: string) => void;
     onExportExcel?: (target: string) => void;
@@ -269,6 +270,7 @@ export default function MobileRkasSummaryView({
     onToggleArkasUraian,
     dateLabel,
     dateFormatted,
+    canEditDate = true,
     onOpenDateModal,
     onOpenPrintModal,
     onExportExcel,
@@ -638,15 +640,22 @@ export default function MobileRkasSummaryView({
                 }
                 footer={
                     <div className="grid grid-cols-2 gap-2">
-                        <motion.button
-                            type="button"
-                            whileTap={TAP_BUTTON}
-                            onClick={onOpenDateModal}
-                            className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-2xl bg-white/14 px-3 py-2 text-[11.5px] font-extrabold text-white backdrop-blur-md"
-                        >
-                            <CalendarDays className="h-3.5 w-3.5 text-lime-300" />
-                            <span className="truncate">{dateFormatted !== '-' ? dateFormatted : dateLabel}</span>
-                        </motion.button>
+                        {canEditDate ? (
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_BUTTON}
+                                onClick={onOpenDateModal}
+                                className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-2xl bg-white/14 px-3 py-2 text-[11.5px] font-extrabold text-white backdrop-blur-md"
+                            >
+                                <CalendarDays className="h-3.5 w-3.5 text-lime-300" />
+                                <span className="truncate">{dateFormatted !== '-' ? dateFormatted : dateLabel}</span>
+                            </motion.button>
+                        ) : (
+                            <div className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-2xl bg-white/10 px-3 py-2 text-[11.5px] font-extrabold text-white/90 backdrop-blur-md">
+                                <CalendarDays className="h-3.5 w-3.5 text-lime-300" />
+                                <span className="truncate">{dateFormatted !== '-' ? dateFormatted : dateLabel}</span>
+                            </div>
+                        )}
                         <motion.button
                             type="button"
                             whileTap={TAP_BUTTON}

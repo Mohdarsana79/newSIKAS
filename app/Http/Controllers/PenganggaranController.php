@@ -7,6 +7,7 @@ use App\Models\Penganggaran;
 use App\Models\SekolahProfile;
 use App\Services\ArkasEngineService;
 use App\Services\ReferensiKodeService;
+use App\Support\OfficialIdLabel;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -88,6 +89,8 @@ class PenganggaranController extends Controller
                 $reports[] = 'LPH';
             }
 
+            $anggaran->setAttribute('has_penerimaan_dana', $anggaran->penerimaanDanas()->exists());
+
             // 1. Add Regular Item
             $items->push([
                 'id' => $anggaran->id,
@@ -127,6 +130,7 @@ class PenganggaranController extends Controller
             'official_history' => $this->buildOfficialHistory($anggarans),
             'can_create' => $canCreate,
             'referensi_stats_per_year' => $referensiStatsPerYear,
+            'supports_arkas' => VariantConfig::supportsArkas($this->variant),
         ]);
     }
 
@@ -136,6 +140,15 @@ class PenganggaranController extends Controller
      */
     public function checkArkas(Request $request, ArkasEngineService $arkasEngine): JsonResponse
     {
+        if (! VariantConfig::supportsArkas($this->variant)) {
+            return response()->json([
+                'status' => 'error',
+                'exists' => false,
+                'unsupported_variant' => true,
+                'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menarik data dari database ARKAS.',
+            ], 422);
+        }
+
         $validated = $request->validate([
             'tahun' => 'required|digits:4|integer|min:2000|max:'.(date('Y') + 5),
         ]);
@@ -223,10 +236,12 @@ class PenganggaranController extends Controller
                 'komite' => (string) ($record->komite ?? ''),
                 'kepala_sekolah' => (string) ($record->kepala_sekolah ?? ''),
                 'nip_kepala_sekolah' => (string) ($record->nip_kepala_sekolah ?? ''),
+                'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($record->jenis_nip_kepala_sekolah ?? null),
                 'sk_kepala_sekolah' => (string) ($record->sk_kepala_sekolah ?? ''),
                 'tanggal_sk_kepala_sekolah' => $formatDate($record->tanggal_sk_kepala_sekolah ?? null),
                 'bendahara' => (string) ($record->bendahara ?? ''),
                 'nip_bendahara' => (string) ($record->nip_bendahara ?? ''),
+                'jenis_nip_bendahara' => OfficialIdLabel::normalize($record->jenis_nip_bendahara ?? null),
                 'sk_bendahara' => (string) ($record->sk_bendahara ?? ''),
                 'tanggal_sk_bendahara' => $formatDate($record->tanggal_sk_bendahara ?? null),
             ];
@@ -246,10 +261,12 @@ class PenganggaranController extends Controller
                     'komite',
                     'kepala_sekolah',
                     'nip_kepala_sekolah',
+                    'jenis_nip_kepala_sekolah',
                     'sk_kepala_sekolah',
                     'tanggal_sk_kepala_sekolah',
                     'bendahara',
                     'nip_bendahara',
+                    'jenis_nip_bendahara',
                     'sk_bendahara',
                     'tanggal_sk_bendahara',
                 ]);
@@ -276,7 +293,9 @@ class PenganggaranController extends Controller
             'sk_bendahara' => 'required|string|max:255',
             'komite' => 'required|string|max:255',
             'nip_kepala_sekolah' => 'required|string|max:255',
+            'jenis_nip_kepala_sekolah' => 'nullable|in:NIP,NIY,NUPTK',
             'nip_bendahara' => 'required|string|max:255',
+            'jenis_nip_bendahara' => 'nullable|in:NIP,NIY,NUPTK',
             'tanggal_sk_kepala_sekolah' => 'required|date',
             'tanggal_sk_bendahara' => 'required|date',
         ]);
@@ -290,9 +309,11 @@ class PenganggaranController extends Controller
             'kepala_sekolah' => $request->kepala_sekolah,
             'sk_kepala_sekolah' => $request->sk_kepala_sekolah,
             'nip_kepala_sekolah' => $request->nip_kepala_sekolah,
+            'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($request->input('jenis_nip_kepala_sekolah')),
             'bendahara' => $request->bendahara,
             'sk_bendahara' => $request->sk_bendahara,
             'nip_bendahara' => $request->nip_bendahara,
+            'jenis_nip_bendahara' => OfficialIdLabel::normalize($request->input('jenis_nip_bendahara')),
             'komite' => $request->komite,
             'tanggal_sk_kepala_sekolah' => $request->tanggal_sk_kepala_sekolah,
             'tanggal_sk_bendahara' => $request->tanggal_sk_bendahara,
@@ -316,7 +337,9 @@ class PenganggaranController extends Controller
             'sk_bendahara' => 'required|string|max:255',
             'komite' => 'required|string|max:255',
             'nip_kepala_sekolah' => 'required|string|max:255',
+            'jenis_nip_kepala_sekolah' => 'nullable|in:NIP,NIY,NUPTK',
             'nip_bendahara' => 'required|string|max:255',
+            'jenis_nip_bendahara' => 'nullable|in:NIP,NIY,NUPTK',
             'tanggal_sk_kepala_sekolah' => 'required|date',
             'tanggal_sk_bendahara' => 'required|date',
         ]);
@@ -335,9 +358,11 @@ class PenganggaranController extends Controller
             'kepala_sekolah' => $request->kepala_sekolah,
             'sk_kepala_sekolah' => $request->sk_kepala_sekolah,
             'nip_kepala_sekolah' => $request->nip_kepala_sekolah,
+            'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($request->input('jenis_nip_kepala_sekolah', $penganggaran->jenis_nip_kepala_sekolah)),
             'bendahara' => $request->bendahara,
             'sk_bendahara' => $request->sk_bendahara,
             'nip_bendahara' => $request->nip_bendahara,
+            'jenis_nip_bendahara' => OfficialIdLabel::normalize($request->input('jenis_nip_bendahara', $penganggaran->jenis_nip_bendahara)),
             'komite' => $request->komite,
             'tanggal_sk_kepala_sekolah' => $request->tanggal_sk_kepala_sekolah,
             'tanggal_sk_bendahara' => $request->tanggal_sk_bendahara,

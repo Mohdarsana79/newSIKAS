@@ -12,6 +12,7 @@ export const VARIANT_TONE: Record<string, StatusTone> = {
     kinerja: 'info',
     silpa: 'warning',
     kinerja_silpa: 'success',
+    bosda: 'success',
 };
 
 export function getStatusTone(statusCode: number | null): StatusTone {

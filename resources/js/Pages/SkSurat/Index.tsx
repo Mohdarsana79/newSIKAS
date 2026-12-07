@@ -19,7 +19,8 @@ import ConfirmModal from './Partials/ConfirmModal';
 import FolderIconTile from './Partials/FolderIconTile';
 import TagReferenceModal from './Partials/TagReferenceModal';
 import { resolveFolderTheme } from './Partials/folderColors';
-import { canWriteSkSurat, SkTagGroup } from './Partials/types';
+import { canWriteSkSurat, getSkVariantBadge, SkTagGroup } from './Partials/types';
+import useVariantRoute from '@/Hooks/useVariantRoute';
 import IconTile from '@/Components/ui/IconTile';
 import PageHeader from '@/Components/ui/PageHeader';
 import StatusBadge from '@/Components/ui/StatusBadge';
@@ -54,6 +55,14 @@ interface Props {
     tagCatalog?: SkTagGroup[];
 }
 
+const SK_VARIANT_TABS = [
+    { key: 'reguler', label: 'BOSP Reguler', routeName: 'sk-surat.index' },
+    { key: 'kinerja', label: 'BOSP Kinerja', routeName: 'kinerja-sk-surat.index' },
+    { key: 'silpa', label: 'SiLPA BOSP Reguler', routeName: 'silpa-sk-surat.index' },
+    { key: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-sk-surat.index' },
+    { key: 'bosda', label: 'BOS Daerah', routeName: 'bosda-sk-surat.index' },
+] as const;
+
 export default function Index({
     folders,
     filters,
@@ -63,7 +72,10 @@ export default function Index({
     totalUploaded = 0,
     tagCatalog = [],
 }: Props) {
-    const { auth } = usePage<any>().props;
+    const { auth, variant } = usePage<any>().props;
+    const vRoute = useVariantRoute();
+    const activeVariant: string = variant || 'reguler';
+    const variantBadge = getSkVariantBadge(activeVariant);
     const isKepalaSekolah = !canWriteSkSurat(auth);
 
     const [search, setSearch] = useState(filters.search || '');
@@ -78,30 +90,33 @@ export default function Index({
 
     const handleSearch = (e: React.FormEvent) => {
         e.preventDefault();
-        router.get(route('sk-surat.index'), { search }, { preserveState: true });
+        router.get(vRoute('sk-surat.index'), { search }, { preserveState: true });
     };
 
     const handleOpenCreateModal = () => {
+        if (isKepalaSekolah) return;
         setSelectedFolder(null);
         setShowFolderModal(true);
     };
 
     const handleOpenEditModal = (folder: SkFolderItem) => {
+        if (isKepalaSekolah) return;
         setSelectedFolder(folder);
         setShowFolderModal(true);
         setActiveDropdown(null);
     };
 
     const handleRequestDelete = (folder: SkFolderItem) => {
+        if (isKepalaSekolah) return;
         setActiveDropdown(null);
         setFolderToDelete(folder);
     };
 
     const confirmDeleteFolder = () => {
-        if (!folderToDelete) return;
+        if (isKepalaSekolah || !folderToDelete) return;
 
         setIsDeleting(true);
-        router.delete(route('sk-surat.folder.destroy', folderToDelete.id), {
+        router.delete(vRoute('sk-surat.folder.destroy', folderToDelete.id), {
             onSuccess: () => {
                 setFolderToDelete(null);
             },
@@ -111,9 +126,10 @@ export default function Index({
 
     return (
         <AuthenticatedLayout>
-            <Head title="SK & Dokumen Surat" />
+            <Head title={`SK & Dokumen Surat - ${variantBadge.label}`} />
 
             <MobileSkSuratIndexView
+                variantKey={activeVariant}
                 folders={folders}
                 totalFolders={totalFolders}
                 totalDokumens={totalDokumens}
@@ -124,14 +140,14 @@ export default function Index({
                 onSearchSubmit={handleSearch}
                 onClearSearch={() => {
                     setSearch('');
-                    router.get(route('sk-surat.index'), { search: '' }, { preserveState: true });
+                    router.get(vRoute('sk-surat.index'), { search: '' }, { preserveState: true });
                 }}
                 isKepalaSekolah={isKepalaSekolah}
                 onOpenCreateFolder={handleOpenCreateModal}
                 onOpenEditFolder={handleOpenEditModal}
                 onRequestDeleteFolder={handleRequestDelete}
                 onOpenTagReference={() => setShowTagReference(true)}
-                onOpenFolder={(folder) => router.visit(route('sk-surat.show', folder.id))}
+                onOpenFolder={(folder) => router.visit(vRoute('sk-surat.show', folder.id))}
                 resolveFolderTheme={resolveFolderTheme}
             />
 
@@ -141,10 +157,11 @@ export default function Index({
                     breadcrumb={[
                         { label: 'Dashboard' },
                         { label: 'SK & Surat' },
+                        { label: variantBadge.label },
                     ]}
                     title="SK & Dokumen Surat Sekolah"
-                    badge={<StatusBadge tone="violet">SK &amp; Surat</StatusBadge>}
-                    subtitle="Kelola folder SK, buat surat dinamis dengan generator PHPWord, dan arsipkan dokumen fisik sekolah."
+                    badge={<StatusBadge tone={variantBadge.tone}>{variantBadge.label}</StatusBadge>}
+                    subtitle={`Kelola folder SK, template Word PHPWord, dan arsip dokumen khusus ${variantBadge.label}.`}
                     actions={
                         <>
                             <button
@@ -210,6 +227,41 @@ export default function Index({
                     </div>
                 </div>
 
+                {/* Tab Varian 5 Sumber Dana */}
+                <div className="animate-rise" style={{ animationDelay: '200ms' }}>
+                    <Surface padding="sm">
+                        <div
+                            role="tablist"
+                            aria-label="Varian Sumber Dana SK & Surat"
+                            className="flex items-center gap-1 overflow-x-auto p-0.5"
+                        >
+                            {SK_VARIANT_TABS.map((tab) => {
+                                const isActive = activeVariant === tab.key;
+                                return (
+                                    <button
+                                        key={tab.key}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        onClick={() => {
+                                            if (isActive) return;
+                                            router.visit(route(tab.routeName));
+                                        }}
+                                        className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-[11px] font-bold transition-all duration-200 ${
+                                            isActive
+                                                ? 'bg-slate-900 text-white shadow-pill dark:bg-white dark:text-slate-900'
+                                                : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white'
+                                        }`}
+                                    >
+                                        {isActive && <span className="h-1.5 w-1.5 rounded-full bg-lime-300" />}
+                                        {tab.label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </Surface>
+                </div>
+
                 {/* Filter & Search Bar */}
                 <div className="animate-rise" style={{ animationDelay: '220ms' }}>
                     <Surface padding="sm">
@@ -265,7 +317,7 @@ export default function Index({
                                     <div>
                                         <div className="mb-3 flex items-start justify-between gap-3">
                                             <Link
-                                                href={route('sk-surat.show', folder.id)}
+                                                href={vRoute('sk-surat.show', folder.id)}
                                                 className="flex min-w-0 items-center gap-3 transition-opacity group-hover:opacity-90"
                                             >
                                                 <FolderIconTile theme={color} size="lg" />
@@ -326,7 +378,7 @@ export default function Index({
                                         </div>
 
                                         <Link
-                                            href={route('sk-surat.show', folder.id)}
+                                            href={vRoute('sk-surat.show', folder.id)}
                                             className="inline-flex items-center gap-1 rounded-xl bg-lime-200 px-2.5 py-1 text-[10px] font-extrabold text-slate-900 ring-1 ring-lime-300/70 transition hover:bg-lime-300 dark:bg-lime-400/15 dark:text-lime-300 dark:ring-lime-400/25 dark:hover:bg-lime-400/20"
                                         >
                                             Buka Folder &rarr;
@@ -347,23 +399,27 @@ export default function Index({
             />
 
             {/* Modal Tambah/Edit Folder */}
-            <FolderModal
-                show={showFolderModal}
-                onClose={() => setShowFolderModal(false)}
-                folder={selectedFolder}
-            />
+            {!isKepalaSekolah && (
+                <FolderModal
+                    show={showFolderModal}
+                    onClose={() => setShowFolderModal(false)}
+                    folder={selectedFolder}
+                />
+            )}
 
             {/* Modal Konfirmasi Hapus Folder */}
-            <ConfirmModal
-                show={Boolean(folderToDelete)}
-                onClose={() => setFolderToDelete(null)}
-                onConfirm={confirmDeleteFolder}
-                title="Hapus Folder Ini?"
-                message={`Folder "${folderToDelete?.nama_folder}" beserta seluruh template dan dokumen di dalamnya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`}
-                confirmText="Ya, Hapus Folder"
-                type="danger"
-                loading={isDeleting}
-            />
+            {!isKepalaSekolah && (
+                <ConfirmModal
+                    show={Boolean(folderToDelete)}
+                    onClose={() => setFolderToDelete(null)}
+                    onConfirm={confirmDeleteFolder}
+                    title="Hapus Folder Ini?"
+                    message={`Folder "${folderToDelete?.nama_folder}" beserta seluruh template dan dokumen di dalamnya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`}
+                    confirmText="Ya, Hapus Folder"
+                    type="danger"
+                    loading={isDeleting}
+                />
+            )}
         </AuthenticatedLayout>
     );
 }

@@ -1,4 +1,5 @@
 import IconTile from '@/Components/ui/IconTile';
+import LargePdfWarning from '@/Components/ui/LargePdfWarning';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
 import { Check, Eye, FilePlus2, Paperclip, Pencil, Trash2, Upload, X } from 'lucide-react';
@@ -234,6 +235,8 @@ export default function ExternalAttachmentManager({
                             ))}
                         </select>
                     </div>
+
+                    <LargePdfWarning file={selectedFile} />
 
                     {localError && (
                         <div className="rounded-xl border border-rose-200/70 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-300">

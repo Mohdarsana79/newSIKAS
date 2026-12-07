@@ -2,8 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Config\TtsVoiceCatalog;
 use App\Http\Requests\ProfileUpdateRequest;
 use App\Services\Ai\DeepSeekService;
+use App\Services\Ai\NeuralTtsService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -26,6 +28,9 @@ class ProfileController extends Controller
             'hasDeepSeekKey' => $user->hasDeepSeekKey(),
             'deepseekModelReasoner' => $user->deepseek_model_reasoner ?: 'deepseek-reasoner',
             'deepseekModelChat' => $user->deepseek_model_chat ?: 'deepseek-chat',
+            'ttsProvider' => $user->tts_provider ?: 'browser',
+            'hasGeminiKey' => $user->hasGeminiKey(),
+            'hasOpenAiKey' => $user->hasOpenAiKey(),
         ]);
     }
 
@@ -128,5 +133,59 @@ class ProfileController extends Controller
         $result = $deepSeekService->testConnection($apiKey ?? '');
 
         return response()->json($result);
+    }
+
+    /**
+     * Memperbarui pengaturan provider dan API Key Neural TTS (Gemini / OpenAI) per pengguna.
+     */
+    public function updateTtsSettings(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'tts_provider' => 'required|string|in:'.implode(',', TtsVoiceCatalog::PROVIDERS),
+            'gemini_api_key' => 'nullable|string',
+            'openai_api_key' => 'nullable|string',
+        ]);
+
+        $user = $request->user();
+        $user->tts_provider = $validated['tts_provider'];
+
+        if ($request->filled('gemini_api_key')) {
+            $user->gemini_api_key = trim((string) $validated['gemini_api_key']);
+        } elseif ($request->boolean('clear_gemini_key')) {
+            $user->gemini_api_key = null;
+        }
+
+        if ($request->filled('openai_api_key')) {
+            $user->openai_api_key = trim((string) $validated['openai_api_key']);
+        } elseif ($request->boolean('clear_openai_key')) {
+            $user->openai_api_key = null;
+        }
+
+        $user->save();
+
+        return Redirect::back()->with('status', 'tts-settings-updated');
+    }
+
+    /**
+     * Menguji validitas koneksi API Key Neural TTS (Gemini / OpenAI).
+     */
+    public function testTtsConnection(Request $request, NeuralTtsService $ttsService)
+    {
+        $validated = $request->validate([
+            'provider' => 'required|string|in:edge,gemini,openai',
+            'api_key' => 'nullable|string',
+        ]);
+
+        $provider = $validated['provider'];
+        $apiKey = trim((string) ($validated['api_key'] ?? ''));
+
+        if ($provider !== 'edge' && $apiKey === '') {
+            $user = $request->user();
+            $apiKey = $provider === 'gemini'
+                ? (string) $user->gemini_api_key
+                : (string) $user->openai_api_key;
+        }
+
+        return response()->json($ttsService->testConnection($provider, $apiKey));
     }
 }

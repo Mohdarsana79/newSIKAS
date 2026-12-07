@@ -158,7 +158,7 @@ body {
             <tr>
                 <td class="label-col">Sudah Terima Dari</td>
                 <td class="colon-col">:</td>
-                <td>BENDAHARA DANA BOSP {{ strtoupper($sekolah->nama_sekolah ?? '-') }}</td>
+                <td>BENDAHARA DANA {{ strtoupper($sumberDana ?? 'BOSP') }} {{ strtoupper($sekolah->nama_sekolah ?? '-') }}</td>
             </tr>
             <tr>
                 <td class="label-col">Uang Sebanyak</td>
@@ -196,20 +196,26 @@ body {
                     Kepala Sekolah
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->penganggaran->kepala_sekolah ?? '-' }}</b><br>
-                    NIP. {{ $kwitansi->penganggaran->nip_kepala_sekolah ?? '-' }}
+                    {{ $kwitansi->penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $kwitansi->penganggaran->nip_kepala_sekolah ?? '-' }}
                 </td>
                 <td>
                     {{ $tanggalLunas ?? '-' }}<br>
                     Bendahara {{ $sumberDana ?? 'BOSP Reguler' }}
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->penganggaran->bendahara ?? '-' }}</b><br>
-                    NIP. {{ $kwitansi->penganggaran->nip_bendahara ?? '-' }}
+                    {{ $kwitansi->penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $kwitansi->penganggaran->nip_bendahara ?? '-' }}
                 </td>
                 <td>
                     <br>
                     Menerima
                     <br><br><br><br><br><br>
-                    <b>{{ $kwitansi->bukuKasUmum->penerima ?? '.....................................' }}</b>
+                    @include('pelengkap.partials.kwitansi_penerima_signature', [
+                        'bku' => $kwitansi->bukuKasUmum ?? null,
+                        'showTokoPenerima' => $showTokoPenerima ?? false,
+                        'style' => 'inline',
+                        'dots' => '.....................................',
+                        'boldDots' => true,
+                    ])
                 </td>
             </tr>
         </table>

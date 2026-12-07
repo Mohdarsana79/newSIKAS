@@ -84,7 +84,7 @@
         </tr>
         <tr>
             <td colspan="2">Sumber Dana</td>
-            <td>: BOSP Reguler</td>
+            <td>: {{ $sumberDana ?? 'BOSP Reguler' }}</td>
             <td colspan="4"></td>
         </tr>
     </table>
@@ -116,7 +116,7 @@
                 <td class="text-center">{{ '01-' . $report['bulanAngkaStr'] . '-' . $report['tahun'] }}</td>
                 <td class="text-center">-</td>
                 <td class="text-center">-</td>
-                <td>Saldo Kas Tunai</td>
+                <td>{{ $report['data']['uraianSaldoAwalTunai'] ?? ('Saldo Tunai Bulan ' . \Carbon\Carbon::createFromDate($report['tahun'], $report['bulanAngkaStr'], 1)->subMonth()->locale('id')->isoFormat('MMMM Y')) }}</td>
                 <td class="text-right">{{ number_format($saldoWithPenarikan, 0, '.', ',') }}</td>
                 <td class="text-right">-</td>
                 <td class="text-right">{{ number_format($saldoWithPenarikan, 0, '.', ',') }}</td>
@@ -170,7 +170,7 @@
                 Kepala Sekolah
                 <br/><br/><br/><br/>
                 <span style="text-decoration: underline; font-weight: bold;">{{ $report['kepala_sekolah']['nama'] ?? '...................' }}</span><br>
-                NIP. {{ $report['kepala_sekolah']['nip'] ?? '...................' }}
+                {{ $report['kepala_sekolah']['jenis_nip'] ?? 'NIP' }}. {{ $report['kepala_sekolah']['nip'] ?? '...................' }}
             </td>
             <td></td>
             <td colspan="3" class="text-center">
@@ -178,7 +178,7 @@
                 Bendahara,
                 <br/><br/><br/><br/>
                 <span style="text-decoration: underline; font-weight: bold;">{{ $report['bendahara']['nama'] ?? '...................' }}</span><br>
-                NIP. {{ $report['bendahara']['nip'] ?? '...................' }}
+                {{ $report['bendahara']['jenis_nip'] ?? 'NIP' }}. {{ $report['bendahara']['nip'] ?? '...................' }}
             </td>
         </tr>
     </table>

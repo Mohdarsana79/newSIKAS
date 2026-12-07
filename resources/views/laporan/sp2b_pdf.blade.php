@@ -291,7 +291,7 @@
                 <div style="font-weight: bold; text-decoration: underline; text-transform: uppercase;">
                     {{ $kepala_sekolah->nama ?? '.....................................' }}
                 </div>
-                <div>NIP. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
+                <div>{{ $kepala_sekolah->jenis_nip ?? 'NIP' }}. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
             </td>
         </tr>
     </table>

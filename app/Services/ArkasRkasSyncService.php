@@ -38,6 +38,7 @@ class ArkasRkasSyncService
         'botol' => 'botol',
         'bh' => 'buah',
         'buah' => 'buah',
+        'pcs' => 'buah',
         'org' => 'orang',
         'orang' => 'orang',
         'bln' => 'bulan',
@@ -46,9 +47,47 @@ class ArkasRkasSyncService
         'kegiatan' => 'kegiatan',
         'pkt' => 'paket',
         'paket' => 'paket',
+        'pak' => 'pak',
+        'pack' => 'pak',
+        'set' => 'set',
+        'stel' => 'set',
+        'rim' => 'rim',
+        'ream' => 'rim',
+        'ls' => 'lumpsum',
+        'lumpsum' => 'lumpsum',
+        'lump sum' => 'lumpsum',
+        'kl' => 'kali',
+        'kali' => 'kali',
+        'thn' => 'tahun',
+        'tahun' => 'tahun',
+        'exp' => 'eksemplar',
         'eks' => 'eksemplar',
         'eksemplar' => 'eksemplar',
         'exemplar' => 'eksemplar',
+        'ok' => 'ok',
+        'o/k' => 'ok',
+        'org/keg' => 'ok',
+        'orang/kegiatan' => 'ok',
+        'ob' => 'ob',
+        'o/b' => 'ob',
+        'org/bln' => 'ob',
+        'orang/bulan' => 'ob',
+        'oj' => 'oj',
+        'o/j' => 'oj',
+        'org/jam' => 'oj',
+        'orang/jam' => 'oj',
+        'oh' => 'oh',
+        'o/h' => 'oh',
+        'org/hr' => 'oh',
+        'org/hari' => 'oh',
+        'orang/hari' => 'oh',
+        'jp' => 'jp',
+        'j/p' => 'jp',
+        'ojp' => 'jp',
+        'jam pelajaran' => 'jp',
+        'jam/pelajaran' => 'jp',
+        'orang/jam/pelajaran' => 'jp',
+        'org/jam/pelajaran' => 'jp',
     ];
 
     /**
@@ -103,20 +142,28 @@ class ArkasRkasSyncService
         ?string $bkuDetailModelClass,
         string $penganggaranFk,
         int $penganggaranId,
-        bool $isPerubahan
+        bool $isPerubahan,
+        bool $includeTahap1 = false
     ): array {
         if (! $bkuDetailModelClass || ! class_exists($bkuDetailModelClass)) {
             return [];
         }
 
+        $restrictTahap2Only = $isPerubahan && ! $includeTahap1;
         $rkasFk = VariantConfig::uraianDetailRkasFk($variant, $isPerubahan);
+        $counterpartRkasFk = VariantConfig::uraianDetailRkasFk($variant, ! $isPerubahan);
+        $hasCounterpartFk = $counterpartRkasFk !== $rkasFk;
+        $counterpartRkasClass = $hasCounterpartFk
+            ? VariantConfig::getModelClass($isPerubahan ? 'rkas' : 'rkas_perubahan', $variant)
+            : null;
+
         $rkasRows = $rkasModelClass::query()
             ->where($penganggaranFk, $penganggaranId)
-            ->get(['id', 'kode_id', 'kode_rekening_id', 'bulan', 'uraian', 'uraian_arkas', 'harga_satuan']);
+            ->get(['id', 'kode_id', 'kode_rekening_id', 'bulan', 'uraian', 'uraian_arkas', 'harga_satuan', 'jumlah']);
 
-        // Pada RKAS Perubahan, Tahap 1 (Jan-Jun) dilindungi secara mutlak sebagai Tahap 1,
-        // sehingga proteksi BKU Tahap 2 hanya diterapkan pada baris bulan Juli-Desember.
-        if ($isPerubahan) {
+        // Pada RKAS Perubahan tanpa includeTahap1, Tahap 1 (Jan-Jun) dilindungi secara mutlak sebagai Tahap 1,
+        // sehingga proteksi BKU hanya diterapkan pada baris bulan Juli-Desember.
+        if ($restrictTahap2Only) {
             $rkasRows = $rkasRows->filter(function ($row) {
                 $bulanKey = mb_strtolower(trim((string) $row->bulan), 'UTF-8');
 
@@ -136,7 +183,9 @@ class ArkasRkasSyncService
             ->mapWithKeys(fn ($vol, $id) => [(int) $id => (float) $vol])
             ->all();
 
-        // Fallback proteksi untuk baris BKU detail legacy yang FK RKAS-nya NULL
+        // Fallback proteksi untuk baris BKU detail yang FK RKAS target-nya NULL
+        // (mis. transaksi BKU Tahap 1 yang menunjuk rkas_id saat sinkronisasi RKAS Perubahan,
+        // maupun data BKU detail legacy yang kedua FK RKAS-nya NULL).
         if ($bkuModelClass && class_exists($bkuModelClass)) {
             $bkuFk = VariantConfig::bkuFk($variant);
             $bkuTable = (new $bkuModelClass)->getTable();
@@ -148,18 +197,23 @@ class ArkasRkasSyncService
                 ->where("{$bkuTable}.is_bunga_record", false)
                 ->whereNull("{$detailTable}.{$rkasFk}");
 
-            if ($isPerubahan) {
+            if ($restrictTahap2Only && ! $hasCounterpartFk) {
                 $legacyQuery->whereMonth("{$bkuTable}.tanggal_transaksi", '>=', 7);
             }
 
-            $legacyDetails = $legacyQuery->get([
+            $selectCols = [
                 "{$detailTable}.kode_kegiatan_id",
                 "{$detailTable}.rekening_belanja_id",
                 "{$detailTable}.uraian",
                 "{$detailTable}.harga_satuan",
                 "{$detailTable}.volume",
                 "{$bkuTable}.tanggal_transaksi",
-            ]);
+            ];
+            if ($hasCounterpartFk) {
+                $selectCols[] = "{$detailTable}.{$counterpartRkasFk} as counterpart_rkas_id";
+            }
+
+            $legacyDetails = $legacyQuery->get($selectCols);
 
             if ($legacyDetails->isNotEmpty()) {
                 $monthNames = [
@@ -167,33 +221,120 @@ class ArkasRkasSyncService
                     5 => 'mei', 6 => 'juni', 7 => 'juli', 8 => 'agustus',
                     9 => 'september', 10 => 'oktober', 11 => 'november', 12 => 'desember',
                 ];
+
+                // Muat bulan & uraian asli dari tabel RKAS pasangan (mis. rkas.bulan saat sinkronisasi rkas_perubahans)
+                // agar transaksi yang dibayar di bulan berbeda (mis. alokasi April & Mei dibayar pada 12 Juni)
+                // tetap diatribusikan ke bulan alokasi aslinya, bukan menumpuk ke bulan tanggal_transaksi.
+                $counterpartMetaById = [];
+                if ($hasCounterpartFk && $counterpartRkasClass && class_exists($counterpartRkasClass)) {
+                    $counterpartIds = $legacyDetails
+                        ->pluck('counterpart_rkas_id')
+                        ->filter(fn ($id) => is_numeric($id) && (int) $id > 0)
+                        ->map(fn ($id) => (int) $id)
+                        ->unique()
+                        ->values();
+
+                    if ($counterpartIds->isNotEmpty()) {
+                        $counterpartRows = $counterpartRkasClass::query()
+                            ->whereIn('id', $counterpartIds)
+                            ->get(['id', 'bulan', 'uraian', 'uraian_arkas']);
+
+                        foreach ($counterpartRows as $cRow) {
+                            $counterpartMetaById[(int) $cRow->id] = [
+                                'bulan' => mb_strtolower(trim((string) $cRow->bulan), 'UTF-8'),
+                                'uraian' => mb_strtolower(trim((string) $cRow->uraian), 'UTF-8'),
+                                'uraian_arkas' => mb_strtolower(trim((string) ($cRow->uraian_arkas ?? '')), 'UTF-8'),
+                            ];
+                        }
+                    }
+                }
+
+                /** @var array<string, array<int, array{id: int, capacity: float}>> $rkasBySig */
                 $rkasBySig = [];
                 foreach ($rkasRows as $row) {
                     $bulanKey = mb_strtolower(trim((string) $row->bulan), 'UTF-8');
-                    if ($isPerubahan && (self::MONTH_ORDER[$bulanKey] ?? 0) < 7) {
+                    if ($restrictTahap2Only && (self::MONTH_ORDER[$bulanKey] ?? 0) < 7) {
                         continue;
                     }
                     $hargaKey = number_format((float) $row->harga_satuan, 2, '.', '');
                     $baseKey = "{$row->kode_id}|{$row->kode_rekening_id}|{$bulanKey}|{$hargaKey}|";
+                    $entry = ['id' => (int) $row->id, 'capacity' => (float) $row->jumlah];
+
                     $uSikas = mb_strtolower(trim((string) $row->uraian), 'UTF-8');
-                    if ($uSikas !== '' && ! isset($rkasBySig[$baseKey.$uSikas])) {
-                        $rkasBySig[$baseKey.$uSikas] = (int) $row->id;
+                    if ($uSikas !== '') {
+                        $rkasBySig[$baseKey.$uSikas][] = $entry;
                     }
                     $uArkas = mb_strtolower(trim((string) ($row->uraian_arkas ?? '')), 'UTF-8');
-                    if ($uArkas !== '' && ! isset($rkasBySig[$baseKey.$uArkas])) {
-                        $rkasBySig[$baseKey.$uArkas] = (int) $row->id;
+                    if ($uArkas !== '' && $uArkas !== $uSikas) {
+                        $rkasBySig[$baseKey.$uArkas][] = $entry;
                     }
                 }
 
                 foreach ($legacyDetails as $detail) {
-                    $ts = $detail->tanggal_transaksi ? strtotime((string) $detail->tanggal_transaksi) : false;
-                    $bulanKey = $ts ? ($monthNames[(int) date('n', $ts)] ?? '') : '';
+                    $counterpartId = $hasCounterpartFk && isset($detail->counterpart_rkas_id)
+                        ? (int) $detail->counterpart_rkas_id
+                        : 0;
+                    $counterpartMeta = ($counterpartId > 0 && isset($counterpartMetaById[$counterpartId]))
+                        ? $counterpartMetaById[$counterpartId]
+                        : null;
+
+                    if ($counterpartMeta !== null && $counterpartMeta['bulan'] !== '') {
+                        $bulanKey = $counterpartMeta['bulan'];
+                    } else {
+                        $ts = $detail->tanggal_transaksi ? strtotime((string) $detail->tanggal_transaksi) : false;
+                        $bulanKey = $ts ? ($monthNames[(int) date('n', $ts)] ?? '') : '';
+                    }
+
+                    if ($restrictTahap2Only && (self::MONTH_ORDER[$bulanKey] ?? 0) < 7) {
+                        continue;
+                    }
+
                     $hargaKey = number_format((float) $detail->harga_satuan, 2, '.', '');
-                    $uKey = mb_strtolower(trim((string) $detail->uraian), 'UTF-8');
-                    $sig = "{$detail->kode_kegiatan_id}|{$detail->rekening_belanja_id}|{$bulanKey}|{$hargaKey}|{$uKey}";
-                    if (isset($rkasBySig[$sig])) {
-                        $matchedId = $rkasBySig[$sig];
-                        $spentById[$matchedId] = ($spentById[$matchedId] ?? 0.0) + (float) $detail->volume;
+                    $baseKey = "{$detail->kode_kegiatan_id}|{$detail->rekening_belanja_id}|{$bulanKey}|{$hargaKey}|";
+
+                    $uraianCandidates = array_values(array_unique(array_filter([
+                        mb_strtolower(trim((string) $detail->uraian), 'UTF-8'),
+                        $counterpartMeta['uraian'] ?? '',
+                        $counterpartMeta['uraian_arkas'] ?? '',
+                    ], fn (string $v) => $v !== '')));
+
+                    $matchedEntries = null;
+                    foreach ($uraianCandidates as $uKey) {
+                        if (! empty($rkasBySig[$baseKey.$uKey])) {
+                            $matchedEntries = $rkasBySig[$baseKey.$uKey];
+                            break;
+                        }
+                    }
+
+                    if ($matchedEntries === null) {
+                        continue;
+                    }
+
+                    $remainingVol = (float) $detail->volume;
+                    if (count($matchedEntries) === 1) {
+                        $matchedId = $matchedEntries[0]['id'];
+                        $spentById[$matchedId] = ($spentById[$matchedId] ?? 0.0) + $remainingVol;
+
+                        continue;
+                    }
+
+                    foreach ($matchedEntries as $entry) {
+                        if ($remainingVol <= 0.0001) {
+                            break;
+                        }
+                        $alreadySpent = $spentById[$entry['id']] ?? 0.0;
+                        $avail = max(0.0, $entry['capacity'] - $alreadySpent);
+                        if ($avail <= 0.0001) {
+                            continue;
+                        }
+                        $take = min($remainingVol, $avail);
+                        $spentById[$entry['id']] = $alreadySpent + $take;
+                        $remainingVol -= $take;
+                    }
+
+                    if ($remainingVol > 0.0001) {
+                        $lastId = $matchedEntries[count($matchedEntries) - 1]['id'];
+                        $spentById[$lastId] = ($spentById[$lastId] ?? 0.0) + $remainingVol;
                     }
                 }
             }
@@ -227,8 +368,10 @@ class ArkasRkasSyncService
             'will_delete' => [],
             'protected_bku' => [],
             'protected_tahap1' => [],
+            'cross_month_bku_preserved' => [],
         ];
         $protectedTahap1 = $previewChanges['protected_tahap1'] ?? [];
+        $crossMonthBkuPreserved = $previewChanges['cross_month_bku_preserved'] ?? [];
 
         $hasDifferences = count($previewChanges['will_update']) > 0
             || count($previewChanges['will_insert']) > 0
@@ -250,6 +393,7 @@ class ArkasRkasSyncService
                 'will_delete' => $previewChanges['will_delete'],
                 'protected_bku' => $previewChanges['protected_bku'],
                 'protected_tahap1' => $protectedTahap1,
+                'cross_month_bku_preserved' => $crossMonthBkuPreserved,
                 'unmatched_arkas' => $dryStats['unmatched_arkas'],
                 'total_sikas_rp' => (float) ($dryStats['initial_sikas_rp'] ?? $dryStats['total_sikas_rp']),
                 'estimated_sikas_rp' => (float) $dryStats['total_sikas_rp'],
@@ -421,7 +565,8 @@ class ArkasRkasSyncService
         array $protectedRowIds = [],
         bool $reconcileAwal = false,
         array $spentVolumeByRowId = [],
-        bool $dryRun = false
+        bool $dryRun = false,
+        bool $includeTahap1 = false
     ): array {
         $refBarangMaps = $this->buildRefBarangLookup($tahun, $arkasItems);
 
@@ -449,7 +594,8 @@ class ArkasRkasSyncService
         $reconcileMode = $reconcilePerubahan
             ? 'perubahan_reconcile'
             : ($reconcileAwal ? 'awal_reconcile' : 'match_only');
-        $minReconcileBulan = $reconcilePerubahan ? 7 : 1;
+        $sameTahapConstraint = $reconcilePerubahan && ! $includeTahap1;
+        $minReconcileBulan = $sameTahapConstraint ? 7 : 1;
 
         $rowMeta = $this->buildRowMetadata($existingRows);
         $rowBuckets = $this->bucketRowsByKey($rowMeta);
@@ -487,6 +633,7 @@ class ArkasRkasSyncService
             'will_delete' => [],
             'protected_bku' => [],
             'protected_tahap1' => [],
+            'cross_month_bku_preserved' => [],
         ];
 
         $applyRowsToItem = function (array $matchedRows, array $norm, int $idx) use (
@@ -561,9 +708,8 @@ class ArkasRkasSyncService
         $this->runPassThreeAggregatedSameMonth($normalizedItems, $rowBuckets, $claimedRowIds, $handledItemIndices, $pairedUraianByGroup, $applyRowsToItem, requireBalancedMonth: true);
 
         // Pass 4: 1-ke-1 Lintas Bulan (Kegiatan + Rekening + Harga + Satuan + Volume sama, beda bulan)
-        // Pada Mode C ($reconcilePerubahan), isolasi lintas bulan dalam Tahap yang sama.
-        // Pada Mode C/D ($isReconcile), kecualikan baris ber-BKU ($protectedIdSet) agar pergeseran bulan baris ber-BKU
-        // tidak diklaim diam-diam melainkan muncul jelas pada laporan proteksi BKU.
+        // Pada Mode C ($sameTahapConstraint), isolasi lintas bulan dalam Tahap yang sama.
+        // Pada Mode C/D ($isReconcile), kecualikan baris ber-BKU ($protectedIdSet) agar ditangani aman oleh Pass 4b.
         $this->runPassFourCrossMonthSingle(
             $normalizedItems,
             $rowBuckets,
@@ -571,9 +717,30 @@ class ArkasRkasSyncService
             $handledItemIndices,
             $pairedUraianByGroup,
             $applyRowsToItem,
-            sameTahap: $reconcilePerubahan,
+            sameTahap: $sameTahapConstraint,
             excludeRowIds: $isReconcile ? $protectedIdSet : []
         );
+
+        // Pass 4b: Sandingan Aman Lintas Bulan untuk baris ber-BKU (nilai + volume + harga + satuan cocok 1-ke-1,
+        // hanya berbeda bulan — sandingan uraian_arkas & id_barang_arkas TANPA memindahkan bulan/volume SIKAS).
+        if ($isReconcile && ! empty($protectedIdSet)) {
+            $this->runPassFourProtectedCrossMonth(
+                $normalizedItems,
+                $rowBuckets,
+                $claimedRowIds,
+                $handledItemIndices,
+                $pairedUraianByGroup,
+                $protectedIdSet,
+                $spentVolumeMap,
+                $matchedRowCount,
+                $crossMonthMatchedCount,
+                $pairedUraianById,
+                $sikasUraianByArkasKey,
+                $previewChanges,
+                sameTahap: $sameTahapConstraint,
+                dryRun: $dryRun
+            );
+        }
 
         // Pass 5a: 1-ke-Banyak Split-Bulan pada uraian SIKAS yang sama (misal 1 Mar + 1 Apr = 2 Apr).
         // Pada Mode C/D ($isReconcile), untuk bulan dalam rentang rekonsiliasi (>= $minReconcileBulan),
@@ -585,7 +752,7 @@ class ArkasRkasSyncService
             $handledItemIndices,
             $pairedUraianByGroup,
             $applyRowsToItem,
-            sameTahap: $reconcilePerubahan,
+            sameTahap: $sameTahapConstraint,
             onlyIfHasProtected: $isReconcile ? $protectedIdSet : null,
             onlyIfHasProtectedMinBulan: $minReconcileBulan
         );
@@ -599,7 +766,7 @@ class ArkasRkasSyncService
             $handledItemIndices,
             $pairedUraianByGroup,
             $applyRowsToItem,
-            sameTahap: $reconcilePerubahan,
+            sameTahap: $sameTahapConstraint,
             skipMinBulan: $isReconcile ? $minReconcileBulan : null
         );
 
@@ -615,7 +782,7 @@ class ArkasRkasSyncService
             $pairedUraianByGroup,
             $matchedRowCount,
             $crossMonthMatchedCount,
-            sameTahap: $reconcilePerubahan,
+            sameTahap: $sameTahapConstraint,
             dryRun: $dryRun,
             pairedUraianById: $pairedUraianById,
             onlyIfCannotSplitSpentMap: $isReconcile ? $spentVolumeMap : null,
@@ -673,7 +840,7 @@ class ArkasRkasSyncService
         }
 
         $unmatchedArkas = $this->collectUnmatchedArkas($normalizedItems, $handledItemIndices, $rowBuckets, $claimedRowIds, $bkuConflictItemIndices);
-        $unpairedSikas = $this->collectUnpairedSikas($rowMeta, $claimedRowIds, $protectedIdSet, $deletedRowIds, $pairedUraianById, $spentVolumeMap, $reconcileMode);
+        $unpairedSikas = $this->collectUnpairedSikas($rowMeta, $claimedRowIds, $protectedIdSet, $deletedRowIds, $pairedUraianById, $spentVolumeMap, $reconcileMode, $includeTahap1);
 
         // Isi daftar baris dilindungi BKU & Tahap 1 pada preview_changes untuk modal deteksi perbedaan
         foreach ($unpairedSikas as $item) {
@@ -703,6 +870,7 @@ class ArkasRkasSyncService
             'has_warnings' => $hasWarnings,
             'unmatched_arkas' => $unmatchedArkas,
             'unpaired_sikas' => $unpairedSikas,
+            'cross_month_bku_preserved' => $previewChanges['cross_month_bku_preserved'],
             'preview_changes' => $previewChanges,
         ];
     }
@@ -949,6 +1117,98 @@ class ArkasRkasSyncService
             if ($best !== null) {
                 $applyRowsToItem([$best], $norm, $idx);
             }
+        }
+    }
+
+    /**
+     * Pass 4b: Sandingan Aman Lintas Bulan untuk baris ber-BKU (kegiatan + rekening + harga + satuan + volume sama).
+     * Baris yang sudah dibelanjakan di BKU tidak dipindah bulannya; hanya `uraian_arkas` & `id_barang_arkas`
+     * disandingkan dan dicatat ke `cross_month_bku_preserved` sebagai informasi non-error.
+     *
+     * @param  array<int, array<string, mixed>>  $normalizedItems
+     * @param  array<string, array<int, array<string, mixed>>>  $rowBuckets
+     * @param  array<int, bool>  $claimedRowIds
+     * @param  array<int, bool>  $handledItemIndices
+     * @param  array<string, array<string, bool>>  $pairedUraianByGroup
+     * @param  array<int, bool>  $protectedIdSet
+     * @param  array<int, float>  $spentVolumeMap
+     * @param  array<int, string>  $pairedUraianById
+     * @param  array<string, string>  $sikasUraianByArkasKey
+     * @param  array<string, array<int, array<string, mixed>>>  $previewChanges
+     */
+    private function runPassFourProtectedCrossMonth(
+        array $normalizedItems,
+        array $rowBuckets,
+        array &$claimedRowIds,
+        array &$handledItemIndices,
+        array &$pairedUraianByGroup,
+        array $protectedIdSet,
+        array $spentVolumeMap,
+        int &$matchedRowCount,
+        int &$crossMonthMatchedCount,
+        array &$pairedUraianById,
+        array &$sikasUraianByArkasKey,
+        array &$previewChanges,
+        bool $sameTahap = false,
+        bool $dryRun = false
+    ): void {
+        foreach ($normalizedItems as $idx => $norm) {
+            if (isset($handledItemIndices[$idx])) {
+                continue;
+            }
+
+            $candidates = array_values(array_filter(
+                $this->filterCandidates($rowBuckets, $claimedRowIds, $norm, sameMonth: false, sameTahap: $sameTahap),
+                fn (array $meta) => isset($protectedIdSet[$meta['id']])
+                    && $this->isSameVolume($meta['volume'], $norm['volume'])
+            ));
+
+            if (empty($candidates)) {
+                continue;
+            }
+
+            $best = $this->pickBestSingleCandidate($candidates, $norm, $pairedUraianByGroup);
+            if ($best === null) {
+                continue;
+            }
+
+            /** @var Model $row */
+            $row = $best['row'];
+            $claimedRowIds[$row->id] = true;
+            $handledItemIndices[$idx] = true;
+
+            if ($norm['uraian'] !== '') {
+                $pairedUraianById[$row->id] = $norm['uraian'];
+                $inheritKey = $this->makeArkasInheritKey($norm['kode_kegiatan_norm'], $norm['kode_rekening_norm'], $norm['uraian_clean'], $norm['harga_satuan']);
+                if (! isset($sikasUraianByArkasKey[$inheritKey]) && $best['uraian'] !== '') {
+                    $sikasUraianByArkasKey[$inheritKey] = $best['uraian'];
+                }
+            }
+
+            if (! $dryRun) {
+                $this->persistRowPairing($row, $norm['uraian'], $norm['id_barang_arkas']);
+            }
+
+            $groupKey = $this->makeGroupKey($norm['kode_kegiatan_norm'], $norm['kode_rekening_norm'], $norm['uraian_clean']);
+            $pairedUraianByGroup[$groupKey][$best['uraian_clean']] = true;
+            $matchedRowCount++;
+            $crossMonthMatchedCount++;
+
+            $previewChanges['cross_month_bku_preserved'][] = [
+                'id' => $best['id'],
+                'kode_kegiatan' => $best['kode_kegiatan'],
+                'kode_rekening' => $best['kode_rekening'],
+                'uraian_sikas' => $best['uraian'],
+                'uraian_arkas' => $norm['uraian'],
+                'bulan_sikas' => $best['bulan'],
+                'bulan_arkas' => $norm['bulan'],
+                'volume' => $best['volume'],
+                'spent_volume' => $spentVolumeMap[$best['id']] ?? 0.0,
+                'satuan' => $best['satuan'],
+                'harga_satuan' => $best['harga_satuan'],
+                'total' => $best['total'],
+                'keterangan' => "Nilai & volume cocok 100%; bulan SIKAS ({$best['bulan']}) dipertahankan karena sudah terpakai di BKU dan Uraian ARKAS ({$norm['bulan']}) tetap disandingkan.",
+            ];
         }
     }
 
@@ -1845,10 +2105,11 @@ class ArkasRkasSyncService
         array $deletedRowIds = [],
         array $pairedUraianById = [],
         array $spentVolumeMap = [],
-        string $reconcileMode = 'match_only'
+        string $reconcileMode = 'match_only',
+        bool $includeTahap1 = false
     ): array {
         $unpaired = [];
-        $bkuScopeLabel = $reconcileMode === 'perubahan_reconcile' ? 'BKU Tahap 2' : 'BKU';
+        $bkuScopeLabel = ($reconcileMode === 'perubahan_reconcile' && ! $includeTahap1) ? 'BKU Tahap 2' : 'BKU';
 
         foreach ($rowMeta as $meta) {
             if (isset($deletedRowIds[$meta['id']])) {
@@ -1861,7 +2122,7 @@ class ArkasRkasSyncService
             $hasArkasUraian = $effectiveArkasUraian !== '';
             $isClaimed = isset($claimedRowIds[$meta['id']]);
             $isProtected = isset($protectedIdSet[$meta['id']]);
-            $isTahap1Protected = $reconcileMode === 'perubahan_reconcile' && (int) $meta['bulan_num'] > 0 && (int) $meta['bulan_num'] < 7;
+            $isTahap1Protected = $reconcileMode === 'perubahan_reconcile' && ! $includeTahap1 && (int) $meta['bulan_num'] > 0 && (int) $meta['bulan_num'] < 7;
             $spentVolume = $spentVolumeMap[$meta['id']] ?? 0.0;
             $spentNote = $spentVolume > 0.0001
                 ? " (terpakai {$spentVolume} {$meta['satuan']} di {$bkuScopeLabel})"
@@ -2055,6 +2316,8 @@ class ArkasRkasSyncService
     private function normalizeSatuan(string $satuan): string
     {
         $clean = mb_strtolower(trim($satuan), 'UTF-8');
+        $clean = (string) preg_replace('/\s+/', ' ', $clean);
+        $clean = (string) preg_replace('/\s*\/\s*/', '/', $clean);
 
         return self::SATUAN_SYNONYMS[$clean] ?? $clean;
     }

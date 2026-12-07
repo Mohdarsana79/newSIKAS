@@ -14,11 +14,13 @@ import { SkeletonRows } from '@/Components/ui/Skeleton';
 import DocKopSuratHeader from '@/Components/DocKopSuratHeader';
 import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 import { getDisplayUraian } from '@/Utils/rkasUraian';
+import usePermission from '@/Hooks/usePermission';
 interface TabRincianPencairanProps {
     anggaran: any;
     tahapanData: any;
     variant: string;
     showArkasUraian?: boolean;
+    canWrite?: boolean;
     onPrint?: (target: string, params?: Record<string, any>) => void;
     onExportExcel?: (target: string, params?: Record<string, any>) => void;
     kwitansiMap?: Record<string, Array<{ id_transaksi: string; bulan: string }>>;
@@ -89,8 +91,10 @@ function getPph21Rate(statusPenerima: string, golongan: string, adaNpwp: boolean
     return tarifTable[tarifTable.length - 1].rate;
 }
 
-export default function TabRincianPencairan({ anggaran, tahapanData, variant, showArkasUraian = false, onPrint, onExportExcel, kwitansiMap }: TabRincianPencairanProps) {
+export default function TabRincianPencairan({ anggaran, tahapanData, variant, showArkasUraian = false, canWrite, onPrint, onExportExcel, kwitansiMap }: TabRincianPencairanProps) {
     const { routePrefix } = usePage().props as any;
+    const { canWrite: canWriteModule } = usePermission();
+    const effectiveCanWrite = canWrite ?? canWriteModule('penganggaran');
     const isSilpa = anggaran?.sumber_dana?.toLowerCase().includes('silpa');
     const isRkasAwal = variant === 'rkas' && !isSilpa;
     const [editingItem, setEditingItem] = useState<any | null>(null);
@@ -853,12 +857,12 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                             <tr>
                                 <td className="font-bold pr-2 py-0.5 whitespace-nowrap">Program</td>
                                 <td className="pr-2 py-0.5">:</td>
-                                <td className="font-bold py-0.5">BOS REGULER</td>
+                                <td className="font-bold py-0.5 uppercase">{anggaran.sumber_dana || 'BOS REGULER'}</td>
                             </tr>
                             <tr>
                                 <td className="font-bold pr-2 py-0.5 whitespace-nowrap">Kegiatan</td>
                                 <td className="pr-2 py-0.5">:</td>
-                                <td className="py-0.5 font-bold">Daftar Rincian Pencairan BOS Reguler Tahap {selectedTahap} Tahun {anggaran.tahun_anggaran}</td>
+                                <td className="py-0.5 font-bold">Daftar Rincian Pencairan {anggaran.sumber_dana || 'BOS Reguler'} Tahap {selectedTahap} Tahun {anggaran.tahun_anggaran}</td>
                             </tr>
                             <tr>
                                 <td className="font-bold pr-2 py-0.5 whitespace-nowrap">Nama Satuan</td>
@@ -932,29 +936,31 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                                 </svg>
                             </div>
                         </div>
-                        <button
-                            onClick={() => {
-                                if (isRkasAwal && selectedTahap === 2) {
-                                    setErrorModalMsg('Tahap 2 hanya bisa di gabung pada Rkas Perubahan dan SiLPA.');
-                                    return;
-                                }
-                                if (variant === 'rkas_perubahan' && selectedTahap === 1) {
-                                    setErrorModalMsg('Tahap 1 hanya bisa di gabung pada Rkas Awal.');
-                                    return;
-                                }
-                                if (selectedItems.length < 2) {
-                                    setErrorModalMsg('Pilih minimal 2 kegiatan untuk digabung.');
-                                    return;
-                                }
-                                setShowGabungModal(true);
-                            }}
-                            className="inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-4 py-2.5 text-[11.5px] font-extrabold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-amber-600"
-                        >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
-                            </svg>
-                            Gabung Kegiatan
-                        </button>
+                        {effectiveCanWrite && (
+                            <button
+                                onClick={() => {
+                                    if (isRkasAwal && selectedTahap === 2) {
+                                        setErrorModalMsg('Tahap 2 hanya bisa di gabung pada Rkas Perubahan dan SiLPA.');
+                                        return;
+                                    }
+                                    if (variant === 'rkas_perubahan' && selectedTahap === 1) {
+                                        setErrorModalMsg('Tahap 1 hanya bisa di gabung pada Rkas Awal.');
+                                        return;
+                                    }
+                                    if (selectedItems.length < 2) {
+                                        setErrorModalMsg('Pilih minimal 2 kegiatan untuk digabung.');
+                                        return;
+                                    }
+                                    setShowGabungModal(true);
+                                }}
+                                className="inline-flex items-center gap-2 rounded-2xl bg-amber-500 px-4 py-2.5 text-[11.5px] font-extrabold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-amber-600"
+                            >
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                                </svg>
+                                Gabung Kegiatan
+                            </button>
+                        )}
                         {onPrint && (
                             <button
                                 onClick={handlePrint}
@@ -999,28 +1005,30 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                     <table className="min-w-full text-sm">
                         <thead className="bg-slate-100 dark:bg-white/5 border-y border-slate-300 dark:border-white/10">
                             <tr>
-                                <th className="px-3 py-2 text-center font-bold text-slate-900 dark:text-white border border-slate-300 dark:border-white/10 w-10" rowSpan={2}>
-                                    <input type="checkbox"
-                                        className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5"
-                                        checked={visibleItems.length > 0 && selectedItems.length === visibleItems.length}
-                                        onChange={(e) => {
-                                            if (e.target.checked) {
-                                                if (visibleItems.length > 0) {
-                                                    const firstKodeRek = visibleItems[0].kode_rekening_id;
-                                                    const firstKodeId = visibleItems[0].kode_id;
-                                                    const allSameRek = visibleItems.every((i: any) => i.kode_rekening_id === firstKodeRek && i.kode_id === firstKodeId);
-                                                    if (!allSameRek) {
-                                                        setErrorModalMsg('Hanya bisa memilih kegiatan dengan kode rekening dan sub kegiatan yang sama untuk digabung.');
-                                                        return;
+                                {effectiveCanWrite && (
+                                    <th className="px-3 py-2 text-center font-bold text-slate-900 dark:text-white border border-slate-300 dark:border-white/10 w-10" rowSpan={2}>
+                                        <input type="checkbox"
+                                            className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5"
+                                            checked={visibleItems.length > 0 && selectedItems.length === visibleItems.length}
+                                            onChange={(e) => {
+                                                if (e.target.checked) {
+                                                    if (visibleItems.length > 0) {
+                                                        const firstKodeRek = visibleItems[0].kode_rekening_id;
+                                                        const firstKodeId = visibleItems[0].kode_id;
+                                                        const allSameRek = visibleItems.every((i: any) => i.kode_rekening_id === firstKodeRek && i.kode_id === firstKodeId);
+                                                        if (!allSameRek) {
+                                                            setErrorModalMsg('Hanya bisa memilih kegiatan dengan kode rekening dan sub kegiatan yang sama untuk digabung.');
+                                                            return;
+                                                        }
+                                                        setSelectedItems([...visibleItems]);
                                                     }
-                                                    setSelectedItems([...visibleItems]);
+                                                } else {
+                                                    setSelectedItems([]);
                                                 }
-                                            } else {
-                                                setSelectedItems([]);
-                                            }
-                                        }}
-                                    />
-                                </th>
+                                            }}
+                                        />
+                                    </th>
+                                )}
                                 <th className="px-3 py-2 text-center font-bold text-slate-900 dark:text-white border border-slate-300 dark:border-white/10 w-10" rowSpan={2}>No</th>
                                 <th className="px-3 py-2 text-center font-bold text-slate-900 dark:text-white border border-slate-300 dark:border-white/10 whitespace-nowrap" rowSpan={2}>Kode Rekening</th>
                                 <th className="px-3 py-2 text-center font-bold text-slate-900 dark:text-white border border-slate-300 dark:border-white/10 whitespace-nowrap" rowSpan={2}>Kode Kegiatan</th>
@@ -1041,7 +1049,9 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                         </thead>
                         <thead className="bg-slate-50 dark:bg-white/[0.04]">
                             <tr>
-                                <th className="px-3 py-1 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-white/10"></th>
+                                {effectiveCanWrite && (
+                                    <th className="px-3 py-1 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-white/10"></th>
+                                )}
                                 <th className="px-3 py-1 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-white/10">1</th>
                                 <th className="px-3 py-1 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-white/10">2</th>
                                 <th className="px-3 py-1 text-center text-xs text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-white/10">3</th>
@@ -1105,25 +1115,27 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
 
                                 return (
                                     <tr key={`item-${index}`} className="hover:bg-slate-50 dark:hover:bg-white/5 transition-colors">
-                                        <td className="px-3 py-2 text-center border border-slate-200 dark:border-white/10">
-                                            <input type="checkbox"
-                                                className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5"
-                                                checked={selectedItems.some(i => i.kode_rekening_id === item.kode_rekening_id && i.uraian === item.uraian)}
-                                                onChange={(e) => {
-                                                    if (e.target.checked) {
-                                                        if (selectedItems.length > 0) {
-                                                            if (selectedItems[0].kode_rekening_id !== item.kode_rekening_id || selectedItems[0].kode_id !== item.kode_id) {
-                                                                setErrorModalMsg('Hanya bisa memilih kegiatan dengan kode rekening dan sub kegiatan yang sama untuk digabung.');
-                                                                return;
+                                        {effectiveCanWrite && (
+                                            <td className="px-3 py-2 text-center border border-slate-200 dark:border-white/10">
+                                                <input type="checkbox"
+                                                    className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5"
+                                                    checked={selectedItems.some(i => i.kode_rekening_id === item.kode_rekening_id && i.uraian === item.uraian)}
+                                                    onChange={(e) => {
+                                                        if (e.target.checked) {
+                                                            if (selectedItems.length > 0) {
+                                                                if (selectedItems[0].kode_rekening_id !== item.kode_rekening_id || selectedItems[0].kode_id !== item.kode_id) {
+                                                                    setErrorModalMsg('Hanya bisa memilih kegiatan dengan kode rekening dan sub kegiatan yang sama untuk digabung.');
+                                                                    return;
+                                                                }
                                                             }
+                                                            setSelectedItems([...selectedItems, item]);
+                                                        } else {
+                                                            setSelectedItems(selectedItems.filter(i => !(i.kode_rekening_id === item.kode_rekening_id && i.kode_id === item.kode_id && i.uraian === item.uraian)));
                                                         }
-                                                        setSelectedItems([...selectedItems, item]);
-                                                    } else {
-                                                        setSelectedItems(selectedItems.filter(i => !(i.kode_rekening_id === item.kode_rekening_id && i.kode_id === item.kode_id && i.uraian === item.uraian)));
-                                                    }
-                                                }}
-                                            />
-                                        </td>
+                                                    }}
+                                                />
+                                            </td>
+                                        )}
                                         <td className="px-3 py-2 text-center border border-slate-200 dark:border-white/10">{index + 1}</td>
                                         <td className="px-3 py-2 text-center border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 text-xs">{item.kode_rekening || '-'}</td>
                                         <td className="px-3 py-2 text-center border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-400 text-xs">{item.kode_kegiatan || '-'}</td>
@@ -1222,20 +1234,24 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                                                                             {uniqueKwitansi.map((k, i) => <div key={i}>{k}</div>)}
                                                                         </div>
                                                                     )}
-                                                                    <button
-                                                                        onClick={() => fetchAvailableKwitansi(activeRkasIds, activeMurniRkasIds, uniqueKwitansi)}
-                                                                        className="inline-flex items-center justify-center rounded-lg bg-brand-500 px-2 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-brand-600"
-                                                                    >
-                                                                        Edit
-                                                                    </button>
+                                                                    {effectiveCanWrite && (
+                                                                        <button
+                                                                            onClick={() => fetchAvailableKwitansi(activeRkasIds, activeMurniRkasIds, uniqueKwitansi)}
+                                                                            className="inline-flex items-center justify-center rounded-lg bg-brand-500 px-2 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-brand-600"
+                                                                        >
+                                                                            Edit
+                                                                        </button>
+                                                                    )}
                                                                 </div>
-                                                            ) : (
+                                                            ) : effectiveCanWrite ? (
                                                                 <button
                                                                     onClick={() => fetchAvailableKwitansi(activeRkasIds, activeMurniRkasIds, [])}
                                                                     className="inline-flex items-center justify-center whitespace-nowrap rounded-lg bg-mint px-2 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-emerald-600"
                                                                 >
                                                                     + Tambah
                                                                 </button>
+                                                            ) : (
+                                                                <span className="text-slate-400">-</span>
                                                             )}
                                                         </div>
                                                     );
@@ -1273,13 +1289,15 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                                         </td>
                                         <td className="px-3 py-2 text-center border border-slate-200 dark:border-white/10">
                                             <div className="flex flex-col gap-1 items-center justify-center">
-                                                <button
-                                                    onClick={() => handleEditClick(item)}
-                                                    className="inline-flex w-full items-center justify-center rounded-lg bg-brand-500 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-brand-600"
-                                                >
-                                                    Edit
-                                                </button>
-                                                {item.original_items && item.original_items.length > 1 && (
+                                                {effectiveCanWrite && (
+                                                    <button
+                                                        onClick={() => handleEditClick(item)}
+                                                        className="inline-flex w-full items-center justify-center rounded-lg bg-brand-500 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-brand-600"
+                                                    >
+                                                        Edit
+                                                    </button>
+                                                )}
+                                                {item.original_items && item.original_items.length > 1 ? (
                                                     <>
                                                         <button
                                                             onClick={() => {
@@ -1290,44 +1308,48 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                                                         >
                                                             Detail
                                                         </button>
-                                                        <button
-                                                            onClick={() => {
-                                                                if (variant !== 'rkas_perubahan' && selectedTahap === 2) {
-                                                                    setErrorModalMsg('Tahap 2 hanya bisa di gabung pada Rkas Perubahan.');
-                                                                    return;
-                                                                }
-                                                                if (variant === 'rkas_perubahan' && selectedTahap === 1) {
-                                                                    setErrorModalMsg('Tahap 1 hanya bisa di gabung pada Rkas Awal.');
-                                                                    return;
-                                                                }
-                                                                setEditGabungItem(item);
-                                                                setNewGabungName(item.uraian);
-                                                                setShowEditGabungModal(true);
-                                                            }}
-                                                            className="inline-flex w-full items-center justify-center rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-amber-600"
-                                                        >
-                                                            Ganti Nama
-                                                        </button>
-                                                        <button
-                                                            onClick={() => {
-                                                                if (variant !== 'rkas_perubahan' && selectedTahap === 2) {
-                                                                    setErrorModalMsg('Tahap 2 hanya bisa di gabung pada Rkas Perubahan.');
-                                                                    return;
-                                                                }
-                                                                if (variant === 'rkas_perubahan' && selectedTahap === 1) {
-                                                                    setErrorModalMsg('Tahap 1 hanya bisa di gabung pada Rkas Awal.');
-                                                                    return;
-                                                                }
-                                                                setUngabungItem(item);
-                                                                setShowUngabungModal(true);
-                                                            }}
-                                                            disabled={isProcessingUngabung}
-                                                            className="inline-flex w-full items-center justify-center rounded-lg bg-rose-500 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-rose-600 disabled:opacity-50"
-                                                        >
-                                                            Batal
-                                                        </button>
+                                                        {effectiveCanWrite && (
+                                                            <>
+                                                                <button
+                                                                    onClick={() => {
+                                                                        if (variant !== 'rkas_perubahan' && selectedTahap === 2) {
+                                                                            setErrorModalMsg('Tahap 2 hanya bisa di gabung pada Rkas Perubahan.');
+                                                                            return;
+                                                                        }
+                                                                        if (variant === 'rkas_perubahan' && selectedTahap === 1) {
+                                                                            setErrorModalMsg('Tahap 1 hanya bisa di gabung pada Rkas Awal.');
+                                                                            return;
+                                                                        }
+                                                                        setEditGabungItem(item);
+                                                                        setNewGabungName(item.uraian);
+                                                                        setShowEditGabungModal(true);
+                                                                    }}
+                                                                    className="inline-flex w-full items-center justify-center rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-amber-600"
+                                                                >
+                                                                    Ganti Nama
+                                                                </button>
+                                                                <button
+                                                                    onClick={() => {
+                                                                        if (variant !== 'rkas_perubahan' && selectedTahap === 2) {
+                                                                            setErrorModalMsg('Tahap 2 hanya bisa di gabung pada Rkas Perubahan.');
+                                                                            return;
+                                                                        }
+                                                                        if (variant === 'rkas_perubahan' && selectedTahap === 1) {
+                                                                            setErrorModalMsg('Tahap 1 hanya bisa di gabung pada Rkas Awal.');
+                                                                            return;
+                                                                        }
+                                                                        setUngabungItem(item);
+                                                                        setShowUngabungModal(true);
+                                                                    }}
+                                                                    disabled={isProcessingUngabung}
+                                                                    className="inline-flex w-full items-center justify-center rounded-lg bg-rose-500 px-2.5 py-1 text-[10px] font-extrabold text-white shadow-sm transition hover:bg-rose-600 disabled:opacity-50"
+                                                                >
+                                                                    Batal
+                                                                </button>
+                                                            </>
+                                                        )}
                                                     </>
-                                                )}
+                                                ) : (!effectiveCanWrite && <span className="text-xs text-slate-400">-</span>)}
                                             </div>
                                         </td>
                                     </tr>
@@ -1336,7 +1358,7 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
 
                             {/* Baris Jumlah */}
                             <tr className="bg-slate-100 dark:bg-white/5 font-bold">
-                                <td colSpan={9} className="px-3 py-2 text-center border border-slate-300 dark:border-white/10 text-slate-900 dark:text-white">Jumlah</td>
+                                <td colSpan={effectiveCanWrite ? 9 : 8} className="px-3 py-2 text-center border border-slate-300 dark:border-white/10 text-slate-900 dark:text-white">Jumlah</td>
                                 <td className="px-3 py-2 text-right border border-slate-300 dark:border-white/10 text-slate-900 dark:text-white whitespace-nowrap text-sikas-num">
                                     {formatCurrency(totals.totalAnggaran)}
                                 </td>
@@ -1357,7 +1379,7 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
 
                             {visibleItems.length === 0 && (
                                 <tr>
-                                    <td colSpan={14} className="p-0">
+                                    <td colSpan={effectiveCanWrite ? 17 : 16} className="p-0">
                                         <EmptyState
                                             className="border-0 bg-transparent py-9 dark:bg-transparent"
                                             title="Tidak ada data rincian pencairan."
@@ -1377,7 +1399,7 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
             </div>
 
             {/* Modal Edit Rincian Pencairan */}
-            {editingItem && (
+            {effectiveCanWrite && editingItem && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
                     <div className="bg-white dark:bg-[#15131F] rounded-[26px] shadow-float w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
                         <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">

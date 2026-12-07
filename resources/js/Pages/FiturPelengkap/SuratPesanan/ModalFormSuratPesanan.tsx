@@ -48,6 +48,7 @@ export interface SuratPesananEditData {
     kinerja_buku_kas_umum_id?: number | string | null;
     silpa_buku_kas_umum_id?: number | string | null;
     kinerja_silpa_buku_kas_umum_id?: number | string | null;
+    bosda_buku_kas_umum_id?: number | string | null;
     nomor_sp?: string | null;
     tanggal_sp_raw?: string | null;
     tanggal?: string | null;
@@ -170,6 +171,7 @@ export default function ModalFormSuratPesanan({
 
         if (editData) {
             const bkuFk =
+                editData.bosda_buku_kas_umum_id ||
                 editData.kinerja_silpa_buku_kas_umum_id ||
                 editData.silpa_buku_kas_umum_id ||
                 editData.kinerja_buku_kas_umum_id ||
@@ -304,13 +306,15 @@ export default function ModalFormSuratPesanan({
         setProcessing(true);
         try {
             const storeUrl = vroute('surat-pesanan.store');
-            const bkuFk = storeUrl.includes('kinerja-silpa')
-                ? 'kinerja_silpa_buku_kas_umum_id'
-                : storeUrl.includes('silpa')
-                  ? 'silpa_buku_kas_umum_id'
-                  : storeUrl.includes('kinerja')
-                    ? 'kinerja_buku_kas_umum_id'
-                    : 'buku_kas_umum_id';
+            const bkuFk = storeUrl.includes('bosda')
+                ? 'bosda_buku_kas_umum_id'
+                : storeUrl.includes('kinerja-silpa')
+                  ? 'kinerja_silpa_buku_kas_umum_id'
+                  : storeUrl.includes('silpa')
+                    ? 'silpa_buku_kas_umum_id'
+                    : storeUrl.includes('kinerja')
+                      ? 'kinerja_buku_kas_umum_id'
+                      : 'buku_kas_umum_id';
 
             const payload = {
                 ...data,

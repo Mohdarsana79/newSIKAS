@@ -18,6 +18,7 @@ import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import ArkasYearSelect from '@/Components/Arkas/ArkasYearSelect';
 import CopyYearModal from '@/Components/DataMaster/CopyYearModal';
+import usePermission from '@/Hooks/usePermission';
 import MobileDataMasterView, { MobileDataMasterCardItem } from '@/Components/Mobile/MobileDataMasterView';
 import { Copy, Edit2, Plus, RefreshCw, Search, Trash2, Users, X } from 'lucide-react';
 
@@ -60,9 +61,8 @@ export default function Index({
     availableYears?: string[];
     statsPerYear?: Record<string, PtkYearStats>;
 }>) {
-    const canWrite =
-        auth?.permissions?.modules?.data_ptk === 'write' ||
-        (!auth?.permissions?.modules?.data_ptk && !(auth?.user as any)?.is_kepala_sekolah);
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('data_ptk');
 
     const [search, setSearch] = useState('');
     const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('honorer');
@@ -136,6 +136,7 @@ export default function Index({
     };
 
     const handleSyncArkas = () => {
+        if (!canWrite) return;
         setIsSyncing(true);
         router.post(
             route('data-ptk.sync-arkas'),
@@ -170,6 +171,7 @@ export default function Index({
     }, [ptks, categoryFilter, search]);
 
     const openAddModal = () => {
+        if (!canWrite) return;
         clearErrors();
         setEditingItem(null);
         setData({
@@ -184,6 +186,7 @@ export default function Index({
     };
 
     const openEditModal = (item: PtkItem) => {
+        if (!canWrite) return;
         clearErrors();
         setEditingItem(item);
         setData({
@@ -207,6 +210,7 @@ export default function Index({
 
     const submitForm = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         if (editingItem) {
             put(route('data-ptk.update', editingItem.id), {
                 preserveScroll: true,
@@ -222,6 +226,7 @@ export default function Index({
 
     const submitCopyYear = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         postCopy(route('data-ptk.copy-year'), {
             preserveScroll: true,
             onSuccess: () => {
@@ -235,7 +240,7 @@ export default function Index({
     };
 
     const confirmDelete = () => {
-        if (!deleteTarget) return;
+        if (!canWrite || !deleteTarget) return;
         destroy(route('data-ptk.destroy', deleteTarget.id), {
             preserveScroll: true,
             onSuccess: () => setDeleteTarget(null),
@@ -590,6 +595,7 @@ export default function Index({
             </div>
 
             {/* Modal Tambah / Edit PTK */}
+            {canWrite && (
             <Modal show={isFormModalOpen} onClose={() => !processing && closeFormModal()} maxWidth="md">
                 <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
@@ -703,8 +709,10 @@ export default function Index({
                     </form>
                 </div>
             </Modal>
+            )}
 
             {/* Modal Salin Tahun */}
+            {canWrite && (
             <CopyYearModal
                 show={isCopyYearModalOpen}
                 onClose={() => {
@@ -722,8 +730,10 @@ export default function Index({
                 processing={copyProcessing}
                 onSubmit={submitCopyYear}
             />
+            )}
 
             {/* Modal Konfirmasi Hapus */}
+            {canWrite && (
             <Modal show={Boolean(deleteTarget)} onClose={() => !processing && setDeleteTarget(null)} maxWidth="sm">
                 <div className="relative overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-6 sm:py-4 dark:border-white/10">
@@ -769,6 +779,7 @@ export default function Index({
                     </div>
                 </div>
             </Modal>
+            )}
         </AuthenticatedLayout>
     );
 }

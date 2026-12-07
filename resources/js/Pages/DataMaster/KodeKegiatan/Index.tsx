@@ -14,6 +14,7 @@ import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import ArkasYearSelect from '@/Components/Arkas/ArkasYearSelect';
 import CopyYearModal from '@/Components/DataMaster/CopyYearModal';
+import usePermission from '@/Hooks/usePermission';
 import KodeKegiatanModals, { KodeKegiatanItem } from './Partials/KodeKegiatanModals';
 import MobileDataMasterView, { MobileDataMasterCardItem } from '@/Components/Mobile/MobileDataMasterView';
 
@@ -34,13 +35,15 @@ export default function Index({
     availableYears?: string[];
     statsPerYear?: Record<string, YearStats>;
 }>) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('kode_kegiatan');
     const [isAddModalOpen, setIsAddModalOpen] = useState(false);
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
     const [isImportModalOpen, setIsImportModalOpen] = useState(false);
     const [isCopyYearModalOpen, setIsCopyYearModalOpen] = useState(false);
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
     const [search, setSearch] = useState('');
-    const [sumberFilter, setSumberFilter] = useState<'all' | 'reguler' | 'kinerja'>('all');
+    const [sumberFilter, setSumberFilter] = useState<'all' | 'reguler' | 'kinerja' | 'bosda'>('all');
     const [currentPage, setCurrentPage] = useState(1);
     const [editingId, setEditingId] = useState<number | null>(null);
     const [deleteTarget, setDeleteTarget] = useState<KodeKegiatanItem | null>(null);
@@ -72,7 +75,7 @@ export default function Index({
 
     const { data, setData, post, put, delete: destroy, processing, errors, reset, clearErrors } = useForm<{
         tahun: number;
-        sumber_dana: 'reguler' | 'kinerja' | 'semua';
+        sumber_dana: 'reguler' | 'kinerja' | 'bosda' | 'semua';
         kode: string;
         program: string;
         sub_program: string;
@@ -115,12 +118,17 @@ export default function Index({
         () => kode_kegiatan.filter((i) => i.sumber_dana === 'kinerja' || i.sumber_dana === 'semua').length,
         [kode_kegiatan],
     );
+    const bosdaCount = useMemo(
+        () => kode_kegiatan.filter((i) => !i.sumber_dana || i.sumber_dana === 'reguler' || i.sumber_dana === 'bosda' || i.sumber_dana === 'semua').length,
+        [kode_kegiatan],
+    );
 
     // Client-side filtering and pagination
     const filteredData = kode_kegiatan.filter((item) => {
         const sd = item.sumber_dana || 'reguler';
         if (sumberFilter === 'reguler' && sd !== 'reguler' && sd !== 'semua') return false;
         if (sumberFilter === 'kinerja' && sd !== 'kinerja' && sd !== 'semua') return false;
+        if (sumberFilter === 'bosda' && sd !== 'reguler' && sd !== 'bosda' && sd !== 'semua') return false;
         if (!search) return true;
         const lowerSearch = search.toLowerCase();
         return (
@@ -178,6 +186,7 @@ export default function Index({
 
     const submitAdd = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         post(route('kode-kegiatan.store'), {
             onSuccess: () => {
                 closeAddModal();
@@ -187,6 +196,7 @@ export default function Index({
 
     const submitEdit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         if (editingId) {
             put(route('kode-kegiatan.update', editingId), {
                 onSuccess: () => {
@@ -198,6 +208,7 @@ export default function Index({
 
     const submitImport = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         postImport(route('kode-kegiatan.import'), {
             onSuccess: () => {
                 closeImportModal();
@@ -207,6 +218,7 @@ export default function Index({
 
     const submitCopyYear = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         postCopy(route('kode-kegiatan.copy-year'), {
             onSuccess: () => {
                 closeCopyYearModal();
@@ -218,6 +230,7 @@ export default function Index({
     };
 
     const handleEdit = (item: KodeKegiatanItem) => {
+        if (!canWrite) return;
         clearErrors();
         setEditingId(item.id);
         const sd = item.sumber_dana === 'kinerja' || item.sumber_dana === 'semua' ? item.sumber_dana : 'reguler';
@@ -233,11 +246,13 @@ export default function Index({
     };
 
     const handleDelete = (item: KodeKegiatanItem) => {
+        if (!canWrite) return;
         setDeleteTarget(item);
         setIsDeleteModalOpen(true);
     };
 
     const confirmDelete = () => {
+        if (!canWrite) return;
         if (deleteTarget) {
             destroy(route('kode-kegiatan.destroy', deleteTarget.id), {
                 onSuccess: () => {
@@ -283,8 +298,8 @@ export default function Index({
                 { label: 'Sub Program', value: item.sub_program, fullWidth: true },
                 { label: 'Uraian Kegiatan', value: item.uraian || '-', fullWidth: true },
             ],
-            onEdit: () => handleEdit(item),
-            onDelete: () => handleDelete(item),
+            onEdit: canWrite ? () => handleEdit(item) : undefined,
+            onDelete: canWrite ? () => handleDelete(item) : undefined,
         };
     });
 
@@ -321,12 +336,17 @@ export default function Index({
                 currentPage={currentPage}
                 totalPages={totalPages}
                 onPageChange={setCurrentPage}
+                canWrite={canWrite}
                 onOpenCopyYear={() => {
+                    if (!canWrite) return;
                     setCopyData('target_year', String(selectedYear));
                     setIsCopyYearModalOpen(true);
                 }}
-                onOpenImport={() => setIsImportModalOpen(true)}
+                onOpenImport={() => {
+                    if (canWrite) setIsImportModalOpen(true);
+                }}
                 onOpenAdd={() => {
+                    if (!canWrite) return;
                     resetForm();
                     setIsAddModalOpen(true);
                 }}
@@ -345,31 +365,33 @@ export default function Index({
                     badge={<StatusBadge tone="violet" dot={false}>Tahun {selectedYear}</StatusBadge>}
                     subtitle={`Kelola kode kegiatan, program, dan sub program terisolasi untuk Tahun Anggaran ${selectedYear}.`}
                     actions={
-                        <>
-                            <SecondaryButton
-                                onClick={() => {
-                                    setCopyData('target_year', String(selectedYear));
-                                    setIsCopyYearModalOpen(true);
-                                }}
-                            >
-                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                                </svg>
-                                Salin Tahun
-                            </SecondaryButton>
-                            <SecondaryButton onClick={() => setIsImportModalOpen(true)}>
-                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                                </svg>
-                                Import Excel
-                            </SecondaryButton>
-                            <PrimaryButton onClick={() => { resetForm(); setIsAddModalOpen(true); }}>
-                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                                </svg>
-                                Tambah Data
-                            </PrimaryButton>
-                        </>
+                        canWrite ? (
+                            <>
+                                <SecondaryButton
+                                    onClick={() => {
+                                        setCopyData('target_year', String(selectedYear));
+                                        setIsCopyYearModalOpen(true);
+                                    }}
+                                >
+                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                                    </svg>
+                                    Salin Tahun
+                                </SecondaryButton>
+                                <SecondaryButton onClick={() => setIsImportModalOpen(true)}>
+                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                    </svg>
+                                    Import Excel
+                                </SecondaryButton>
+                                <PrimaryButton onClick={() => { resetForm(); setIsAddModalOpen(true); }}>
+                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                    </svg>
+                                    Tambah Data
+                                </PrimaryButton>
+                            </>
+                        ) : undefined
                     }
                 />
 
@@ -454,6 +476,7 @@ export default function Index({
                                             { key: 'all', label: `Semua (${kode_kegiatan.length})` },
                                             { key: 'reguler', label: `Reguler (${regulerCount})` },
                                             { key: 'kinerja', label: `Kinerja (${kinerjaCount})` },
+                                            { key: 'bosda', label: `BOS Daerah (${bosdaCount})` },
                                         ] as const
                                     ).map((pill) => (
                                         <button
@@ -510,34 +533,36 @@ export default function Index({
                                         <MobileListItem
                                             key={item.id}
                                             index={idx}
-                                            tone={item.sumber_dana === 'kinerja' ? 'violet' : item.sumber_dana === 'semua' ? 'mint' : 'sky'}
+                                            tone={item.sumber_dana === 'kinerja' ? 'violet' : item.sumber_dana === 'semua' ? 'mint' : item.sumber_dana === 'bosda' ? 'amber' : 'sky'}
                                             title={item.uraian || item.sub_program}
                                             subtitle={`${item.kode} • ${item.program}`}
                                             badge={
                                                 <StatusBadge
-                                                    tone={item.sumber_dana === 'kinerja' ? 'violet' : item.sumber_dana === 'semua' ? 'success' : 'info'}
+                                                    tone={item.sumber_dana === 'kinerja' ? 'violet' : item.sumber_dana === 'semua' ? 'success' : item.sumber_dana === 'bosda' ? 'warning' : 'info'}
                                                     dot={false}
                                                 >
-                                                    {item.sumber_dana === 'kinerja' ? 'Kinerja' : item.sumber_dana === 'semua' ? 'Semua' : 'Reguler'}
+                                                    {item.sumber_dana === 'kinerja' ? 'Kinerja' : item.sumber_dana === 'semua' ? 'Semua' : item.sumber_dana === 'bosda' ? 'BOS Daerah' : 'Reguler'}
                                                 </StatusBadge>
                                             }
                                             footer={
-                                                <div className="flex items-center gap-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleEdit(item)}
-                                                        className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-brand-50 px-3 py-1.5 text-[11.5px] font-extrabold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
-                                                    >
-                                                        Edit
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleDelete(item)}
-                                                        className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
-                                                    >
-                                                        Hapus
-                                                    </button>
-                                                </div>
+                                                canWrite ? (
+                                                    <div className="flex items-center gap-2">
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleEdit(item)}
+                                                            className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-brand-50 px-3 py-1.5 text-[11.5px] font-extrabold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
+                                                        >
+                                                            Edit
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleDelete(item)}
+                                                            className="flex min-h-[36px] flex-1 items-center justify-center rounded-xl bg-rose-50 px-3 py-1.5 text-[11.5px] font-extrabold text-rose-600 dark:bg-rose-500/15 dark:text-rose-300"
+                                                        >
+                                                            Hapus
+                                                        </button>
+                                                    </div>
+                                                ) : undefined
                                             }
                                         />
                                     ))}
@@ -591,7 +616,7 @@ export default function Index({
                                     <th className="text-left">Program</th>
                                     <th className="text-left">Sub Program</th>
                                     <th className="text-left">Uraian</th>
-                                    <th className="text-center">Aksi</th>
+                                    {canWrite && <th className="text-center">Aksi</th>}
                                 </tr>
                             </thead>
                             <tbody>
@@ -604,6 +629,8 @@ export default function Index({
                                                     <StatusBadge tone="violet" dot={false}>Kinerja</StatusBadge>
                                                 ) : item.sumber_dana === 'semua' ? (
                                                     <StatusBadge tone="success" dot={false}>Semua</StatusBadge>
+                                                ) : item.sumber_dana === 'bosda' ? (
+                                                    <StatusBadge tone="warning" dot={false}>BOS Daerah</StatusBadge>
                                                 ) : (
                                                     <StatusBadge tone="info" dot={false}>Reguler</StatusBadge>
                                                 )}
@@ -611,33 +638,35 @@ export default function Index({
                                             <td className="text-slate-600 dark:text-slate-300">{item.program}</td>
                                             <td className="max-w-xs truncate text-slate-500 dark:text-slate-400" title={item.sub_program}>{item.sub_program}</td>
                                             <td className="max-w-xs truncate text-slate-500 dark:text-slate-400" title={item.uraian}>{item.uraian}</td>
-                                            <td className="whitespace-nowrap text-center">
-                                                <div className="flex items-center justify-center gap-1">
-                                                    <button
-                                                        onClick={() => handleEdit(item)}
-                                                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-brand-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-brand-700 dark:border-white/10 dark:bg-white/5 dark:text-brand-300 dark:hover:bg-white/10"
-                                                        title="Edit"
-                                                    >
-                                                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                                                        </svg>
-                                                    </button>
-                                                    <button
-                                                        onClick={() => handleDelete(item)}
-                                                        className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
-                                                        title="Hapus"
-                                                    >
-                                                        <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                        </svg>
-                                                    </button>
-                                                </div>
-                                            </td>
+                                            {canWrite && (
+                                                <td className="whitespace-nowrap text-center">
+                                                    <div className="flex items-center justify-center gap-1">
+                                                        <button
+                                                            onClick={() => handleEdit(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-brand-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-brand-700 dark:border-white/10 dark:bg-white/5 dark:text-brand-300 dark:hover:bg-white/10"
+                                                            title="Edit"
+                                                        >
+                                                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                                                            </svg>
+                                                        </button>
+                                                        <button
+                                                            onClick={() => handleDelete(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
+                                                            title="Hapus"
+                                                        >
+                                                            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                            </svg>
+                                                        </button>
+                                                    </div>
+                                                </td>
+                                            )}
                                         </tr>
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan={6} className="p-0">
+                                        <td colSpan={canWrite ? 6 : 5} className="p-0">
                                             <EmptyState
                                                 className="border-0 bg-transparent py-9 dark:bg-transparent"
                                                 icon={
@@ -657,48 +686,52 @@ export default function Index({
                 </div>
             </div>
 
-            <KodeKegiatanModals
-                selectedYear={selectedYear}
-                isAddOpen={isAddModalOpen}
-                onCloseAdd={closeAddModal}
-                onSubmitAdd={submitAdd}
-                isEditOpen={isEditModalOpen}
-                onCloseEdit={closeEditModal}
-                onSubmitEdit={submitEdit}
-                data={data}
-                setData={setData}
-                errors={errors}
-                processing={processing}
-                isImportOpen={isImportModalOpen}
-                onCloseImport={closeImportModal}
-                importFile={importData.file}
-                onChangeImportFile={(file) => setImportData('file', file)}
-                importProgress={importProgress}
-                importErrors={importErrors}
-                importProcessing={importProcessing}
-                onSubmitImport={submitImport}
-                downloadTemplateUrl={route('kode-kegiatan.download-template')}
-                isDeleteOpen={isDeleteModalOpen}
-                deleteTarget={deleteTarget}
-                deleteProcessing={processing}
-                onCloseDelete={closeDeleteModal}
-                onConfirmDelete={confirmDelete}
-            />
+            {canWrite && (
+                <>
+                    <KodeKegiatanModals
+                        selectedYear={selectedYear}
+                        isAddOpen={isAddModalOpen}
+                        onCloseAdd={closeAddModal}
+                        onSubmitAdd={submitAdd}
+                        isEditOpen={isEditModalOpen}
+                        onCloseEdit={closeEditModal}
+                        onSubmitEdit={submitEdit}
+                        data={data}
+                        setData={setData}
+                        errors={errors}
+                        processing={processing}
+                        isImportOpen={isImportModalOpen}
+                        onCloseImport={closeImportModal}
+                        importFile={importData.file}
+                        onChangeImportFile={(file) => setImportData('file', file)}
+                        importProgress={importProgress}
+                        importErrors={importErrors}
+                        importProcessing={importProcessing}
+                        onSubmitImport={submitImport}
+                        downloadTemplateUrl={route('kode-kegiatan.download-template')}
+                        isDeleteOpen={isDeleteModalOpen}
+                        deleteTarget={deleteTarget}
+                        deleteProcessing={processing}
+                        onCloseDelete={closeDeleteModal}
+                        onConfirmDelete={confirmDelete}
+                    />
 
-            <CopyYearModal
-                show={isCopyYearModalOpen}
-                onClose={closeCopyYearModal}
-                title="Salin Kode Kegiatan Antar Tahun"
-                itemLabel="kode kegiatan"
-                sourceYear={copyData.source_year}
-                targetYear={copyData.target_year}
-                onChangeSourceYear={(yr) => setCopyData('source_year', yr)}
-                onChangeTargetYear={(yr) => setCopyData('target_year', yr)}
-                sourceYearOptions={sourceYearOptions}
-                errors={copyErrors}
-                processing={copyProcessing}
-                onSubmit={submitCopyYear}
-            />
+                    <CopyYearModal
+                        show={isCopyYearModalOpen}
+                        onClose={closeCopyYearModal}
+                        title="Salin Kode Kegiatan Antar Tahun"
+                        itemLabel="kode kegiatan"
+                        sourceYear={copyData.source_year}
+                        targetYear={copyData.target_year}
+                        onChangeSourceYear={(yr) => setCopyData('source_year', yr)}
+                        onChangeTargetYear={(yr) => setCopyData('target_year', yr)}
+                        sourceYearOptions={sourceYearOptions}
+                        errors={copyErrors}
+                        processing={copyProcessing}
+                        onSubmit={submitCopyYear}
+                    />
+                </>
+            )}
         </AuthenticatedLayout>
     );
 }

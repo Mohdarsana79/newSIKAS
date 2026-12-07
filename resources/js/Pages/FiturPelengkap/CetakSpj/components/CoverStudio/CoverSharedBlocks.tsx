@@ -28,8 +28,10 @@ export interface CoverResolvedData {
     labelJilid: string;
     ksName: string;
     ksNip: string;
+    ksJenisNip: string;
     bendaharaName: string;
     bendaharaNip: string;
+    bendaharaJenisNip: string;
     logoDaerah: string | null;
     logoSekolah: string | null;
     rawSchoolPhoto: string | null;
@@ -69,6 +71,7 @@ export function buildCoverResolvedData(
     const ksNip =
         (config.nip_kepala_sekolah_override ?? '').trim() ||
         manifest.penanggung_jawab.nip_kepala_sekolah;
+    const ksJenisNip = manifest.penanggung_jawab.jenis_nip_kepala_sekolah || 'NIP';
     const bendaharaName =
         (config.bendahara_override ?? '').trim() ||
         manifest.penanggung_jawab.bendahara ||
@@ -76,6 +79,7 @@ export function buildCoverResolvedData(
     const bendaharaNip =
         (config.nip_bendahara_override ?? '').trim() ||
         manifest.penanggung_jawab.nip_bendahara;
+    const bendaharaJenisNip = manifest.penanggung_jawab.jenis_nip_bendahara || 'NIP';
 
     const logoDaerah = config.show_logo_daerah ? manifest.sekolah.logo_daerah_data_uri : null;
     const logoSekolah = config.show_logo_sekolah ? manifest.sekolah.logo_sekolah_data_uri : null;
@@ -130,8 +134,10 @@ export function buildCoverResolvedData(
         labelJilid,
         ksName,
         ksNip,
+        ksJenisNip,
         bendaharaName,
         bendaharaNip,
+        bendaharaJenisNip,
         logoDaerah,
         logoSekolah,
         rawSchoolPhoto,
@@ -333,7 +339,7 @@ export function CoverSignatureFooter({
                                     marginTop: '1px',
                                 }}
                             >
-                                NIP. {data.ksNip}
+                                {data.ksJenisNip}. {data.ksNip}
                             </div>
                         )}
                     </div>
@@ -374,7 +380,7 @@ export function CoverSignatureFooter({
                                     marginTop: '1px',
                                 }}
                             >
-                                NIP. {data.bendaharaNip}
+                                {data.bendaharaJenisNip}. {data.bendaharaNip}
                             </div>
                         )}
                     </div>

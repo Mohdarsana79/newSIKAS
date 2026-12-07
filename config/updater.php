@@ -11,7 +11,7 @@ return [
     | Pastikan nilai ini sama dengan #define MyAppVersion di install_beta.iss / install_patch.iss.
     |
     */
-    'version' => '2026.31',
+    'version' => '2026.35',
 
     /*
     |--------------------------------------------------------------------------
@@ -29,6 +29,7 @@ return [
         'repo' => 'newSIKAS-releases',
         'token' => '',
         'asset_pattern' => '/^newSIKAS_(Installer|Patch|Update)_.*\.exe$/i',
+        'linux_asset_pattern' => '/^newSIKAS_Linux_.*\.tar\.gz$/i',
     ],
 
     /*

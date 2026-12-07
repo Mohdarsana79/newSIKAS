@@ -42,7 +42,7 @@ export interface BkuDokumenRow {
 }
 
 export interface MobileDokumenBkuViewProps {
-    variantKey: 'reguler' | 'silpa' | 'kinerja' | 'kinerja_silpa';
+    variantKey: 'reguler' | 'silpa' | 'kinerja' | 'kinerja_silpa' | 'bosda';
     penganggarans: { id: number; tahun_anggaran: string }[];
     selectedTahun: string;
     onChangeTahun: (tahunId: string) => void;
@@ -56,6 +56,7 @@ export interface MobileDokumenBkuViewProps {
     onPageChange: (url: string) => void;
     onOpenAddModal: (item: BkuDokumenRow) => void;
     onOpenDeleteModal: (dokumenId: number) => void;
+    canWrite?: boolean;
 }
 
 const VARIANT_ITEMS = [
@@ -63,6 +64,7 @@ const VARIANT_ITEMS = [
     { key: 'silpa', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP', routeName: 'silpa-dokumen.index' },
     { key: 'kinerja', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-dokumen.index' },
     { key: 'kinerja_silpa', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-dokumen.index' },
+    { key: 'bosda', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-dokumen.index' },
 ];
 
 const MONTHS_MAP = [
@@ -104,6 +106,7 @@ export default function MobileDokumenBkuView({
     onPageChange,
     onOpenAddModal,
     onOpenDeleteModal,
+    canWrite = true,
 }: MobileDokumenBkuViewProps) {
     const [yearSheetOpen, setYearSheetOpen] = useState(false);
     const [statusFilter, setStatusFilter] = useState<DokumenStatusFilter>('all');
@@ -131,7 +134,7 @@ export default function MobileDokumenBkuView({
     const selectedActions = useMemo<MobileSheetAction[]>(() => {
         if (!selectedItem) return [];
         if (selectedItem.dokumen) {
-            return [
+            const actions: MobileSheetAction[] = [
                 {
                     id: 'open-drive',
                     label: `Buka Dokumen (${selectedItem.dokumen.nama_dokumen})`,
@@ -141,15 +144,19 @@ export default function MobileDokumenBkuView({
                         window.open(selectedItem.dokumen!.link_drive, '_blank', 'noopener,noreferrer');
                     },
                 },
-                {
+            ];
+            if (canWrite) {
+                actions.push({
                     id: 'delete-doc',
                     label: 'Hapus Tautan Dokumen',
                     icon: <Trash2 className="h-4 w-4" />,
                     tone: 'danger',
                     onClick: () => onOpenDeleteModal(selectedItem.dokumen!.id),
-                },
-            ];
+                });
+            }
+            return actions;
         }
+        if (!canWrite) return [];
         return [
             {
                 id: 'add-doc',
@@ -159,7 +166,7 @@ export default function MobileDokumenBkuView({
                 onClick: () => onOpenAddModal(selectedItem),
             },
         ];
-    }, [onOpenAddModal, onOpenDeleteModal, selectedItem]);
+    }, [canWrite, onOpenAddModal, onOpenDeleteModal, selectedItem]);
 
     const switchVariant = (routeName: string) => {
         try {

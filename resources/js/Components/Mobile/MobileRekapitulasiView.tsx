@@ -8,6 +8,13 @@ import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 import IconTile, { IconTileTone } from '@/Components/ui/IconTile';
 import PillTabs from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import SpjTemplateSelector from '@/Components/SpjCustomTemplate/SpjTemplateSelector';
+import { SpjCustomTemplate, SpjDocumentType, SpjSelectedFormat, resolveCanManageSpjTemplates } from '@/Components/SpjCustomTemplate/types';
+import { LpkbReportData } from '@/Pages/Penatausahaan/Partials/LaporanPenutupanKasTab';
+import useVariantRoute from '@/Hooks/useVariantRoute';
+import { PageProps } from '@/types';
+import { usePage } from '@inertiajs/react';
+import axios from 'axios';
 import { EASE_SMOOTH, mobileFadeSlideVariants, SPRING_SNAPPY, TAP_BUTTON, TAP_CARD } from '@/lib/mobileMotion';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
@@ -23,6 +30,7 @@ import {
     ChevronDown,
     Coins,
     FileCheck2,
+    FileDown,
     FileSpreadsheet,
     FileText,
     Landmark,
@@ -31,12 +39,14 @@ import {
     Package,
     Printer,
     Receipt,
+    Save,
     Search,
     ShieldCheck,
+    SlidersHorizontal,
     Sparkles,
     Wallet,
 } from 'lucide-react';
-import { ReactNode, useMemo, useState } from 'react';
+import { FormEvent, ReactNode, useEffect, useMemo, useState } from 'react';
 
 interface TabItem {
     id: string;
@@ -50,6 +60,9 @@ export interface MobileRekapitulasiViewProps {
     onTabChange: (tabId: string) => void;
     bkuMode: 'sikas' | 'arkas';
     onToggleBkuMode: () => void;
+    onOpenPajakSettings?: () => void;
+    activePajakSettingsCount?: number;
+    supportsArkas?: boolean;
     isLoading: boolean;
     // Active month/period controls
     currentMonthValue: string; // Title case e.g. 'Januari'
@@ -68,6 +81,8 @@ export interface MobileRekapitulasiViewProps {
     bkpRobData: any;
     bkpRegData: any;
     bkpBaData: any;
+    lpkbData?: LpkbReportData | null;
+    onLpkbNomorSaved?: (nextNomor: string, isCustom: boolean) => void;
     realisasiData: any;
     rekRealisasiData: any;
     bhpData: any;
@@ -75,13 +90,21 @@ export interface MobileRekapitulasiViewProps {
     // Audit & tools
     tabAuditScores: Record<string, { compliance_score: number; status: string }>;
     onOpenAiAudit: () => void;
-    onOpenCheckSaldoAwal: () => void;
-    onOpenCheckSts: () => void;
+    onOpenCheckSaldoAwal?: () => void;
+    onOpenCheckSts?: () => void;
     // Export & paper mode
     onPrintCurrentTab: () => void;
     onExportExcelCurrentTab?: () => void;
     showPaperPreview: boolean;
     onTogglePaperPreview: () => void;
+    // Custom Word templates
+    customTemplates?: SpjCustomTemplate[];
+    selectedTemplateFormat?: SpjSelectedFormat;
+    onChangeTemplateFormat?: (format: SpjSelectedFormat) => void;
+    onOpenTemplateModal?: () => void;
+    canManageTemplates?: boolean;
+    libreOfficeAvailable?: boolean;
+    onDownloadCustomDocx?: () => void;
 }
 
 const BOOK_META: Record<string, { desc: string; tone: IconTileTone; icon: ReactNode }> = {
@@ -92,13 +115,14 @@ const BOOK_META: Record<string, { desc: string; tone: IconTileTone; icon: ReactN
     rob: { desc: 'Rincian Objek Belanja per rekening', tone: 'sky', icon: <Layers /> },
     reg: { desc: 'Register Penutupan Kas bulanan', tone: 'peach', icon: <FileCheck2 /> },
     ba: { desc: 'Berita Acara Pemeriksaan Kas', tone: 'slate', icon: <ShieldCheck /> },
+    lpkb: { desc: 'Laporan Penutupan Kas Bulanan (LPKB)', tone: 'mint', icon: <FileText /> },
     realisasi: { desc: 'Realisasi penggunaan dana per komponen', tone: 'lime', icon: <BarChart3 /> },
     rek_realisasi: { desc: 'Rekap realisasi per jenis belanja', tone: 'mint', icon: <Building2 /> },
     bhp: { desc: 'Buku Belanja Bahan Habis Pakai', tone: 'sky', icon: <Package /> },
     bhm: { desc: 'Buku Belanja Modal / Aset Tetap', tone: 'violet', icon: <Package /> },
 };
 
-const MONTHLY_TABS = new Set(['bkp_bank', 'bkp_pembantu', 'bkp_umum', 'bkp_pajak', 'rob', 'reg', 'ba']);
+const MONTHLY_TABS = new Set(['bkp_bank', 'bkp_pembantu', 'bkp_umum', 'bkp_pajak', 'rob', 'reg', 'ba', 'lpkb']);
 const EXCEL_TABS = new Set(['bkp_bank', 'bkp_pembantu', 'bkp_umum', 'bkp_pajak']);
 
 function formatRp(val: any): string {
@@ -128,6 +152,9 @@ export default function MobileRekapitulasiView({
     onTabChange,
     bkuMode,
     onToggleBkuMode,
+    onOpenPajakSettings,
+    activePajakSettingsCount = 0,
+    supportsArkas = true,
     isLoading,
     currentMonthValue,
     onChangeCurrentMonth,
@@ -144,6 +171,8 @@ export default function MobileRekapitulasiView({
     bkpRobData,
     bkpRegData,
     bkpBaData,
+    lpkbData,
+    onLpkbNomorSaved,
     realisasiData,
     rekRealisasiData,
     bhpData,
@@ -156,11 +185,53 @@ export default function MobileRekapitulasiView({
     onExportExcelCurrentTab,
     showPaperPreview,
     onTogglePaperPreview,
+    customTemplates = [],
+    selectedTemplateFormat = 'default',
+    onChangeTemplateFormat,
+    onOpenTemplateModal,
+    canManageTemplates = false,
+    libreOfficeAvailable = true,
+    onDownloadCustomDocx,
 }: MobileRekapitulasiViewProps) {
+    const vroute = useVariantRoute();
+    const { props: pageProps } = usePage<PageProps>();
+    const canEditLpkbNomor = resolveCanManageSpjTemplates(pageProps, 'lpkb');
     const [bookPickerOpen, setBookPickerOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedRow, setSelectedRow] = useState<any | null>(null);
     const [expandedRob, setExpandedRob] = useState<Record<string, boolean>>({});
+    const [mobileLpkbNomor, setMobileLpkbNomor] = useState('');
+    const [savingMobileLpkbNomor, setSavingMobileLpkbNomor] = useState(false);
+    const [mobileLpkbFeedback, setMobileLpkbFeedback] = useState<string | null>(null);
+
+    useEffect(() => {
+        setMobileLpkbNomor(lpkbData?.nomor_surat ?? '');
+        setMobileLpkbFeedback(null);
+    }, [lpkbData?.nomor_surat, currentMonthValue, tahun]);
+
+    const handleSaveMobileLpkbNomor = async (e: FormEvent) => {
+        e.preventDefault();
+        if (!canEditLpkbNomor || savingMobileLpkbNomor) return;
+        setSavingMobileLpkbNomor(true);
+        setMobileLpkbFeedback(null);
+        try {
+            const response = await axios.post(vroute('api.lpkb.save-nomor'), {
+                tahun: Number(tahun),
+                bulan: currentMonthValue,
+                nomor_surat: mobileLpkbNomor.trim(),
+            });
+            if (response.data?.success) {
+                const nextNomor = String(response.data.nomor_surat ?? '');
+                setMobileLpkbNomor(nextNomor);
+                onLpkbNomorSaved?.(nextNomor, Boolean(response.data.is_custom));
+                setMobileLpkbFeedback('Nomor surat tersimpan.');
+            }
+        } catch {
+            setMobileLpkbFeedback('Gagal menyimpan nomor surat.');
+        } finally {
+            setSavingMobileLpkbNomor(false);
+        }
+    };
 
     const activeTabObj = tabs.find((t) => t.id === activeTab) ?? tabs[0];
     const isArkas = bkuMode === 'arkas';
@@ -238,6 +309,19 @@ export default function MobileRekapitulasiView({
             };
         }
 
+        if (activeTab === 'lpkb') {
+            return {
+                label: `Laporan Penutupan Kas • ${currentMonthValue} ${tahun}`,
+                amount: Number(lpkbData?.saldo_akhir || 0),
+                badgeText: lpkbData?.tahap_teks || `Bulan ${currentMonthValue}`,
+                subtext: lpkbData?.nomor_surat ? `No. ${lpkbData.nomor_surat}` : `Saldo Awal ${formatShortRupiah(Number(lpkbData?.saldo_awal || 0))}`,
+                metrics: [
+                    { label: 'Kas Tunai (B.1)', value: formatShortRupiah(Number(lpkbData?.saldo_kas_tunai || 0)), tone: 'lime' as const },
+                    { label: 'Bank & Pajak', value: formatShortRupiah(Number(lpkbData?.saldo_bank || 0) + Number(lpkbData?.pajak_belum_disetor || 0)), tone: 'light' as const },
+                ],
+            };
+        }
+
         if (activeTab === 'rek_realisasi') {
             const r = rekRealisasiData?.realisasi || {};
             return {
@@ -294,6 +378,7 @@ export default function MobileRekapitulasiView({
         isArkas,
         isMonthlyTab,
         jenisLaporan,
+        lpkbData,
         periodeRange,
         realisasiData,
         rekRealisasiData,
@@ -349,20 +434,45 @@ export default function MobileRekapitulasiView({
                 badgeSubtext={heroSummary.subtext}
                 metrics={heroSummary.metrics}
                 topRightAction={
-                    <motion.button
-                        type="button"
-                        whileTap={TAP_BUTTON}
-                        onClick={onToggleBkuMode}
-                        className={cn(
-                            'inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold backdrop-blur-md',
-                            isArkas
-                                ? 'bg-lime-300 text-slate-950 shadow-sm'
-                                : 'border border-white/20 bg-white/15 text-white',
+                    <div className="flex items-center gap-1.5">
+                        {supportsArkas && (
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_BUTTON}
+                                onClick={onToggleBkuMode}
+                                className={cn(
+                                    'inline-flex min-h-[34px] items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-extrabold backdrop-blur-md',
+                                    isArkas
+                                        ? 'bg-lime-300 text-slate-950 shadow-sm'
+                                        : 'border border-white/20 bg-white/15 text-white',
+                                )}
+                            >
+                                <ArrowLeftRight className="h-3 w-3" />
+                                <span>{isArkas ? 'ARKAS' : 'SIKAS'}</span>
+                            </motion.button>
                         )}
-                    >
-                        <ArrowLeftRight className="h-3 w-3" />
-                        <span>{isArkas ? 'ARKAS' : 'SIKAS'}</span>
-                    </motion.button>
+                        {onOpenPajakSettings && (
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_BUTTON}
+                                onClick={onOpenPajakSettings}
+                                aria-label="Setting Pajak"
+                                className={cn(
+                                    'relative inline-flex h-[34px] w-[34px] items-center justify-center rounded-full backdrop-blur-md',
+                                    activePajakSettingsCount > 0
+                                        ? 'bg-lime-300 text-slate-950 shadow-sm'
+                                        : 'border border-white/20 bg-white/15 text-white',
+                                )}
+                            >
+                                <SlidersHorizontal className="h-3.5 w-3.5" />
+                                {activePajakSettingsCount > 0 && (
+                                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-slate-950 px-1 text-[9px] font-black text-lime-300">
+                                        {activePajakSettingsCount}
+                                    </span>
+                                )}
+                            </motion.button>
+                        )}
+                    </div>
                 }
                 footer={
                     <div className="grid grid-cols-2 gap-2">
@@ -503,27 +613,47 @@ export default function MobileRekapitulasiView({
                     />
                 )}
 
+                {/* Pemilih Format Template Word Kustom */}
+                {onChangeTemplateFormat && onOpenTemplateModal && (
+                    <div className="rounded-2xl border border-slate-200/80 bg-white/90 p-3 shadow-sm dark:border-white/10 dark:bg-[#15131F]">
+                        <SpjTemplateSelector
+                            docType={activeTab as SpjDocumentType}
+                            templates={customTemplates}
+                            selectedFormat={selectedTemplateFormat}
+                            onChangeFormat={onChangeTemplateFormat}
+                            onOpenModal={onOpenTemplateModal}
+                            canManage={canManageTemplates}
+                            libreOfficeAvailable={libreOfficeAvailable}
+                            compact
+                        />
+                    </div>
+                )}
+
                 {/* Alat validasi khusus BKP Bank */}
-                {activeTab === 'bkp_bank' && (
-                    <div className="grid grid-cols-2 gap-2">
-                        <motion.button
-                            type="button"
-                            whileTap={TAP_BUTTON}
-                            onClick={onOpenCheckSaldoAwal}
-                            className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-amber-200/80 bg-pastel-amber/70 px-3 py-2 text-[11.5px] font-extrabold text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300"
-                        >
-                            <Coins className="h-4 w-4" />
-                            <span>Check Saldo Awal</span>
-                        </motion.button>
-                        <motion.button
-                            type="button"
-                            whileTap={TAP_BUTTON}
-                            onClick={onOpenCheckSts}
-                            className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-200/80 bg-pastel-mint/70 px-3 py-2 text-[11.5px] font-extrabold text-emerald-800 dark:border-emerald-400/20 dark:bg-mint/10 dark:text-emerald-300"
-                        >
-                            <CheckCircle2 className="h-4 w-4" />
-                            <span>Check STS</span>
-                        </motion.button>
+                {activeTab === 'bkp_bank' && (onOpenCheckSaldoAwal || onOpenCheckSts) && (
+                    <div className={cn('grid gap-2', onOpenCheckSaldoAwal && onOpenCheckSts ? 'grid-cols-2' : 'grid-cols-1')}>
+                        {onOpenCheckSaldoAwal && (
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_BUTTON}
+                                onClick={onOpenCheckSaldoAwal}
+                                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-amber-200/80 bg-pastel-amber/70 px-3 py-2 text-[11.5px] font-extrabold text-amber-800 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300"
+                            >
+                                <Coins className="h-4 w-4" />
+                                <span>Check Saldo Awal</span>
+                            </motion.button>
+                        )}
+                        {onOpenCheckSts && (
+                            <motion.button
+                                type="button"
+                                whileTap={TAP_BUTTON}
+                                onClick={onOpenCheckSts}
+                                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-2xl border border-emerald-200/80 bg-pastel-mint/70 px-3 py-2 text-[11.5px] font-extrabold text-emerald-800 dark:border-emerald-400/20 dark:bg-mint/10 dark:text-emerald-300"
+                            >
+                                <CheckCircle2 className="h-4 w-4" />
+                                <span>Check STS</span>
+                            </motion.button>
+                        )}
                     </div>
                 )}
             </div>
@@ -791,8 +921,8 @@ export default function MobileRekapitulasiView({
                             )
                         )}
 
-                        {/* REG / BA / REALISASI (Dokumen Resmi — Kartu Ringkas + Buka Kertas Resmi) */}
-                        {['reg', 'ba', 'realisasi'].includes(activeTab) && (
+                        {/* REG / BA / LPKB / REALISASI (Dokumen Resmi — Kartu Ringkas + Buka Kertas Resmi) */}
+                        {['reg', 'ba', 'lpkb', 'realisasi'].includes(activeTab) && (
                             <div className="sikas-mobile-card space-y-3.5 p-5">
                                 <div className="flex items-center gap-3">
                                     <IconTile tone={BOOK_META[activeTab]?.tone ?? 'mint'} size="lg">
@@ -807,6 +937,76 @@ export default function MobileRekapitulasiView({
                                         </p>
                                     </div>
                                 </div>
+
+                                {activeTab === 'lpkb' && lpkbData && (
+                                    <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 text-[11.5px] dark:border-white/10 dark:bg-white/[0.04]">
+                                        <form onSubmit={handleSaveMobileLpkbNomor} className="space-y-1.5 border-b border-slate-200/80 pb-2.5 dark:border-white/10">
+                                            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                                                Nomor Surat LPKB
+                                            </label>
+                                            <div className="flex items-center gap-1.5">
+                                                <input
+                                                    type="text"
+                                                    maxLength={120}
+                                                    value={mobileLpkbNomor}
+                                                    disabled={!canEditLpkbNomor || savingMobileLpkbNomor}
+                                                    onChange={(e) => {
+                                                        setMobileLpkbNomor(e.target.value);
+                                                        setMobileLpkbFeedback(null);
+                                                    }}
+                                                    className="h-9 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-2.5 font-mono text-[11px] font-bold text-slate-800 disabled:opacity-60 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                                                />
+                                                <button
+                                                    type="submit"
+                                                    disabled={!canEditLpkbNomor || savingMobileLpkbNomor}
+                                                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-slate-900 px-2.5 text-[10.5px] font-extrabold text-white disabled:opacity-50 dark:bg-lime-400 dark:text-slate-950"
+                                                >
+                                                    <Save className="h-3 w-3" />
+                                                    <span>{savingMobileLpkbNomor ? '...' : 'Simpan'}</span>
+                                                </button>
+                                            </div>
+                                            {mobileLpkbFeedback && (
+                                                <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                                    {mobileLpkbFeedback}
+                                                </p>
+                                            )}
+                                        </form>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-slate-500 dark:text-slate-400">A.1 Saldo Awal</span>
+                                            <span className="font-mono font-bold text-slate-800 dark:text-slate-200">{formatRp(lpkbData.saldo_awal)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-slate-500 dark:text-slate-400">A.2 Penerimaan</span>
+                                            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-300">{formatRp(lpkbData.jumlah_penerimaan)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <span className="font-semibold text-slate-500 dark:text-slate-400">A.3 Pengeluaran</span>
+                                            <span className="font-mono font-bold text-rose-600 dark:text-rose-300">{formatRp(lpkbData.jumlah_pengeluaran)}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2 dark:border-white/10">
+                                            <span className="font-extrabold text-slate-800 dark:text-white">A.4 Saldo Akhir</span>
+                                            <span className="font-mono font-extrabold text-slate-900 dark:text-white">{formatRp(lpkbData.saldo_akhir)}</span>
+                                        </div>
+                                        <div className="grid grid-cols-3 gap-1.5 border-t border-slate-200/80 pt-2 text-[10px] dark:border-white/10">
+                                            <div className="rounded-xl bg-white px-2 py-1.5 dark:bg-white/5">
+                                                <span className="block text-slate-400">B.1 Tunai</span>
+                                                <span className="font-mono font-bold text-slate-800 dark:text-white">{formatRp(lpkbData.saldo_kas_tunai)}</span>
+                                            </div>
+                                            <div className="rounded-xl bg-white px-2 py-1.5 dark:bg-white/5">
+                                                <span className="block text-slate-400">B.2 Bank</span>
+                                                <span className="font-mono font-bold text-slate-800 dark:text-white">{formatRp(lpkbData.saldo_bank)}</span>
+                                            </div>
+                                            <div className="rounded-xl bg-white px-2 py-1.5 dark:bg-white/5">
+                                                <span className="block text-slate-400">B.3 Pajak</span>
+                                                <span className="font-mono font-bold text-slate-800 dark:text-white">{formatRp(lpkbData.pajak_belum_disetor)}</span>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center justify-between gap-2 border-t border-slate-200/80 pt-2 dark:border-white/10">
+                                            <span className="font-extrabold text-slate-800 dark:text-white">B.4 Saldo Total</span>
+                                            <span className="font-mono font-extrabold text-emerald-700 dark:text-lime-300">{formatRp(lpkbData.saldo_total)}</span>
+                                        </div>
+                                    </div>
+                                )}
 
                                 <p className="rounded-2xl bg-slate-50 p-3.5 text-[12px] font-medium leading-relaxed text-slate-600 dark:bg-white/[0.04] dark:text-slate-300">
                                     Dokumen {activeTabObj?.label} tersusun dalam format tabel resmi pemerintah beserta tanda tangan Kepala Sekolah &amp; Bendahara. Anda dapat meninjaunya dalam Mode Kertas Resmi atau langsung mencetak PDF.
@@ -849,6 +1049,18 @@ export default function MobileRekapitulasiView({
                     <FileText className="h-4 w-4 text-emerald-600 dark:text-lime-300" />
                     <span>{showPaperPreview ? 'Kartu' : 'Kertas'}</span>
                 </motion.button>
+
+                {onDownloadCustomDocx && (
+                    <motion.button
+                        type="button"
+                        whileTap={TAP_BUTTON}
+                        onClick={onDownloadCustomDocx}
+                        className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-sky-50 px-3 py-2 text-[12px] font-extrabold text-sky-700 ring-1 ring-sky-200/80 dark:bg-sky-500/15 dark:text-sky-300 dark:ring-sky-500/25"
+                    >
+                        <FileDown className="h-4 w-4" />
+                        <span>Word</span>
+                    </motion.button>
+                )}
 
                 {EXCEL_TABS.has(activeTab) && onExportExcelCurrentTab && (
                     <motion.button

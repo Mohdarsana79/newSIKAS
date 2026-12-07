@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Config\VariantConfig;
 use App\Models\Penganggaran;
 use App\Models\SekolahProfile;
 use App\Models\SkDokumen;
@@ -234,12 +235,34 @@ class SkSuratService
     }
 
     /**
-     * Get auto-fill default data from school profile and latest penganggaran.
+     * Get auto-fill default data from school profile and latest penganggaran across all variants.
      */
-    public function getSchoolAutoFillData(): array
+    public function getSchoolAutoFillData(?string $preferredVariant = null): array
     {
         $sekolah = SekolahProfile::first();
-        $penganggaran = Penganggaran::latest('tahun_anggaran')->first();
+        $penganggaran = null;
+
+        if ($preferredVariant && in_array($preferredVariant, VariantConfig::VARIANTS, true)) {
+            $preferredClass = VariantConfig::getModelClass('penganggaran', $preferredVariant);
+            $penganggaran = $preferredClass::latest('tahun_anggaran')->first();
+        }
+
+        if (! $penganggaran) {
+            $penganggaran = Penganggaran::latest('tahun_anggaran')->first();
+        }
+
+        if (! $penganggaran) {
+            foreach (VariantConfig::VARIANTS as $variant) {
+                if ($variant === VariantConfig::REGULER) {
+                    continue;
+                }
+                $modelClass = VariantConfig::getModelClass('penganggaran', $variant);
+                $candidate = $modelClass::latest('tahun_anggaran')->first();
+                if ($candidate && (! $penganggaran || (int) $candidate->tahun_anggaran > (int) $penganggaran->tahun_anggaran)) {
+                    $penganggaran = $candidate;
+                }
+            }
+        }
 
         $namaKepalaSekolah = (string) ($penganggaran->kepala_sekolah ?? '');
         $nipKepalaSekolah = (string) ($penganggaran->nip_kepala_sekolah ?? '');

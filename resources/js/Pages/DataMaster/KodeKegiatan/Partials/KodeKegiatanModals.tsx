@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils';
 export interface KodeKegiatanItem {
     id: number;
     tahun?: number;
-    sumber_dana?: 'reguler' | 'kinerja' | 'semua' | string;
+    sumber_dana?: 'reguler' | 'kinerja' | 'bosda' | 'semua' | string;
     kode: string;
     program: string;
     sub_program: string;
@@ -36,7 +36,7 @@ export interface KodeKegiatanItem {
 
 export interface KodeKegiatanFormData {
     tahun: number;
-    sumber_dana: 'reguler' | 'kinerja' | 'semua';
+    sumber_dana: 'reguler' | 'kinerja' | 'bosda' | 'semua';
     kode: string;
     program: string;
     sub_program: string;
@@ -274,18 +274,19 @@ function KodeKegiatanFormModal({
                                     </div>
 
                                     <div>
-                                        <InputLabel htmlFor={`${mode}-sumber_dana`} value="Sumber Dana BOSP" />
+                                        <InputLabel htmlFor={`${mode}-sumber_dana`} value="Sumber Dana BOSP / BOSDA" />
                                         <select
                                             id={`${mode}-sumber_dana`}
                                             value={data.sumber_dana || 'reguler'}
                                             onChange={(e) =>
-                                                setData('sumber_dana', e.target.value as 'reguler' | 'kinerja' | 'semua')
+                                                setData('sumber_dana', e.target.value as 'reguler' | 'kinerja' | 'bosda' | 'semua')
                                             }
                                             className="mt-1.5 block h-[42px] w-full rounded-xl border border-slate-200/90 bg-white px-3 text-xs font-semibold text-slate-800 shadow-sm focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white"
                                         >
-                                            <option value="reguler" className="dark:bg-[#15131F]">BOSP Reguler (termasuk SiLPA)</option>
+                                            <option value="reguler" className="dark:bg-[#15131F]">BOSP Reguler (termasuk SiLPA &amp; BOS Daerah)</option>
                                             <option value="kinerja" className="dark:bg-[#15131F]">BOSP Kinerja (termasuk SiLPA)</option>
-                                            <option value="semua" className="dark:bg-[#15131F]">Semua (Reguler &amp; Kinerja)</option>
+                                            <option value="bosda" className="dark:bg-[#15131F]">Khusus BOS Daerah (BOSDA)</option>
+                                            <option value="semua" className="dark:bg-[#15131F]">Semua Varian</option>
                                         </select>
                                         <InputError message={errors.sumber_dana} className="mt-1.5" />
                                     </div>

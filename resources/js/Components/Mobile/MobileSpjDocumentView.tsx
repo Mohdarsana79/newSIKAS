@@ -60,12 +60,14 @@ export interface MobileSpjDocumentViewProps {
     onResetFilters: () => void;
     onPageChange: (page: number) => void;
     customTemplatesCount?: number;
+    headerExtraSlot?: ReactNode;
     templateSelectorSlot?: ReactNode;
     onOpenGenerate: () => void;
     onOpenTemplates?: () => void;
     onOpenDownloadAll: () => void;
     onOpenDeleteAll: () => void;
     buildItemActions: (item: SpjMobileItem) => MobileSheetAction[];
+    canWrite?: boolean;
 }
 
 const KWITANSI_VARIANTS = [
@@ -73,6 +75,7 @@ const KWITANSI_VARIANTS = [
     { key: 'kinerja', prefix: 'kinerja-', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-kwitansi.index' },
     { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-kwitansi.index' },
     { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-kwitansi.index' },
+    { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-kwitansi.index' },
 ];
 
 const TANDA_TERIMA_VARIANTS = [
@@ -80,6 +83,7 @@ const TANDA_TERIMA_VARIANTS = [
     { key: 'kinerja', prefix: 'kinerja-', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-tanda-terima.index' },
     { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-tanda-terima.index' },
     { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-tanda-terima.index' },
+    { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-tanda-terima.index' },
 ];
 
 /**
@@ -101,12 +105,14 @@ export default function MobileSpjDocumentView({
     onResetFilters,
     onPageChange,
     customTemplatesCount = 0,
+    headerExtraSlot,
     templateSelectorSlot,
     onOpenGenerate,
     onOpenTemplates,
     onOpenDownloadAll,
     onOpenDeleteAll,
     buildItemActions,
+    canWrite = true,
 }: MobileSpjDocumentViewProps) {
     const routePrefix = usePage<any>().props.routePrefix || '';
     const [filterSheetOpen, setFilterSheetOpen] = useState(false);
@@ -193,7 +199,7 @@ export default function MobileSpjDocumentView({
                             <span>SPJ · {activeVariant.fullLabel}</span>
                         </div>
 
-                        {totalDocs > 0 && (
+                        {canWrite && totalDocs > 0 && (
                             <motion.button
                                 type="button"
                                 whileTap={TAP_BUTTON}
@@ -227,6 +233,7 @@ export default function MobileSpjDocumentView({
                     </div>
 
                     {/* 2 Bento Micro-Tiles */}
+                    {canWrite && (
                     <div className="grid grid-cols-2 gap-2.5">
                         <motion.button
                             type="button"
@@ -298,8 +305,12 @@ export default function MobileSpjDocumentView({
                             </div>
                         )}
                     </div>
+                    )}
                 </div>
             </motion.section>
+
+            {/* Slot Pengaturan Tambahan (mis. Aktifkan Nama Toko & Penerima) */}
+            {headerExtraSlot && <div className="sikas-mobile-card p-3">{headerExtraSlot}</div>}
 
             {/* Slot Selector Template Opsional (untuk Tanda Terima) */}
             {templateSelectorSlot && <div className="sikas-mobile-card p-3">{templateSelectorSlot}</div>}
@@ -450,22 +461,27 @@ export default function MobileSpjDocumentView({
                     type="button"
                     whileTap={TAP_BUTTON}
                     onClick={onOpenDownloadAll}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3.5 py-2 text-[12px] font-extrabold text-slate-800 dark:bg-white/10 dark:text-white"
+                    className={cn(
+                        'flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3.5 py-2 text-[12px] font-extrabold text-slate-800 dark:bg-white/10 dark:text-white',
+                        !canWrite && 'flex-1',
+                    )}
                 >
                     <Download className="h-4 w-4 text-emerald-600 dark:text-lime-300" />
                     <span>Unduh Semua</span>
                 </motion.button>
 
-                <motion.button
-                    type="button"
-                    whileTap={TAP_BUTTON}
-                    disabled={availableCount === 0}
-                    onClick={onOpenGenerate}
-                    className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2 text-[13px] font-extrabold text-white shadow-md disabled:opacity-45"
-                >
-                    <Wand2 className="h-4 w-4" />
-                    <span>Generate ({availableCount})</span>
-                </motion.button>
+                {canWrite && (
+                    <motion.button
+                        type="button"
+                        whileTap={TAP_BUTTON}
+                        disabled={availableCount === 0}
+                        onClick={onOpenGenerate}
+                        className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-4 py-2 text-[13px] font-extrabold text-white shadow-md disabled:opacity-45"
+                    >
+                        <Wand2 className="h-4 w-4" />
+                        <span>Generate ({availableCount})</span>
+                    </motion.button>
+                )}
             </StickyMobileActionBar>
 
             {/* 7. Bottom Sheet Filter Rentang Tanggal */}

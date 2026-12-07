@@ -9,6 +9,8 @@ use App\Models\Sekolah;
 use App\Models\SekolahProfile;
 use App\Services\BkuArkasDisplayService;
 use App\Services\BukuKasService;
+use App\Services\RekapPajakSettingService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -72,23 +74,35 @@ class BukuPajakController extends Controller
 
             $validated = $request->validate([
                 'tanggal_lapor' => 'required|date',
-                'kode_masa_pajak' => 'required|string',
+                'disable_kode_masa_pajak' => 'nullable|boolean',
+                'kode_masa_pajak' => 'required_unless:disable_kode_masa_pajak,true,1|nullable|string|max:50',
                 'ntpn' => 'required|string|max:16|min:16',
             ], [
                 'ntpn.required' => 'NTPN wajib diisi',
                 'ntpn.max' => 'NTPN harus 16 digit',
                 'ntpn.min' => 'NTPN harus 16 digit',
-                'kode_masa_pajak.required' => 'Kode masa pajak wajib diisi',
+                'kode_masa_pajak.required_unless' => 'Kode masa pajak wajib diisi',
                 'tanggal_lapor.required' => 'Tanggal lapor wajib diisi',
                 'tanggal_lapor.date' => 'Format tanggal tidak valid',
             ]);
+
+            $disableKodeMasa = $request->boolean('disable_kode_masa_pajak');
+            $kodeMasaPajak = $disableKodeMasa
+                ? '-'
+                : trim((string) ($validated['kode_masa_pajak'] ?? ''));
+
+            if (! $disableKodeMasa && $kodeMasaPajak === '') {
+                throw ValidationException::withMessages([
+                    'kode_masa_pajak' => ['Kode masa pajak wajib diisi'],
+                ]);
+            }
 
             $bku = ($this->BukuKasUmum)::findOrFail($id);
 
             // Update data pajak
             $bku->update([
                 'tanggal_lapor' => $validated['tanggal_lapor'],
-                'kode_masa_pajak' => $validated['kode_masa_pajak'],
+                'kode_masa_pajak' => $kodeMasaPajak,
                 'ntpn' => $validated['ntpn'],
             ]);
 
@@ -180,8 +194,12 @@ class BukuPajakController extends Controller
                     'sekolah' => $penganggaran->sekolah,
                     'kepala_sekolah' => $penganggaran->kepala_sekolah,
                     'nip_kepala_sekolah' => $penganggaran->nip_kepala_sekolah,
+                    'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                    'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                     'bendahara' => $penganggaran->bendahara,
                     'nip_bendahara' => $penganggaran->nip_bendahara,
+                    'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                    'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
                     'tanggal_penutupan' => $tanggalTutup->locale('id')->translatedFormat('d F Y'),
                 ],
             ]);
@@ -305,10 +323,14 @@ class BukuPajakController extends Controller
                     'kepala_sekolah' => [
                         'nama' => $penganggaran->kepala_sekolah ?? $penganggaran->sekolah->nama_kepala_sekolah,
                         'nip' => $penganggaran->nip_kepala_sekolah ?? $penganggaran->sekolah->nip_kepala_sekolah,
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                     ],
                     'bendahara' => [
                         'nama' => $penganggaran->bendahara ?? $penganggaran->sekolah->nama_bendahara,
                         'nip' => $penganggaran->nip_bendahara ?? $penganggaran->sekolah->nip_bendahara,
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
                     ],
                     'formatAkhirBulanLengkapHari' => $tanggalTutup->locale('id')->translatedFormat('d F Y'),
                 ];
@@ -319,6 +341,7 @@ class BukuPajakController extends Controller
                 'paperSize' => $paperSize,
                 'orientation' => $orientation,
                 'fontSize' => $fontSize,
+                'sumberDana' => VariantConfig::title($this->variant),
             ]);
             $pdf->setPaper(
                 PdfPaperHelper::resolvePaper($paperSize, 'F4'),
@@ -427,16 +450,20 @@ class BukuPajakController extends Controller
                     'kepala_sekolah' => [
                         'nama' => $penganggaran->kepala_sekolah ?? $penganggaran->sekolah->nama_kepala_sekolah,
                         'nip' => $penganggaran->nip_kepala_sekolah ?? $penganggaran->sekolah->nip_kepala_sekolah,
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                     ],
                     'bendahara' => [
                         'nama' => $penganggaran->bendahara ?? $penganggaran->sekolah->nama_bendahara,
                         'nip' => $penganggaran->nip_bendahara ?? $penganggaran->sekolah->nip_bendahara,
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                        'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
                     ],
                     'formatAkhirBulanLengkapHari' => $tanggalTutup->locale('id')->translatedFormat('d F Y'),
                 ];
             }
 
-            return Excel::download(new BkpPajakExport($reportData), "BKP_Pajak_{$bulan}_{$tahun}.xlsx");
+            return Excel::download(new BkpPajakExport($reportData, VariantConfig::title($this->variant)), "BKP_Pajak_{$bulan}_{$tahun}.xlsx");
 
         } catch (\Exception $e) {
             Log::error('Error generating BKP Pajak Excel: '.$e->getMessage());
@@ -509,16 +536,17 @@ class BukuPajakController extends Controller
             ->get();
 
         // 2. Setor Pajak (Pengeluaran)
+        $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
         $bkuPajakDisetor = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-            ->whereMonth('tanggal_lapor', $bulanAngka)
-            ->whereYear('tanggal_lapor', $tahun)
+            ->whereMonth($setorDateCol, $bulanAngka)
+            ->whereYear($setorDateCol, $tahun)
             ->whereNotNull('ntpn')
             ->where(function ($query) {
                 $query->where('total_pajak', '>', 0)
                     ->orWhere('total_pajak_daerah', '>', 0);
             })
             ->with(['kodeKegiatan', 'rekeningBelanja'])
-            ->orderBy('tanggal_lapor', 'asc')
+            ->orderBy($setorDateCol, 'asc')
             ->get();
 
         $pajakRows = [];
@@ -639,7 +667,7 @@ class BukuPajakController extends Controller
 
                 $pajakRows[] = [
                     'transaksi' => $transaksi,
-                    'tanggal' => $transaksi->tanggal_lapor,
+                    'tanggal' => $transaksi->{$setorDateCol},
                     'no_kode' => $transaksi->rekeningBelanja->kode_rekening ?? '-',
                     'no_buku' => $transaksi->ntpn ?? $noBuktiFallback,
                     'uraian' => $uraianPusat,
@@ -657,7 +685,7 @@ class BukuPajakController extends Controller
 
                 $pajakRows[] = [
                     'transaksi' => $transaksi,
-                    'tanggal' => $transaksi->tanggal_lapor,
+                    'tanggal' => $transaksi->{$setorDateCol},
                     'no_kode' => $transaksi->rekeningBelanja->kode_rekening ?? '-',
                     'no_buku' => '-',
                     'uraian' => $uraianDaerah,

@@ -182,13 +182,13 @@
                     Bendahara {{ $sumberDana ?? 'BOSP Reguler' }}
                     <div class="signature-space"></div>
                     <span class="text-bold uppercase">{{ $report['namaBendahara'] ?? '.........................' }}</span><br>
-                    NIP. {{ $report['nipBendahara'] ?? '.........................' }}
+                    {{ $report['jenisNipBendahara'] ?? 'NIP' }}. {{ $report['nipBendahara'] ?? '.........................' }}
                 </td>
                 <td width="50%">
                     Kepala Sekolah
                     <div class="signature-space"></div>
                     <span class="text-bold uppercase">{{ $report['namaKepalaSekolah'] ?? '.........................' }}</span><br>
-                    NIP. {{ $report['nipKepalaSekolah'] ?? '.........................' }}
+                    {{ $report['jenisNipKepalaSekolah'] ?? 'NIP' }}. {{ $report['nipKepalaSekolah'] ?? '.........................' }}
                 </td>
             </tr>
         </table>

@@ -33,6 +33,7 @@ import SatuanCombobox from '@/Components/Rkas/SatuanCombobox';
 import { ActivePergeseranSession, PendingPergeseranSession, PergeseranCategoryKey, sumRkasItemsTotal } from '@/Components/Rkas/pergeseranTypes';
 import { useArkasSyncState } from '@/Hooks/useArkasSyncState';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 import { AlertTriangle, ArrowLeft, ArrowLeftRight, CheckCircle2, Clock, MessageSquare } from 'lucide-react';
 
 interface Option {
@@ -115,6 +116,7 @@ interface Props extends Record<string, unknown> {
     pendingPergeseran?: PendingPergeseranSession | null;
     hasKepalaSekolahApprover?: boolean;
     pergeseranHistoryCount?: number;
+    variant?: string;
     routePrefix?: string;
     flash?: {
         success?: string | null;
@@ -124,14 +126,15 @@ interface Props extends Record<string, unknown> {
     };
 }
 
-export default function Index({ auth, anggaran, items, months, kegiatanOptions, rekeningOptions, satuanOptions = [], activePergeseran = null, pendingPergeseran = null, hasKepalaSekolahApprover = false, pergeseranHistoryCount = 0, routePrefix = '', flash }: PageProps<Props>) {
+export default function Index({ auth, anggaran, items, months, kegiatanOptions, rekeningOptions, satuanOptions = [], activePergeseran = null, pendingPergeseran = null, hasKepalaSekolahApprover = false, pergeseranHistoryCount = 0, variant = 'reguler', routePrefix = '', flash }: PageProps<Props>) {
     const vRoute = useVariantRoute();
-    const isKepalaSekolah = Boolean(auth?.user?.is_kepala_sekolah || auth?.user?.role === 'kepala_sekolah');
-    const canApproveRkas = Boolean(auth?.permissions?.abilities?.rkas_approve);
-    const hasPenganggaranWrite = auth?.permissions?.modules
-        ? auth.permissions.modules.penganggaran === 'write'
-        : Boolean(auth?.user?.is_bendahara);
-    const canWriteRkas = Boolean(!isKepalaSekolah && hasPenganggaranWrite);
+    const { canWrite: canWriteModule, canAbility } = usePermission();
+    const hasPenganggaranWrite = canWriteModule('penganggaran');
+    const canReviewRkas = canAbility('rkas_review');
+    const canApproveRkas = canAbility('rkas_approve');
+    const canAiExecutiveReview = canReviewRkas || hasPenganggaranWrite;
+    const isKepalaSekolah = canReviewRkas || canApproveRkas;
+    const canWriteRkas = hasPenganggaranWrite;
     const [localItems, setLocalItems] = useState<RkasItem[]>(items);
     const [reviewItem, setReviewItem] = useState<RkasItem | null>(null);
     const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
@@ -144,7 +147,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
     const isMutationLocked = isPendingPergeseran || isPendingRkasApproval;
 
     const handleStartPergeseran = () => {
-        if (isKepalaSekolah || isStartingPergeseran || isPergeseranActive || isMutationLocked) return;
+        if (!hasPenganggaranWrite || isStartingPergeseran || isPergeseranActive || isMutationLocked) return;
         setIsStartingPergeseran(true);
         router.post(
             vRoute('rkas-perubahan.pergeseran.start', anggaran.id),
@@ -204,6 +207,9 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
 
     // Pull ARKAS State & Handler
     const [showArkasUraian, setShowArkasUraian] = useState<boolean>(false);
+    const [selectedArkasAnggaranId, setSelectedArkasAnggaranId] = useState<string | null>(null);
+    const [isReloadingArkasPreview, setIsReloadingArkasPreview] = useState<boolean>(false);
+    const [includeTahap1Arkas, setIncludeTahap1Arkas] = useState<boolean>(false);
     const {
         isArkasModalOpen,
         setIsArkasModalOpen,
@@ -229,13 +235,41 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
         setSearchQuery,
     });
 
-    const handleCheckArkas = async () => {
-        setIsCheckingArkas(true);
+    const handleCheckArkas = async (opts?: {
+        idAnggaran?: string | null;
+        preferPergeseran?: boolean;
+        includeTahap1?: boolean;
+        keepModalOpen?: boolean;
+    }) => {
+        const keepModalOpen = Boolean(opts?.keepModalOpen);
+        const nextIncludeTahap1 = opts?.includeTahap1 ?? includeTahap1Arkas;
+        if (keepModalOpen) {
+            setIsReloadingArkasPreview(true);
+        } else {
+            setIsCheckingArkas(true);
+        }
+
         try {
-            const response = await axios.get(route(`${routePrefix || ''}rkas-perubahan.check-arkas`, anggaran.id));
+            const params: Record<string, string | number | boolean> = {};
+            const targetId =
+                opts?.idAnggaran !== undefined ? opts.idAnggaran : (keepModalOpen ? selectedArkasAnggaranId : null);
+            if (targetId) {
+                params.id_anggaran = targetId;
+            } else if (opts?.preferPergeseran ?? isPergeseranActive) {
+                params.prefer_pergeseran = 1;
+            }
+            if (nextIncludeTahap1) {
+                params.include_tahap1 = 1;
+            }
+
+            const response = await axios.get(
+                route(`${routePrefix || ''}rkas-perubahan.check-arkas`, anggaran.id),
+                { params },
+            );
             if (response.data.status === 'success') {
                 if (response.data.exists) {
                     setArkasPreviewData(response.data);
+                    setSelectedArkasAnggaranId(response.data.selected_id_anggaran ?? null);
                     setIsArkasModalOpen(true);
                 } else {
                     setAlertMessage(response.data.message || `Tidak ditemukan data RKAS Perubahan yang disetujui di ARKAS untuk tahun ${anggaran.tahun}.`);
@@ -250,6 +284,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
             setIsAlertModalOpen(true);
         } finally {
             setIsCheckingArkas(false);
+            setIsReloadingArkasPreview(false);
         }
     };
 
@@ -258,22 +293,31 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
     const confirmPullArkas = (mode: 'reconcile' | 'match_only' = 'reconcile') => {
         setPullArkasMode(mode);
         setIsPullingArkas(true);
-        router.post(route(`${routePrefix || ''}rkas-perubahan.pull-arkas`, anggaran.id), { mode }, {
-            onSuccess: () => {
-                setIsArkasModalOpen(false);
+        router.post(
+            route(`${routePrefix || ''}rkas-perubahan.pull-arkas`, anggaran.id),
+            {
+                mode,
+                ...(selectedArkasAnggaranId ? { id_anggaran: selectedArkasAnggaranId } : {}),
+                ...(isPergeseranActive ? { prefer_pergeseran: true } : {}),
+                ...(includeTahap1Arkas ? { include_tahap1: true } : {}),
             },
-            onError: (errors) => {
-                const errMsg = errors.message || Object.values(errors)[0];
-                if (errMsg) {
-                    setAlertMessage(String(errMsg));
-                    setIsAlertModalOpen(true);
-                }
+            {
+                onSuccess: () => {
+                    setIsArkasModalOpen(false);
+                },
+                onError: (errors) => {
+                    const errMsg = errors.message || Object.values(errors)[0];
+                    if (errMsg) {
+                        setAlertMessage(String(errMsg));
+                        setIsAlertModalOpen(true);
+                    }
+                },
+                onFinish: () => {
+                    setIsPullingArkas(false);
+                    setPullArkasMode(null);
+                },
             },
-            onFinish: () => {
-                setIsPullingArkas(false);
-                setPullArkasMode(null);
-            }
-        });
+        );
     };
 
     // Logs State
@@ -474,6 +518,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
     };
 
     const handleSisip = async (id: number) => {
+        if (!hasPenganggaranWrite) return;
         try {
             // For Sisip, we might still fetch basic info but clear allocation
             const response = await axios.get(route(`${routePrefix}rkas-perubahan.edit`, id));
@@ -500,7 +545,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
     };
 
     const handleDeleteGroup = () => {
-        if (!editId) return;
+        if (!hasPenganggaranWrite || !editId) return;
 
         // Validasi instan: jika ada bulan yang sudah dibelanjakan
         const hasSpent = data.alokasi.some(a => (a.spent || 0) > 0);
@@ -706,7 +751,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                     subtitle={`${anggaran.sumber_dana} · Tahun Anggaran ${anggaran.tahun}`}
                     actions={
                         <>
-                            {!isKepalaSekolah && (
+                            {hasPenganggaranWrite && (
                                 <>
                                     <PrimaryButton
                                         disabled={isMutationLocked}
@@ -779,6 +824,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                 {/* Baris 2: Strip Tombol Utilitas & Riwayat */}
                 <RkasSecondaryActionBar
                     isPergeseranActive={isPergeseranActive || isMutationLocked}
+                    isArkasLocked={isMutationLocked}
                     lockReason={
                         isPendingRkasApproval
                             ? 'Pengajuan RKAS Perubahan sedang menunggu pengesahan Kepala Sekolah'
@@ -786,12 +832,18 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                               ? 'Pergeseran sedang menunggu pengesahan Kepala Sekolah'
                               : 'Selesaikan atau batalkan sesi Pergeseran terlebih dahulu'
                     }
+                    arkasLockReason={
+                        isPendingRkasApproval
+                            ? 'Pengajuan RKAS Perubahan sedang menunggu pengesahan Kepala Sekolah'
+                            : 'Pergeseran sedang menunggu pengesahan Kepala Sekolah'
+                    }
                     pergeseranHistoryCount={pergeseranHistoryCount}
                     onOpenPergeseranHistory={() => setIsPergeseranHistoryOpen(true)}
                     onOpenAiReview={() => setIsAiReviewOpen(true)}
-                    showArkasSync={!isKepalaSekolah}
+                    showAiReview={canAiExecutiveReview}
+                    showArkasSync={variant !== 'bosda' && hasPenganggaranWrite}
                     isCheckingArkas={isCheckingArkas}
-                    onCheckArkas={handleCheckArkas}
+                    onCheckArkas={() => handleCheckArkas({ preferPergeseran: isPergeseranActive })}
                     onShowLogs={handleShowLogs}
                 />
 
@@ -801,8 +853,11 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                     items={localItems}
                     submitUrl={vRoute('rkas-perubahan.pergeseran.submit', anggaran.id)}
                     cancelUrl={vRoute('rkas-perubahan.pergeseran.cancel', anggaran.id)}
-                    isReadOnly={isKepalaSekolah}
+                    isReadOnly={!hasPenganggaranWrite}
                     hasKepalaSekolahApprover={hasKepalaSekolahApprover}
+                    showArkasPull={variant !== 'bosda' && hasPenganggaranWrite}
+                    isCheckingArkas={isCheckingArkas}
+                    onPullArkasPergeseran={() => handleCheckArkas({ preferPergeseran: true })}
                     onErrorMessage={(msg) => {
                         setAlertMessage(msg);
                         setIsAlertModalOpen(true);
@@ -883,12 +938,13 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                             </div>
                         </div>
 
-                        {/* Strip Ringkas Pagu BOSP, Tahap 1, Tahap 2 & Dianggarkan (permanen di header tabs bulan) */}
+                        {/* Strip Ringkas Pagu BOSP/BOSDA, Tahap 1, Tahap 2 & Dianggarkan (permanen di header tabs bulan) */}
                         <RkasCompactBudgetStrip
                             tahun={anggaran.tahun}
                             paguTotal={anggaran.pagu_total}
                             tahap1={anggaran.tahap_1}
                             tahap2={anggaran.tahap_2}
+                            sumberDanaLabel={variant === 'bosda' ? 'BOSDA' : 'BOSP'}
                             dianggarkanTotal={dianggarkanTotal}
                         />
 
@@ -1007,9 +1063,9 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                 const textClass = isBelanja ? '!text-slate-400 dark:!text-slate-500' : '';
                                                 const boldTextClass = isBelanja ? '!text-slate-400 dark:!text-slate-500' : '!text-slate-900 dark:!text-white';
                                                 const showReviewBadge = Boolean(
-                                                    item.review && (isKepalaSekolah || item.review.status !== 'disetujui'),
+                                                    item.review && (canReviewRkas || item.review.status !== 'disetujui'),
                                                 );
-                                                const showReviewAction = isKepalaSekolah
+                                                const showReviewAction = canReviewRkas
                                                     ? !isBelanja || Boolean(item.review)
                                                     : Boolean(item.review);
 
@@ -1140,10 +1196,10 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                                                 className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-[11.5px] font-semibold text-slate-600 transition hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5"
                                                                             >
                                                                                 <MessageSquare className="h-4 w-4 text-brand-500" />
-                                                                                {isKepalaSekolah ? 'Telaah / Komentar' : 'Catatan Kepsek'}
+                                                                                {canReviewRkas ? 'Telaah / Komentar' : 'Catatan Kepsek'}
                                                                             </button>
                                                                         )}
-                                                                        {!isKepalaSekolah && !isBelanja && !isMutationLocked && (
+                                                                        {hasPenganggaranWrite && !isBelanja && !isMutationLocked && (
                                                                             <button
                                                                                 type="button"
                                                                                 onClick={(e) => {
@@ -1174,7 +1230,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                                                                             </svg>
                                                                             Detail
                                                                         </button>
-                                                                        {!isKepalaSekolah && !isBelanja && !isMutationLocked && (
+                                                                        {hasPenganggaranWrite && !isBelanja && !isMutationLocked && (
                                                                             <Dropdown.Link as="button" href="#" onClick={(e) => {
                                                                                 e.preventDefault();
                                                                                 handleSisip(item.id);
@@ -1836,7 +1892,21 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                 scope="perubahan"
                 previewData={arkasPreviewData}
                 isPulling={isPullingArkas}
+                isReloadingPreview={isReloadingArkasPreview}
                 pullMode={pullArkasMode}
+                isPergeseranActive={isPergeseranActive}
+                includeTahap1={includeTahap1Arkas}
+                onChangeVersion={(idAnggaran) =>
+                    handleCheckArkas({ idAnggaran, keepModalOpen: true })
+                }
+                onToggleIncludeTahap1={(include) => {
+                    setIncludeTahap1Arkas(include);
+                    handleCheckArkas({
+                        idAnggaran: selectedArkasAnggaranId,
+                        includeTahap1: include,
+                        keepModalOpen: true,
+                    });
+                }}
                 onClose={() => setIsArkasModalOpen(false)}
                 onConfirmPull={confirmPullArkas}
             />
@@ -1847,13 +1917,15 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                 onClose={() => setIsReviewModalOpen(false)}
                 item={reviewItem}
                 routePrefix={routePrefix}
-                isKepalaSekolah={isKepalaSekolah}
+                isKepalaSekolah={canReviewRkas}
+                canReview={canReviewRkas}
+                canWrite={canWriteRkas}
                 onSuccess={handleReviewSuccess}
             />
 
             {/* Modal Telaah Cerdas AI Eksekutif */}
             <RkasAiReviewModal
-                show={isAiReviewOpen}
+                show={canAiExecutiveReview && isAiReviewOpen}
                 onClose={() => setIsAiReviewOpen(false)}
                 anggaranId={anggaran.id}
                 isPerubahan={true}

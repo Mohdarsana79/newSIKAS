@@ -61,6 +61,7 @@ interface Props {
     initialPeriodeKey?: string;
     hasApiKey: boolean;
     initialAuditData?: AuditData | null;
+    canRunAudit?: boolean;
     onAuditCompleted?: (audit: AuditData, tabType: string) => void;
 }
 
@@ -102,6 +103,7 @@ export default function BkuAuditModal({
     initialPeriodeKey,
     hasApiKey,
     initialAuditData,
+    canRunAudit = true,
     onAuditCompleted,
 }: Props) {
     const vroute = useVariantRoute();
@@ -218,6 +220,7 @@ export default function BkuAuditModal({
     }, [loading]);
 
     const handleRunAudit = async (forceRefresh = false) => {
+        if (!canRunAudit) return;
         setLoading(true);
         setErrorMessage(null);
 
@@ -496,13 +499,17 @@ export default function BkuAuditModal({
                                     Siap Melakukan Pra-Audit {tabTitle}
                                 </h4>
                                 <p className="mx-auto max-w-md text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                                    Memindai pembukuan pada <strong className="text-slate-900 dark:text-white">{periodeLabel}</strong> untuk mengidentifikasi potensi catatan kepatuhan sebelum pelaporan resmi.
+                                    {canRunAudit
+                                        ? <>Memindai pembukuan pada <strong className="text-slate-900 dark:text-white">{periodeLabel}</strong> untuk mengidentifikasi potensi catatan kepatuhan sebelum pelaporan resmi.</>
+                                        : <>Belum ada hasil Pra-Audit AI tersimpan untuk <strong className="text-slate-900 dark:text-white">{periodeLabel}</strong>.</>}
                                 </p>
                             </div>
-                            <PrimaryButton type="button" onClick={() => handleRunAudit(false)}>
-                                <Sparkles className="h-4 w-4" />
-                                Mulai Pra-Audit Forensik Sekarang
-                            </PrimaryButton>
+                            {canRunAudit && (
+                                <PrimaryButton type="button" onClick={() => handleRunAudit(false)}>
+                                    <Sparkles className="h-4 w-4" />
+                                    Mulai Pra-Audit Forensik Sekarang
+                                </PrimaryButton>
+                            )}
                         </div>
                     )}
 
@@ -770,7 +777,7 @@ export default function BkuAuditModal({
                 {/* Footer Modal Actions */}
                 <div className="relative flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-6 py-4 dark:border-white/10">
                     <div>
-                        {auditData && !loading && (
+                        {canRunAudit && auditData && !loading && (
                             <SecondaryButton
                                 type="button"
                                 onClick={() => handleRunAudit(true)}

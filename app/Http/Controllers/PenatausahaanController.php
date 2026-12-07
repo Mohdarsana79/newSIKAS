@@ -56,10 +56,30 @@ class PenatausahaanController extends Controller
 
         // Siapkan data status untuk setiap tahun
         $statusPerTahun = [];
+        $tahap1 = VariantConfig::sumberDanaTahap1($this->variant);
         $tahap2 = VariantConfig::sumberDanaTahap2($this->variant);
         foreach ($penganggaranList as $penganggaran) {
             $statusPerTahun[$penganggaran->tahun_anggaran] = $penganggaran->getBulanStatus();
-            $penganggaran->has_tahap_2 = $tahap2 ? $penganggaran->penerimaanDanas->contains('sumber_dana', $tahap2) : true;
+
+            if (! $tahap2) {
+                $penganggaran->has_tahap_2 = true;
+
+                continue;
+            }
+
+            $hasTahap2Record = $penganggaran->penerimaanDanas->contains('sumber_dana', $tahap2);
+            $totalDanaTercatat = $penganggaran->penerimaanDanas->sum(function ($pd) use ($tahap1) {
+                $dana = (float) ($pd->jumlah_dana ?? 0);
+                $saldoAwal = ($tahap1 !== null && $pd->sumber_dana === $tahap1)
+                    ? (float) ($pd->saldo_awal ?? 0)
+                    : 0.0;
+
+                return $dana + $saldoAwal;
+            });
+            $pagu = (float) ($penganggaran->pagu_anggaran ?? 0);
+            $isPaguTerpenuhi = $pagu > 0 && ($totalDanaTercatat + 0.01) >= $pagu;
+
+            $penganggaran->has_tahap_2 = $hasTahap2Record || $isPaguTerpenuhi;
         }
 
         return $this->renderVariant('Penatausahaan/Index', [
@@ -153,6 +173,7 @@ class PenatausahaanController extends Controller
         return Inertia::render(VariantConfig::pagePrefix($var).$component, array_merge($props, [
             'variant' => $var,
             'routePrefix' => VariantConfig::routePrefix($var),
+            'supportsArkas' => VariantConfig::supportsArkas($var),
             'sumberDanaOptions' => VariantConfig::sumberDanaOptions($var),
             'sumberDanaTahap1' => VariantConfig::sumberDanaTahap1($var),
             'sumberDanaTahap2' => VariantConfig::sumberDanaTahap2($var),

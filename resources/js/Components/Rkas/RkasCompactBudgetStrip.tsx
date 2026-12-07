@@ -1,6 +1,7 @@
 import { formatRupiahId } from '@/Components/Rkas/pergeseranTypes';
 
 interface TahapSummary {
+    periode?: string;
     persen: string;
     sisa: string;
 }
@@ -10,14 +11,15 @@ interface RkasCompactBudgetStripProps {
     paguTotal: string;
     tahap1: TahapSummary;
     tahap2: TahapSummary;
+    sumberDanaLabel?: string;
     dianggarkanTotal: number;
 }
 
 /**
  * Mengonversi persentase tahap (format PHP `number_format(..., 2) . '%'`, mis. "50.00%" terhadap pagu tahunan)
- * menjadi lebar progress bar 0..100% terhadap kapasitas 1 semester (50% pagu tahunan = 100% bar tahap).
+ * menjadi lebar progress bar 0..100% terhadap setengah pagu (target 50% per tahap).
  */
-function parseSemesterProgress(raw: string): { width: number; isOver: boolean } {
+function parseTahapProgress(raw: string): { width: number; isOver: boolean } {
     const cleaned = String(raw || '0')
         .replace(/,/g, '')
         .replace(/[^0-9.-]/g, '');
@@ -31,7 +33,7 @@ function parseSemesterProgress(raw: string): { width: number; isOver: boolean } 
 }
 
 /**
- * Strip ringkas permanen Pagu BOSP, Tahap 1, Tahap 2, dan Dianggarkan tanpa card
+ * Strip ringkas permanen Pagu BOSP/BOSDA, Tahap 1, Tahap 2, dan Dianggarkan tanpa card
  * pada header tabs bulan halaman RKAS & RKAS Perubahan agar tidak memakan ruang vertikal.
  */
 export default function RkasCompactBudgetStrip({
@@ -39,6 +41,7 @@ export default function RkasCompactBudgetStrip({
     paguTotal,
     tahap1,
     tahap2,
+    sumberDanaLabel = 'BOSP',
     dianggarkanTotal,
 }: RkasCompactBudgetStripProps) {
     const tahapMetrics = [
@@ -64,13 +67,13 @@ export default function RkasCompactBudgetStrip({
 
     return (
         <div className="mt-3 grid grid-cols-1 divide-y divide-slate-200/80 border-y border-slate-200/80 py-2.5 dark:divide-white/10 dark:border-white/10 sm:grid-cols-2 sm:gap-x-4 sm:gap-y-2.5 sm:divide-y-0 lg:grid-cols-4 lg:gap-0 lg:divide-x">
-            {/* 1. Pagu Dana BOSP */}
+            {/* 1. Pagu Dana */}
             <div className="flex items-center justify-between gap-2 py-1.5 sm:py-0 lg:px-3 lg:first:pl-0">
                 <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                         <span className="h-2 w-2 shrink-0 rounded-full bg-brand-500" />
                         <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                            Pagu BOSP {tahun}
+                            Pagu {sumberDanaLabel} {tahun}
                         </span>
                     </div>
                     <p className="mt-0.5 truncate text-sikas-num text-[13.5px] font-extrabold text-slate-900 dark:text-white">
@@ -81,7 +84,7 @@ export default function RkasCompactBudgetStrip({
 
             {/* 2 & 3. Anggaran Tahap 1 & Tahap 2 */}
             {tahapMetrics.map((metric) => {
-                const { width, isOver } = parseSemesterProgress(metric.data.persen);
+                const { width, isOver } = parseTahapProgress(metric.data.persen);
                 return (
                     <div key={metric.key} className="py-1.5 sm:py-0 lg:px-3">
                         <div className="flex items-center justify-between gap-2">

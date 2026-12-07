@@ -71,6 +71,7 @@ const VARIANT_CHIP_STYLE: Record<string, string> = {
     kinerja: 'bg-pastel-sky text-sky-700 dark:bg-sky-500/15 dark:text-sky-300',
     silpa: 'bg-pastel-amber text-amber-700 dark:bg-amber-400/15 dark:text-amber-300',
     kinerja_silpa: 'bg-pastel-mint text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
+    bosda: 'bg-teal-100 text-teal-800 dark:bg-teal-500/15 dark:text-teal-300',
 };
 
 const ICON_TONE_STYLE: Record<UnifiedNotificationItem['tone'], string> = {

@@ -2,6 +2,7 @@ import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, useForm, router, usePage } from '@inertiajs/react';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 
 import Modal from '@/Components/Modal';
 import InputLabel from '@/Components/InputLabel';
@@ -12,8 +13,6 @@ import InputError from '@/Components/InputError';
 import DatePicker from '@/Components/DatePicker';
 import { format } from 'date-fns';
 import axios from 'axios';
-import ArkasDiagnosticModal from '@/Components/Ai/ArkasDiagnosticModal';
-import { Brain } from 'lucide-react';
 import PillTabs from '@/Components/ui/PillTabs';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
@@ -43,12 +42,25 @@ interface ArkasPenerimaanItem {
     already_recorded: boolean;
 }
 
+interface ArkasZeroStageItem {
+    tahap: number | null;
+    sumber_dana: string;
+    tanggal_terima: string;
+    jumlah_dana: number;
+    uraian: string;
+    note: string;
+}
+
 interface ArkasPenerimaanResponse {
     status: 'success' | 'error';
     exists?: boolean;
     tahun?: number;
     sumber_dana_label?: string;
+    saldo_awal?: number;
+    tanggal_saldo_awal?: string | null;
     items?: ArkasPenerimaanItem[];
+    zero_amount_stages?: ArkasZeroStageItem[];
+    info_notes?: string[];
     message?: string | null;
 }
 
@@ -62,22 +74,18 @@ function formatRupiahTextInput(amount: number): string {
 }
 
 export default function Index({ tahunList, penganggaranList, statusPerTahun, tahun }: any) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('penatausahaan');
     const vroute = useVariantRoute();
     const pageProps = usePage<any>().props;
     const routePrefix = pageProps.routePrefix || '';
-    const sumberDanaOptions: string[] = pageProps.sumberDanaOptions || [];
-    const sumberDanaTahap1: string | null = pageProps.sumberDanaTahap1 || null;
-    const sumberDanaTahap2: string | null =
-        pageProps.sumberDanaTahap2 !== undefined
-            ? pageProps.sumberDanaTahap2
-            : sumberDanaOptions.length >= 2
-              ? sumberDanaOptions[1]
-              : null;
+    const supportsArkas: boolean = pageProps.supportsArkas ?? routePrefix !== 'bosda-';
     
     let activeTab = 'BOSP Reguler';
     if (routePrefix === 'silpa-') activeTab = 'SiLPA BOSP Reguler';
     else if (routePrefix === 'kinerja-') activeTab = 'BOSP Kinerja';
     else if (routePrefix === 'kinerja-silpa-') activeTab = 'SiLPA BOSP Kinerja';
+    else if (routePrefix === 'bosda-') activeTab = 'BOS Daerah';
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [showCreateForm, setShowCreateForm] = useState(false);
     const [penerimaanData, setPenerimaanData] = useState<PenerimaanRecord[]>([]);
@@ -90,55 +98,6 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
     const [arkasPenerimaanResult, setArkasPenerimaanResult] = useState<ArkasPenerimaanResponse | null>(null);
     const [arkasPenerimaanFeedback, setArkasPenerimaanFeedback] = useState<ArkasPenerimaanFeedback | null>(null);
     const arkasPenerimaanAbortRef = useRef<AbortController | null>(null);
-
-    // ARKAS BKU Pull States
-    const [isArkasBkuModalOpen, setIsArkasBkuModalOpen] = useState(false);
-    const [arkasBkuLoading, setArkasBkuLoading] = useState(false);
-    const [arkasBkuData, setArkasBkuData] = useState<any>(null);
-    const [arkasBkuYear, setArkasBkuYear] = useState<any>(null);
-    const [arkasBkuPenganggaranId, setArkasBkuPenganggaranId] = useState<any>(null);
-    const [isOverwriteChecked, setIsOverwriteChecked] = useState(false);
-    const [pullingBku, setPullingBku] = useState(false);
-    const [isArkasAiModalOpen, setIsArkasAiModalOpen] = useState(false);
-
-    const handleOpenArkasBkuModal = async (penganggaranId: any, tahunAnggaran: any) => {
-        setArkasBkuPenganggaranId(penganggaranId);
-        setArkasBkuYear(tahunAnggaran);
-        setIsArkasBkuModalOpen(true);
-        setArkasBkuLoading(true);
-        setArkasBkuData(null);
-        setIsOverwriteChecked(false);
-
-        try {
-            const response = await axios.get(vroute('penatausahaan.check-arkas-bku', penganggaranId));
-            setArkasBkuData(response.data);
-        } catch (error: any) {
-            console.error("Error checking ARKAS BKU:", error);
-            setArkasBkuData({
-                status: 'error',
-                message: error.response?.data?.message || 'Gagal memeriksa database ARKAS.'
-            });
-        } finally {
-            setArkasBkuLoading(false);
-        }
-    };
-
-    const handleExecutePullArkasBku = () => {
-        if (!arkasBkuPenganggaranId) return;
-        setPullingBku(true);
-        router.post(vroute('penatausahaan.pull-arkas-bku', arkasBkuPenganggaranId), {
-            overwrite: isOverwriteChecked
-        }, {
-            onSuccess: () => {
-                setIsArkasBkuModalOpen(false);
-                setPullingBku(false);
-            },
-            onError: (err) => {
-                console.error("Error pulling BKU:", err);
-                setPullingBku(false);
-            }
-        });
-    };
 
     // Form handling
     const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
@@ -183,6 +142,15 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
             setLoading(false);
         }
     };
+
+    const sumberDanaOptions: string[] = pageProps.sumberDanaOptions || [];
+    const sumberDanaTahap1: string | null = pageProps.sumberDanaTahap1 || null;
+    const sumberDanaTahap2: string | null =
+        pageProps.sumberDanaTahap2 !== undefined
+            ? pageProps.sumberDanaTahap2
+            : sumberDanaOptions.length >= 2
+              ? sumberDanaOptions[1]
+              : null;
 
     const recordedSumberDanaSet = useMemo(
         () => new Set(penerimaanData.map((item) => item.sumber_dana)),
@@ -277,9 +245,14 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                             applyArkasItemToForm(matched);
                         }
                     } else if (data.sumber_dana) {
+                        const matchedZero = (payload.zero_amount_stages ?? []).find(
+                            (it) => it.sumber_dana === data.sumber_dana,
+                        );
                         setArkasPenerimaanFeedback({
                             type: 'warning',
-                            text: `Data penerimaan untuk ${data.sumber_dana} belum ditemukan di ARKAS untuk tahun ${payload.tahun ?? tahun}.`,
+                            text:
+                                matchedZero?.note ||
+                                `Data penerimaan untuk ${data.sumber_dana} belum ditemukan di ARKAS untuk tahun ${payload.tahun ?? tahun}.`,
                         });
                     } else {
                         setArkasPenerimaanFeedback({
@@ -331,6 +304,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
     };
 
     const handleCreateClick = () => {
+        if (!canWrite) return;
         setArkasPenerimaanFeedback(null);
         setShowCreateForm(true);
         // Ensure penganggaran_id is set and clear others
@@ -357,6 +331,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
 
     const submitPenerimaan = (e: any) => {
         e.preventDefault();
+        if (!canWrite) return;
         post(vroute('penerimaan-dana.store'), {
             onSuccess: () => {
                 resetArkasPenerimaanState();
@@ -416,7 +391,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
         'BOSP Kinerja',
         'SiLPA BOSP Reguler',
         'SiLPA BOSP Kinerja',
-        'Lainnya',
+        'BOS Daerah',
     ];
 
     const months = [
@@ -452,7 +427,6 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                     setData((prev) => ({ ...prev, penganggaran_id: String(id) }));
                     fetchPenerimaanData(id);
                 }}
-                onOpenArkasBkuModal={handleOpenArkasBkuModal}
                 onValidation={() => setIsValidationOpen(true)}
             />
 
@@ -486,6 +460,8 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                     router.visit(route('silpa-penatausahaan.index'));
                                 } else if (tab === 'SiLPA BOSP Kinerja') {
                                     router.visit(route('kinerja-silpa-penatausahaan.index'));
+                                } else if (tab === 'BOS Daerah') {
+                                    router.visit(route('bosda-penatausahaan.index'));
                                 }
                             }}
                         />
@@ -596,24 +572,24 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                         <div className="space-y-3">
                             {penganggaranList && penganggaranList.length > 0 ? (
                                 penganggaranList.map((item: any) => (
-                                    <YearAccordionItem
-                                        key={item.id}
-                                        item={item}
-                                        months={months}
-                                        statusPerTahun={statusPerTahun}
-                                        activeTab={activeTab}
-                                        onValidation={() => setIsValidationOpen(true)}
-                                        onOpenArkasBkuModal={handleOpenArkasBkuModal}
-                                        onOpenModal={(id: any) => {
-                                            setCurrentPenganggaranId(id);
-                                            setIsModalOpen(true);
-                                            setShowCreateForm(false);
-                                            reset();
-                                            clearErrors();
-                                            setData((data) => ({ ...data, penganggaran_id: id }));
-                                            fetchPenerimaanData(id);
-                                        }}
-                                    />
+                                        <YearAccordionItem
+                                            key={item.id}
+                                            item={item}
+                                            months={months}
+                                            statusPerTahun={statusPerTahun}
+                                            activeTab={activeTab}
+                                            canWrite={canWrite}
+                                            onValidation={() => setIsValidationOpen(true)}
+                                            onOpenModal={(id: any) => {
+                                                setCurrentPenganggaranId(id);
+                                                setIsModalOpen(true);
+                                                setShowCreateForm(false);
+                                                reset();
+                                                clearErrors();
+                                                setData((data) => ({ ...data, penganggaran_id: id }));
+                                                fetchPenerimaanData(id);
+                                            }}
+                                        />
                                 ))
                             ) : (
                                 <EmptyState
@@ -692,6 +668,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                         {!showCreateForm ? (
                             <>
                                 {/* Bar Aksi Cek ARKAS */}
+                                {canWrite && supportsArkas && (
                                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-white/5 dark:bg-white/[0.02]">
                                     <div className="min-w-0">
                                         <p className="text-[11.5px] font-extrabold text-slate-800 dark:text-slate-100">
@@ -720,6 +697,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                         {isCheckingArkasPenerimaan ? 'Mengecek ARKAS...' : 'Cek dari ARKAS'}
                                     </button>
                                 </div>
+                                )}
 
                                 {arkasPenerimaanResult?.exists &&
                                     arkasPenerimaanResult.items &&
@@ -767,7 +745,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                                                     <span className="rounded-lg bg-emerald-50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/25">
                                                                         Sudah Tercatat
                                                                     </span>
-                                                                ) : (
+                                                                ) : canWrite ? (
                                                                     <button
                                                                         type="button"
                                                                         onClick={() => applyArkasItemToForm(arkasItem)}
@@ -775,12 +753,19 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                                                     >
                                                                         Isi ke Form
                                                                     </button>
-                                                                )}
+                                                                ) : null}
                                                             </div>
                                                         </div>
                                                     );
                                                 })}
                                             </div>
+                                            {(arkasPenerimaanResult.info_notes?.length ?? 0) > 0 && (
+                                                <div className="mt-3 space-y-1.5 rounded-xl border border-amber-200/80 bg-pastel-amber/60 px-3 py-2.5 text-[10.5px] font-medium text-amber-900 dark:border-amber-400/25 dark:bg-amber-500/10 dark:text-amber-200">
+                                                    {arkasPenerimaanResult.info_notes!.map((note, noteIdx) => (
+                                                        <p key={`zero-note-${noteIdx}`}>{note}</p>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     )}
 
@@ -832,7 +817,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                 </div>
 
                                 {/* Add Button Box / Banner Lengkap */}
-                                {shouldHideCreateButton ? (
+                                {canWrite && (shouldHideCreateButton ? (
                                     <div
                                         role="status"
                                         className="flex items-center gap-3 rounded-2xl border border-emerald-200/80 bg-emerald-50/80 px-4 py-3.5 text-emerald-800 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200"
@@ -871,7 +856,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                             </p>
                                         </div>
                                     </button>
-                                )}
+                                ))}
 
                                 <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
                                     <SecondaryButton onClick={closeModal}>Tutup</SecondaryButton>
@@ -892,24 +877,26 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                             </h3>
                                         </div>
 
-                                        <button
-                                            type="button"
-                                            onClick={() => void handleCheckArkasPenerimaan('form')}
-                                            disabled={isCheckingArkasPenerimaan || !currentPenganggaranId}
-                                            className="inline-flex items-center gap-1.5 rounded-xl border border-brand-500/25 bg-brand-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-brand-500 dark:hover:bg-brand-400"
-                                        >
-                                            {isCheckingArkasPenerimaan ? (
-                                                <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
-                                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                                                </svg>
-                                            ) : (
-                                                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
-                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.2-5.2M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
-                                                </svg>
-                                            )}
-                                            {isCheckingArkasPenerimaan ? 'Mengecek ARKAS...' : 'Cek dari ARKAS'}
-                                        </button>
+                                        {supportsArkas && (
+                                            <button
+                                                type="button"
+                                                onClick={() => void handleCheckArkasPenerimaan('form')}
+                                                disabled={isCheckingArkasPenerimaan || !currentPenganggaranId}
+                                                className="inline-flex items-center gap-1.5 rounded-xl border border-brand-500/25 bg-brand-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-brand-500 dark:hover:bg-brand-400"
+                                            >
+                                                {isCheckingArkasPenerimaan ? (
+                                                    <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+                                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                                    </svg>
+                                                ) : (
+                                                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.2-5.2M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                                                    </svg>
+                                                )}
+                                                {isCheckingArkasPenerimaan ? 'Mengecek ARKAS...' : 'Cek dari ARKAS'}
+                                            </button>
+                                        )}
                                     </div>
 
                                     <div className="space-y-3.5">
@@ -1109,212 +1096,12 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                     </div>
                 </div>
             </Modal>
-
-            {/* Modal Tarik BKU dari ARKAS (Tahunan) */}
-            <Modal show={isArkasBkuModalOpen} onClose={() => !pullingBku && setIsArkasBkuModalOpen(false)} maxWidth="2xl">
-                <div className="relative overflow-hidden bg-white dark:bg-[#15131F]">
-                    <div className="pointer-events-none absolute -right-10 -top-16 h-40 w-40 rounded-full bg-mint/10 blur-3xl" />
-                    <div className="relative flex items-start justify-between gap-3 border-b border-slate-100 px-6 py-4 dark:border-white/5">
-                        <div className="flex items-center gap-3">
-                            <IconTile tone="mint" size="lg">
-                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                </svg>
-                            </IconTile>
-                            <div className="min-w-0">
-                                <h2 className="text-[14px] font-extrabold tracking-tight text-slate-900 dark:text-white">
-                                    Tarik Buku Kas Umum (BKU) dari ARKAS
-                                </h2>
-                                <p className="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                                    Tahun Anggaran {arkasBkuYear} • {activeTab}
-                                </p>
-                            </div>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={() => !pullingBku && setIsArkasBkuModalOpen(false)}
-                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-white/5 dark:hover:text-white"
-                            aria-label="Tutup"
-                        >
-                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        </button>
-                    </div>
-
-                    <div className="px-6 py-5">
-                        {arkasBkuLoading ? (
-                            <div className="flex flex-col items-center justify-center gap-3 py-12">
-                                <div className="h-9 w-9 animate-spin rounded-full border-4 border-mint border-t-transparent"></div>
-                                <p className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">
-                                    Memeriksa data BKU di database ARKAS...
-                                </p>
-                            </div>
-                        ) : arkasBkuData?.status === 'error' || !arkasBkuData?.exists ? (
-                            <div className="py-8 text-center">
-                                <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-pastel-amber text-amber-600 dark:bg-amber-400/10 dark:text-amber-300">
-                                    <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                    </svg>
-                                </div>
-                                <h4 className="mb-1 text-[13px] font-extrabold text-slate-900 dark:text-white">
-                                    Data BKU ARKAS Tidak Ditemukan
-                                </h4>
-                                <p className="mx-auto max-w-md text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                    {arkasBkuData?.message || `Tidak ditemukan catatan transaksi BKU untuk Tahun ${arkasBkuYear} pada database ARKAS.`}
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="space-y-4">
-                                {/* Ringkasan Data ARKAS */}
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                    <div className="rounded-2xl border border-mint/20 bg-pastel-mint/60 p-3.5 dark:border-mint/20 dark:bg-mint/10">
-                                        <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-mint">Penerimaan Dana</span>
-                                        <div className="mt-1 text-sikas-num text-[13px] font-extrabold text-slate-900 dark:text-white">
-                                            {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(arkasBkuData.arkas_data.nominal_penerimaan || 0)}
-                                        </div>
-                                        <div className="mt-0.5 text-[9.5px] font-semibold text-mint dark:text-mint">
-                                            {arkasBkuData.arkas_data.total_penerimaan || 0} kali penerimaan
-                                        </div>
-                                    </div>
-                                    <div className="rounded-2xl border border-sky/20 bg-pastel-sky/60 p-3.5 dark:border-sky/20 dark:bg-sky/10">
-                                        <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-sky">Tarik Tunai</span>
-                                        <div className="mt-1 text-sikas-num text-[13px] font-extrabold text-slate-900 dark:text-white">
-                                            {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(arkasBkuData.arkas_data.nominal_penarikan || 0)}
-                                        </div>
-                                        <div className="mt-0.5 text-[9.5px] font-semibold text-sky dark:text-sky">
-                                            {arkasBkuData.arkas_data.total_penarikan || 0} transaksi tarik
-                                        </div>
-                                    </div>
-                                    <div className="rounded-2xl border border-brand-500/20 bg-pastel-lavender/60 p-3.5 dark:border-brand-400/20 dark:bg-brand-500/10">
-                                        <span className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-brand-600 dark:text-brand-300">Belanja Kas</span>
-                                        <div className="mt-1 text-sikas-num text-[13px] font-extrabold text-slate-900 dark:text-white">
-                                            {new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(arkasBkuData.arkas_data.nominal_belanja || 0)}
-                                        </div>
-                                        <div className="mt-0.5 text-[9.5px] font-semibold text-brand-600 dark:text-brand-300">
-                                            {arkasBkuData.arkas_data.total_nota_belanja || 0} nota ({arkasBkuData.arkas_data.total_item_belanja || 0} item)
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Status Tutup Buku Bulan */}
-                                {arkasBkuData.arkas_data.closed_months && arkasBkuData.arkas_data.closed_months.length > 0 && (
-                                    <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-3.5 dark:border-white/5 dark:bg-white/[0.02]">
-                                        <span className="mb-2 block text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-400 dark:text-slate-500">
-                                            Status Tutup Buku di ARKAS:
-                                        </span>
-                                        <div className="flex flex-wrap gap-1.5">
-                                            {arkasBkuData.arkas_data.closed_months.map((m: string) => (
-                                                <span key={m} className="inline-flex items-center rounded-full bg-pastel-mint px-2.5 py-1 text-[9.5px] font-extrabold text-mint dark:bg-mint/10 dark:text-mint">
-                                                    ✓ {m} Ditutup
-                                                </span>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Warning jika RKAS belum ada */}
-                                {!arkasBkuData.has_rkas && (
-                                    <div className="flex items-start gap-3 rounded-2xl border border-rose-200 bg-pastel-rose/70 p-4 dark:border-rose-400/20 dark:bg-rose-500/10">
-                                        <div className="mt-0.5 shrink-0 text-rose-600 dark:text-rose-400">
-                                            <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                            </svg>
-                                        </div>
-                                        <div className="text-[11px] font-medium text-rose-700 dark:text-rose-300">
-                                            <span className="mb-0.5 block font-extrabold">Data RKAS Belum Tersedia di newSIKAS</span>
-                                            Penarikan BKU mewajibkan RKAS di newSIKAS sudah terisi untuk mencocokkan rincian belanja. Silakan lakukan penarikan RKAS terlebih dahulu pada menu Penganggaran.
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Info Mode Sinkronisasi Aman jika sudah ada data BKU */}
-                                {arkasBkuData.has_existing_data && (
-                                    <div className="space-y-2 rounded-2xl border border-mint/30 bg-pastel-mint/70 p-4 dark:border-mint/20 dark:bg-mint/10">
-                                        <div className="flex items-start gap-3">
-                                            <div className="mt-0.5 shrink-0 text-mint">
-                                                <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                            </div>
-                                            <div className="text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                                                <span className="mb-0.5 block font-extrabold text-emerald-800 dark:text-mint">Mode Sinkronisasi Aman (Data SIKAS Terlindungi)</span>
-                                                Di newSIKAS saat ini sudah tercatat <strong>{arkasBkuData.existing_counts.total} transaksi BKU</strong> pada tahun {arkasBkuYear} (termasuk {arkasBkuData.existing_counts.belanja} belanja, {arkasBkuData.existing_counts.penerimaan} penerimaan). Bulan yang sudah terisi <strong>TIDAK akan dihapus atau ditimpa</strong> ID Transaksi maupun Uraian SIKAS-nya (hanya disandingkan dengan ID/Nota/Uraian ARKAS), sedangkan bulan yang masih kosong akan diimpor secara otomatis.
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="flex flex-col items-center justify-between gap-3 border-t border-slate-100 px-6 py-4 sm:flex-row dark:border-white/5">
-                        <button
-                            type="button"
-                            onClick={() => {
-                                setIsArkasBkuModalOpen(false);
-                                setIsArkasAiModalOpen(true);
-                            }}
-                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-2xl border border-brand-500/20 bg-pastel-lavender px-3.5 py-2.5 text-[10.5px] font-extrabold text-brand-600 transition hover:bg-brand-200/60 sm:w-auto dark:border-brand-400/20 dark:bg-brand-500/10 dark:text-brand-300 dark:hover:bg-brand-500/15"
-                        >
-                            <Brain className="h-4 w-4 text-brand-600 dark:text-brand-300" />
-                            Analisis Selisih AI (DeepSeek)
-                        </button>
-                        <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
-                            <SecondaryButton onClick={() => setIsArkasBkuModalOpen(false)} disabled={pullingBku}>
-                                Batal
-                            </SecondaryButton>
-                            {arkasBkuData?.exists && arkasBkuData?.has_rkas && (
-                                <button
-                                    onClick={handleExecutePullArkasBku}
-                                    disabled={pullingBku}
-                                    className={`inline-flex items-center justify-center rounded-2xl px-5 py-2.5 text-[11px] font-extrabold uppercase tracking-wider shadow-sm transition-all duration-150 ${
-                                        pullingBku
-                                            ? 'cursor-not-allowed bg-slate-100 text-slate-400 opacity-70 dark:bg-white/5 dark:text-slate-500'
-                                            : 'bg-lime-400 text-slate-950 shadow-lime hover:-translate-y-0.5 hover:bg-lime-300 focus:outline-none focus:ring-2 focus:ring-lime-500 focus:ring-offset-2'
-                                    }`}
-                                >
-                                    {pullingBku ? (
-                                        <>
-                                            <div className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent"></div>
-                                            Menarik BKU...
-                                        </>
-                                    ) : (
-                                        <>
-                                            <svg className="mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                            </svg>
-                                            {arkasBkuData.has_existing_data ? 'Tarik & Sandingkan BKU' : 'Tarik BKU Sekarang'}
-                                        </>
-                                    )}
-                                </button>
-                            )}
-                        </div>
-                    </div>
-                </div>
-            </Modal>
-
-            {/* Modal Diagnosa & Rekonsiliasi AI ARKAS (Tahunan) */}
-            <ArkasDiagnosticModal
-                isOpen={isArkasAiModalOpen}
-                onClose={() => {
-                    setIsArkasAiModalOpen(false);
-                    setIsArkasBkuModalOpen(true);
-                }}
-                onProceedWithAction={() => {
-                    setIsArkasAiModalOpen(false);
-                    setIsArkasBkuModalOpen(true);
-                }}
-                actionButtonLabel="Lanjutkan ke Tarik BKU"
-                tahun={arkasBkuYear || tahun || 2026}
-                scope="comprehensive"
-            />
         </AuthenticatedLayout>
     );
 }
 
 
-const YearAccordionItem = ({ item, months, statusPerTahun, activeTab, onOpenModal, onValidation, onOpenArkasBkuModal }: any) => {
+const YearAccordionItem = ({ item, months, statusPerTahun, activeTab, canWrite = true, onOpenModal, onValidation }: any) => {
     const vroute = useVariantRoute();
     const [isOpen, setIsOpen] = useState(false);
 
@@ -1359,15 +1146,6 @@ const YearAccordionItem = ({ item, months, statusPerTahun, activeTab, onOpenModa
                         <h4 className="hidden text-lg font-bold text-slate-800 dark:text-slate-100 md:block">
                         </h4>
                         <div className="flex w-full flex-wrap items-center gap-2 md:w-auto">
-                            <button
-                                onClick={() => onOpenArkasBkuModal(item.id, item.tahun_anggaran)}
-                                className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-emerald-200 bg-pastel-mint px-4 py-2.5 text-[11px] font-extrabold text-emerald-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-emerald-100 md:flex-none dark:border-emerald-400/20 dark:bg-mint/10 dark:text-emerald-300 dark:hover:bg-mint/15"
-                            >
-                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                </svg>
-                                Tarik BKU dari ARKAS
-                            </button>
                             <Link
                                 href={vroute('penatausahaan.rekapitulasi', { tahun: item.tahun_anggaran, bulan: 'januari' })}
                                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-[11px] font-extrabold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 md:flex-none dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
@@ -1382,9 +1160,13 @@ const YearAccordionItem = ({ item, months, statusPerTahun, activeTab, onOpenModa
                                 className="inline-flex flex-1 items-center justify-center gap-2 rounded-2xl bg-lime-400 px-4 py-2.5 text-[11px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300 md:flex-none"
                             >
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                    {canWrite ? (
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+                                    ) : (
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0zM2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                                    )}
                                 </svg>
-                                Tambah Penerimaan Dana
+                                {canWrite ? 'Tambah Penerimaan Dana' : 'Lihat Penerimaan'}
                             </button>
                         </div>
                     </div>

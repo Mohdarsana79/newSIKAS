@@ -158,7 +158,7 @@
                     <span class="bold uppercase" style="border-bottom: 1px solid black; padding-bottom: 2px; display: inline-block;">
                         {{ $data['penanggung_jawab']['kepala_sekolah'] ?? '.........................' }}
                     </span><br>
-                    <div style="margin-top: 5px;">NIP. {{ $data['penanggung_jawab']['nip_kepala_sekolah'] ?? '.........................' }}</div>
+                    <div style="margin-top: 5px;">{{ $data['penanggung_jawab']['jenis_nip_kepala_sekolah'] ?? 'NIP' }}. {{ $data['penanggung_jawab']['nip_kepala_sekolah'] ?? '.........................' }}</div>
                 </td>
                 <td width="20%"></td>
                 <td width="40%" class="text-center" style="vertical-align: top;">
@@ -168,7 +168,7 @@
                     <span class="bold uppercase" style="border-bottom: 1px solid black; padding-bottom: 2px; display: inline-block;">
                         {{ $data['penanggung_jawab']['bendahara'] ?? '.........................' }}
                     </span><br>
-                    <div style="margin-top: 5px;">NIP. {{ $data['penanggung_jawab']['nip_bendahara'] ?? '.........................' }}</div>
+                    <div style="margin-top: 5px;">{{ $data['penanggung_jawab']['jenis_nip_bendahara'] ?? 'NIP' }}. {{ $data['penanggung_jawab']['nip_bendahara'] ?? '.........................' }}</div>
                 </td>
             </tr>
         </table>

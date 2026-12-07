@@ -171,7 +171,7 @@ body {
         <!-- Header Information -->
         @if(isset($sekolah->kop_surat) && $sekolah->kop_surat)
             <div class="header-kop">
-                <img src="{{ public_path('storage/' . $sekolah->kop_surat) }}" alt="Kop Surat">
+                <img src="{{ \App\Services\ExternalStorageService::publicImageDataUriForPdf($sekolah->kop_surat) }}" alt="Kop Surat">
                 @include('partials.kop_border', ['border' => $sekolah->kop_border ?? 'double'])
             </div>
         @else
@@ -311,14 +311,14 @@ body {
                     Kepala Sekolah
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->kinerjaPenganggaran->kepala_sekolah ?? '-' }}</b><br>
-                    NIP. {{ $kwitansi->kinerjaPenganggaran->nip_kepala_sekolah ?? '-' }}
+                    {{ $kwitansi->kinerjaPenganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $kwitansi->kinerjaPenganggaran->nip_kepala_sekolah ?? '-' }}
                 </td>
                 <td>
                     {{ $tanggalLunas ?? '-' }}<br>
                     Bendahara {{ $sumberDana ?? 'BOSP Reguler' }}
                     <br><br><br><br><br><br>
                     <b>{{ $kwitansi->kinerjaPenganggaran->bendahara ?? '-' }}</b><br>
-                    NIP. {{ $kwitansi->kinerjaPenganggaran->nip_bendahara ?? '-' }}
+                    {{ $kwitansi->kinerjaPenganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $kwitansi->kinerjaPenganggaran->nip_bendahara ?? '-' }}
                 </td>
                 <td>
                     <br>

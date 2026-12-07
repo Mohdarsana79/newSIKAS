@@ -13,6 +13,7 @@ class SkDokumen extends Model
     protected $table = 'sk_dokumens';
 
     protected $fillable = [
+        'variant',
         'folder_id',
         'template_id',
         'tipe',
@@ -26,6 +27,11 @@ class SkDokumen extends Model
         'keterangan',
         'created_by',
     ];
+
+    public function scopeForVariant($query, string $variant)
+    {
+        return $query->where('variant', $variant);
+    }
 
     protected $casts = [
         'data_isian' => 'array',

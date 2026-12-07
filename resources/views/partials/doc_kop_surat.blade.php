@@ -13,6 +13,16 @@
         $kopSurat = $p->kop_surat;
     }
 
+    $kopSuratUpload = is_array($s) ? ($s['kop_surat_upload'] ?? null) : ($s->kop_surat_upload ?? null);
+    if (empty($kopSuratUpload) && ($p = $getProfile())) {
+        $kopSuratUpload = $p->kop_surat_upload;
+    }
+
+    $kopSuratBuilder = is_array($s) ? ($s['kop_surat_builder'] ?? null) : ($s->kop_surat_builder ?? null);
+    if (empty($kopSuratBuilder) && ($p = $getProfile())) {
+        $kopSuratBuilder = $p->kop_surat_builder;
+    }
+
     $logoDaerah = is_array($s) ? ($s['logo_daerah'] ?? null) : ($s->logo_daerah ?? null);
     if (empty($logoDaerah) && ($p = $getProfile())) {
         $logoDaerah = $p->logo_daerah;
@@ -44,6 +54,11 @@
         $kopBorder = $p->kop_border ?? 'double';
     }
 
+    $kopBorderUpload = is_array($s) ? ($s['kop_border_upload'] ?? null) : ($s->kop_border_upload ?? null);
+    if (empty($kopBorderUpload) && ($p = $getProfile())) {
+        $kopBorderUpload = $p->kop_border_upload ?? 'none';
+    }
+
     $kopDokumen = is_array($s) ? ($s['kop_dokumen'] ?? null) : ($s->kop_dokumen ?? null);
     if (empty($kopDokumen) && ($p = $getProfile())) {
         $kopDokumen = $p->kop_dokumen ?? [];
@@ -52,54 +67,24 @@
         $kopDokumen = json_decode($kopDokumen, true) ?? [];
     }
 
-    $hasKop = (!empty($kopSurat) || !empty($kopTeksHtml)) && !empty($kopDokumen[$docKey ?? '']) && !($is_excel ?? false);
+    $isUploadMode = ($kopJenis === 'upload');
+    $effectiveBorder = \App\Models\SekolahProfile::normalizeBorderForMode($kopJenis, $kopBorderUpload, $kopBorder);
+    $effectiveKopImage = $isUploadMode
+        ? ($kopSuratUpload ?: $kopSurat)
+        : ($kopSuratBuilder ?: $kopSurat);
+    $hasKop = (!empty($effectiveKopImage) || (!$isUploadMode && !empty($kopTeksHtml))) && !empty($kopDokumen[$docKey ?? '']) && !($is_excel ?? false);
 
     $getDataUri = function ($path) {
-        if (!is_string($path) || trim($path) === '' || str_contains($path, "\0")) {
-            return null;
-        }
-        $clean = ltrim((string) preg_replace('#^public/#i', '', str_replace('\\', '/', trim($path))), '/');
-        if ($clean === '' || str_contains($clean, '..')) {
-            return null;
-        }
-
-        $bases = [public_path('storage'), storage_path('app/public')];
-        foreach ($bases as $baseDir) {
-            $realBase = realpath($baseDir);
-            if ($realBase === false) {
-                continue;
-            }
-            $candidate = $realBase . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $clean);
-            $realCandidate = realpath($candidate);
-            if ($realCandidate === false || !is_file($realCandidate) || !is_readable($realCandidate)) {
-                continue;
-            }
-            $normalizedBase = rtrim(str_replace('\\', '/', $realBase), '/') . '/';
-            $normalizedCandidate = str_replace('\\', '/', $realCandidate);
-            if (!str_starts_with($normalizedCandidate, $normalizedBase)) {
-                continue;
-            }
-            $mime = @mime_content_type($realCandidate) ?: '';
-            if (!str_starts_with($mime, 'image/')) {
-                continue;
-            }
-            $bytes = @file_get_contents($realCandidate);
-            if ($bytes === false) {
-                continue;
-            }
-            return 'data:' . $mime . ';base64,' . base64_encode($bytes);
-        }
-        return null;
+        return \App\Services\ExternalStorageService::resolvePublicImageDataUri(is_string($path) ? $path : null);
     };
 
-    $isUploadMode = ($kopJenis === 'upload');
     $sanitizedKopHtml = ($hasKop && !$isUploadMode && !empty($kopTeksHtml))
         ? \App\Support\PdfHtmlSanitizer::sanitizeKopHtml((string) $kopTeksHtml)
         : '';
     $useHtmlKop = $sanitizedKopHtml !== '';
 
     // Lazy-load gambar kop hanya saat mode upload atau saat tidak memakai kop HTML (hindari baca disk di loop bulk)
-    $kopDataUri = ($hasKop && !$useHtmlKop) ? $getDataUri($kopSurat) : null;
+    $kopDataUri = ($hasKop && !$useHtmlKop) ? $getDataUri($effectiveKopImage) : null;
     $logoDaerahUri = ($hasKop && $useHtmlKop) ? $getDataUri($logoDaerah) : null;
     $logoSekolahUri = ($hasKop && $useHtmlKop) ? $getDataUri($logoSekolah) : null;
 @endphp
@@ -184,10 +169,10 @@
             </table>
         @elseif (!empty($kopDataUri))
             <div style="text-align: center; margin-bottom: 3px;">
-                <img src="{{ $kopDataUri }}" style="max-height: 95px; width: auto; max-width: 100%; display: block; margin: 0 auto;" alt="Kop Surat">
+                <img src="{{ $kopDataUri }}" style="max-height: 110px; width: auto; max-width: 100%; display: block; margin: 0 auto;" alt="Kop Surat">
             </div>
         @endif
 
-        @include('partials.kop_border', ['border' => $kopBorder ?? 'double'])
+        @include('partials.kop_border', ['border' => $effectiveBorder])
     </div>
 @endif

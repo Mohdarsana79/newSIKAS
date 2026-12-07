@@ -57,6 +57,16 @@ class SilpaBukuKasUmum extends Model
         return SilpaSuratPesanan::class;
     }
 
+    protected function bapModelClass(): string
+    {
+        return SilpaBap::class;
+    }
+
+    protected function spkModelClass(): string
+    {
+        return SilpaSpk::class;
+    }
+
     // ─── Backward Compatibility Aliases ───────────────────────────
     public function silpaPenganggaran()
     {

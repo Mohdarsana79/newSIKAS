@@ -18,10 +18,13 @@ class BackupRun extends Model
 
     protected $fillable = [
         'trigger',
+        'backup_mode',
         'status',
         'file_name',
         'file_size_bytes',
         'pruned_count',
+        'gdrive_pruned_count',
+        'media_synced_count',
         'sync_mode',
         'sync_status',
         'sync_target',
@@ -36,6 +39,8 @@ class BackupRun extends Model
         return [
             'file_size_bytes' => 'integer',
             'pruned_count' => 'integer',
+            'gdrive_pruned_count' => 'integer',
+            'media_synced_count' => 'integer',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
             'created_at' => 'datetime',

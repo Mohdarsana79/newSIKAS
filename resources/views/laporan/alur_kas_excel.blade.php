@@ -63,7 +63,7 @@
 <body>
     @if (!($is_excel ?? false))
     <div style="text-align: center; margin-bottom: 20px;">
-        <h3 style="margin: 0;">ALUR KAS PENGGUNAAN DANA BOS REGULER</h3>
+        <h3 style="margin: 0;">ALUR KAS PENGGUNAAN DANA {{ strtoupper($anggaran['sumber_dana'] ?? 'BOS REGULER') }}</h3>
         <h4 style="margin: 0;">TAHUN ANGGARAN {{ $anggaran['tahun_anggaran'] ?? date('Y') }}</h4>
     </div>
     @endif
@@ -273,7 +273,7 @@
                 <p class="font-bold" style="text-decoration: underline;">
                     {{ $anggaran['kepala_sekolah'] ?? '....................' }}
                 </p>
-                <p>NIP. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
+                <p>{{ $anggaran['jenis_nip_kepala_sekolah'] ?? 'NIP' }}. {{ $anggaran['nip_kepala_sekolah'] ?? '-' }}</p>
             </td>
             <td style="width: 33%; text-align: center; vertical-align: top;">
                 <p>
@@ -285,7 +285,7 @@
                 <p class="font-bold" style="text-decoration: underline;">
                     {{ $anggaran['bendahara'] ?? '....................' }}
                 </p>
-                <p>NIP. {{ $anggaran['nip_bendahara'] ?? '-' }}</p>
+                <p>{{ $anggaran['jenis_nip_bendahara'] ?? 'NIP' }}. {{ $anggaran['nip_bendahara'] ?? '-' }}</p>
             </td>
         </tr>
     </table>

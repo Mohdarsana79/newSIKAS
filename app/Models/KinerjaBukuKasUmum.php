@@ -57,6 +57,16 @@ class KinerjaBukuKasUmum extends Model
         return KinerjaSuratPesanan::class;
     }
 
+    protected function bapModelClass(): string
+    {
+        return KinerjaBap::class;
+    }
+
+    protected function spkModelClass(): string
+    {
+        return KinerjaSpk::class;
+    }
+
     // ─── Backward Compatibility Aliases ───────────────────────────
     public function kinerjaPenganggaran()
     {

@@ -31,6 +31,22 @@ export interface UnpairedSikasItem {
     keterangan: string;
 }
 
+export interface CrossMonthBkuPreservedItem {
+    id: number;
+    kode_kegiatan: string;
+    kode_rekening: string;
+    uraian_sikas: string;
+    uraian_arkas: string;
+    bulan_sikas: string;
+    bulan_arkas: string;
+    volume: number;
+    spent_volume: number;
+    satuan: string;
+    harga_satuan: number;
+    total: number;
+    keterangan: string;
+}
+
 export interface ArkasSyncReport {
     mode: 'initial_import' | 'match_only' | 'perubahan_reconcile' | 'awal_reconcile';
     source_label?: string;
@@ -49,6 +65,9 @@ export interface ArkasSyncReport {
     has_warnings: boolean;
     unmatched_arkas: UnmatchedArkasItem[];
     unpaired_sikas: UnpairedSikasItem[];
+    cross_month_bku_preserved?: CrossMonthBkuPreservedItem[];
+    pergeseran_sync_status?: 'in_active_draft' | 'recorded_approved' | 'opened_active_review' | null;
+    pergeseran_urutan?: number | null;
 }
 
 interface ArkasSyncReportModalProps {
@@ -220,6 +239,12 @@ export default function ArkasSyncReportModal({
                             {report.cross_month_matched} cocok lintas bulan
                         </span>
                     )}
+                    {(report.cross_month_bku_preserved?.length ?? 0) > 0 && (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-[10px] font-extrabold text-teal-700 dark:bg-teal-500/15 dark:text-teal-300">
+                            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            {report.cross_month_bku_preserved?.length} BKU lintas bulan dipertahankan &amp; disandingkan
+                        </span>
+                    )}
                     {(report.updated_perubahan ?? 0) > 0 && (
                         <span className="inline-flex items-center gap-1.5 rounded-full bg-pastel-lavender px-2.5 py-1 text-[10px] font-extrabold text-brand-700 dark:bg-brand-500/15 dark:text-brand-300">
                             <Layers className="h-3.5 w-3.5" aria-hidden="true" />
@@ -254,6 +279,18 @@ export default function ArkasSyncReportModal({
                         </span>
                     )}
                 </div>
+
+                {/* Status Integrasi Pergeseran */}
+                {report.pergeseran_sync_status && (
+                    <div className="mb-4 rounded-2xl border border-sky-200/80 bg-pastel-sky/60 p-3 text-[11px] font-semibold text-sky-900 dark:border-sky-400/25 dark:bg-sky-500/10 dark:text-sky-200">
+                        {report.pergeseran_sync_status === 'recorded_approved' &&
+                            `Tercatat otomatis ke Riwayat Pergeseran ke-${report.pergeseran_urutan ?? ''}: seluruh kategori rekening seimbang 100% dan versi ARKAS berstatus disetujui.`}
+                        {report.pergeseran_sync_status === 'opened_active_review' &&
+                            `Mode Pergeseran ke-${report.pergeseran_urutan ?? ''} otomatis dibuka agar Anda dapat meninjau keseimbangan 3/4 card kategori atau klik Batalkan Pergeseran untuk mengembalikan data awal.`}
+                        {report.pergeseran_sync_status === 'in_active_draft' &&
+                            `Hasil tarikan diterapkan langsung ke draft Mode Pergeseran ke-${report.pergeseran_urutan ?? ''} yang sedang aktif. Periksa card keseimbangan sebelum mengajukan atau membatalkan.`}
+                    </div>
+                )}
 
                 {/* Peringatan Ketidakcocokan Anggaran */}
                 {report.is_budget_mismatch && (

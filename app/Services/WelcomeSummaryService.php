@@ -15,6 +15,7 @@ class WelcomeSummaryService
         VariantConfig::KINERJA => 'BOSP Kinerja',
         VariantConfig::SILPA => 'SiLPA Reguler',
         VariantConfig::KINERJA_SILPA => 'SiLPA Kinerja',
+        VariantConfig::BOSDA => 'BOS Daerah',
     ];
 
     /**

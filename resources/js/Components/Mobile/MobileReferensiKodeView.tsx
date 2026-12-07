@@ -69,6 +69,7 @@ export interface MobileReferensiKodeViewProps {
     onFetchData: (tipe: 'kegiatan' | 'rekening' | 'satuan') => void;
     onTriggerSync: (tipe: 'kegiatan' | 'rekening' | 'satuan') => void;
     onExportCsv: (tipe: 'kegiatan' | 'rekening' | 'satuan') => void;
+    canWrite?: boolean;
 }
 
 /**
@@ -113,6 +114,7 @@ export default function MobileReferensiKodeView({
     onFetchData,
     onTriggerSync,
     onExportCsv,
+    canWrite = true,
 }: MobileReferensiKodeViewProps) {
     const [yearSheetOpen, setYearSheetOpen] = useState(false);
     const [selectedDetail, setSelectedDetail] = useState<{ kind: 'kegiatan' | 'rekening' | 'satuan'; data: any } | null>(
@@ -522,16 +524,18 @@ export default function MobileReferensiKodeView({
                     <span>{activeState.loading ? 'Menarik...' : 'Tarik Data'}</span>
                 </motion.button>
 
-                <motion.button
-                    type="button"
-                    whileTap={TAP_BUTTON}
-                    disabled={!canSync}
-                    onClick={() => onTriggerSync(activeTab)}
-                    className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-3.5 py-2 text-[12px] font-extrabold text-white shadow-md disabled:opacity-40"
-                >
-                    <RefreshCw className={cn('h-4 w-4', activeState.syncing && 'animate-spin')} />
-                    <span>{activeState.syncing ? 'Sync...' : 'Sync DB'}</span>
-                </motion.button>
+                {canWrite && (
+                    <motion.button
+                        type="button"
+                        whileTap={TAP_BUTTON}
+                        disabled={!canSync}
+                        onClick={() => onTriggerSync(activeTab)}
+                        className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-800 to-emerald-600 px-3.5 py-2 text-[12px] font-extrabold text-white shadow-md disabled:opacity-40"
+                    >
+                        <RefreshCw className={cn('h-4 w-4', activeState.syncing && 'animate-spin')} />
+                        <span>{activeState.syncing ? 'Sync...' : 'Sync DB'}</span>
+                    </motion.button>
+                )}
             </StickyMobileActionBar>
 
             {/* Year Picker Bottom Sheet */}

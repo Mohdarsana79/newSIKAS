@@ -23,7 +23,14 @@ import TagReferenceModal from './Partials/TagReferenceModal';
 import ConfirmModal from './Partials/ConfirmModal';
 import FolderIconTile from './Partials/FolderIconTile';
 import { resolveFolderTheme } from './Partials/folderColors';
-import { canWriteSkSurat, SkDokumen, SkTagGroup, SkTemplate } from './Partials/types';
+import {
+    canWriteSkSurat,
+    getSkVariantBadge,
+    SkDokumen,
+    SkTagGroup,
+    SkTemplate,
+} from './Partials/types';
+import useVariantRoute from '@/Hooks/useVariantRoute';
 import PageHeader from '@/Components/ui/PageHeader';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
@@ -49,8 +56,16 @@ interface Props {
     };
 }
 
-export default function Show({ folder, schoolData = {}, tagCatalog = [], filters = {} }: Props) {
-    const { auth } = usePage<any>().props;
+export default function Show({
+    folder,
+    schoolData = {},
+    tagCatalog = [],
+    filters = {},
+}: Props) {
+    const { auth, variant } = usePage<any>().props;
+    const vRoute = useVariantRoute();
+    const activeVariant: string = variant || 'reguler';
+    const activeVariantBadge = getSkVariantBadge(activeVariant);
     const canWrite = canWriteSkSurat(auth);
     const isKepalaSekolah = !canWrite;
     const folderTheme = resolveFolderTheme(folder.warna);
@@ -74,7 +89,7 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
 
     const handleFilter = (newSearch?: string, newTipe?: string) => {
         router.get(
-            route('sk-surat.show', folder.id),
+            vRoute('sk-surat.show', folder.id),
             {
                 search: newSearch !== undefined ? newSearch : search,
                 tipe: newTipe !== undefined ? newTipe : tipeFilter,
@@ -84,6 +99,7 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
     };
 
     const handleOpenCreateDokumen = () => {
+        if (!canWrite) return;
         if (folder.templates.length === 0) {
             setShowNoTemplateModal(true);
             return;
@@ -93,15 +109,16 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
     };
 
     const handleEditDokumen = (dokumen: SkDokumen) => {
+        if (!canWrite) return;
         setEditingDokumen(dokumen);
         setShowGenerateDokumen(true);
     };
 
     const confirmDeleteDokumen = () => {
-        if (!docToDelete) return;
+        if (!canWrite || !docToDelete) return;
 
         setIsDeleting(true);
-        router.delete(route('sk-surat.dokumen.destroy', docToDelete.id), {
+        router.delete(vRoute('sk-surat.dokumen.destroy', docToDelete.id), {
             onSuccess: () => {
                 setDocToDelete(null);
             },
@@ -137,18 +154,19 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
 
     return (
         <AuthenticatedLayout>
-            <Head title={`Folder: ${folder.nama_folder}`} />
+            <Head title={`Folder: ${folder.nama_folder} (${activeVariantBadge.label})`} />
 
             <MobileSkSuratShowView
                 folder={folder}
                 folderTheme={folderTheme}
+                activeVariant={activeVariant}
                 canWrite={canWrite}
                 search={search}
                 tipeFilter={tipeFilter}
                 onSearchChange={setSearch}
                 onTipeFilterChange={setTipeFilter}
                 onFilter={handleFilter}
-                onBackToIndex={() => router.visit(route('sk-surat.index'))}
+                onBackToIndex={() => router.visit(vRoute('sk-surat.index'))}
                 onOpenManageTemplates={() => setShowManageTemplates(true)}
                 onOpenTagReference={() => setShowTagReference(true)}
                 onOpenUploadArsip={() => setShowUploadArsip(true)}
@@ -164,17 +182,22 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
                     className="animate-rise"
                     breadcrumb={[
                         { label: 'Dashboard' },
-                        { label: 'SK & Surat', href: route('sk-surat.index') },
+                        { label: `SK & Surat (${activeVariantBadge.shortLabel})`, href: vRoute('sk-surat.index') },
                         { label: folder.nama_folder },
                     ]}
                     icon={<FolderIconTile theme={folderTheme} size="lg" />}
                     title={folder.nama_folder}
-                    badge={<StatusBadge tone="neutral" dot={false}>{folder.templates.length} template</StatusBadge>}
-                    subtitle={folder.deskripsi || 'Ruang kerja pengelolaan dokumen surat dan SK sekolah.'}
+                    badge={
+                        <div className="flex items-center gap-1.5">
+                            <StatusBadge tone={activeVariantBadge.tone}>{activeVariantBadge.label}</StatusBadge>
+                            <StatusBadge tone="neutral" dot={false}>{folder.templates.length} template</StatusBadge>
+                        </div>
+                    }
+                    subtitle={folder.deskripsi || `Ruang kerja pengelolaan dokumen surat dan SK khusus ${activeVariantBadge.label}.`}
                     actions={
                         <>
                             <Link
-                                href={route('sk-surat.index')}
+                                href={vRoute('sk-surat.index')}
                                 className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] font-extrabold text-slate-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-slate-900 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white"
                             >
                                 <ArrowLeft className="h-4 w-4" />
@@ -189,13 +212,15 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
                                 Referensi Tag
                             </button>
 
-                            <button
-                                onClick={() => setShowManageTemplates(true)}
-                                className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] font-extrabold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
-                            >
-                                <Settings className="w-4 h-4 text-brand-500 dark:text-brand-300" />
-                                Kelola Master Template ({folder.templates.length})
-                            </button>
+                            {canWrite && (
+                                <button
+                                    onClick={() => setShowManageTemplates(true)}
+                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-[11px] font-extrabold text-slate-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
+                                >
+                                    <Settings className="w-4 h-4 text-brand-500 dark:text-brand-300" />
+                                    Kelola Master Template ({folder.templates.length})
+                                </button>
+                            )}
 
                             {!isKepalaSekolah && (
                                 <>
@@ -337,22 +362,28 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
                                         {folder.dokumens.map((doc) => {
                                             const displayNomor = resolveNomorSurat(doc);
                                             const displayTanggal = resolveTanggalSurat(doc);
+                                            const variantBadge = getSkVariantBadge(doc.sumber_data?.variant || activeVariant);
 
                                             return (
                                                 <tr key={doc.id} className="border-b border-slate-50 transition last:border-0 hover:bg-lime-50/50 dark:border-white/5 dark:hover:bg-white/[0.04]">
-                                                    {/* Tipe Badge */}
+                                                    {/* Tipe & Sumber Dana Badge */}
                                                     <td className="whitespace-nowrap px-4 py-3.5">
-                                                        {doc.tipe === 'generated' ? (
-                                                            <StatusBadge tone="info">
-                                                                <Sparkles className="w-3 h-3" />
-                                                                Generator Word
+                                                        <div className="flex flex-col items-start gap-1">
+                                                            {doc.tipe === 'generated' ? (
+                                                                <StatusBadge tone="info">
+                                                                    <Sparkles className="w-3 h-3" />
+                                                                    Generator Word
+                                                                </StatusBadge>
+                                                            ) : (
+                                                                <StatusBadge tone="success">
+                                                                    <UploadCloud className="w-3 h-3" />
+                                                                    Arsip Fisik
+                                                                </StatusBadge>
+                                                            )}
+                                                            <StatusBadge tone={variantBadge.tone} dot={false}>
+                                                                {variantBadge.label}
                                                             </StatusBadge>
-                                                        ) : (
-                                                            <StatusBadge tone="success">
-                                                                <UploadCloud className="w-3 h-3" />
-                                                                Arsip Fisik
-                                                            </StatusBadge>
-                                                        )}
+                                                        </div>
                                                     </td>
 
                                                     {/* Nomor & Tanggal */}
@@ -403,7 +434,7 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
                                                                 <>
                                                                     {/* Download DOCX */}
                                                                     <a
-                                                                        href={route('sk-surat.dokumen.download-docx', doc.id)}
+                                                                        href={vRoute('sk-surat.dokumen.download-docx', doc.id)}
                                                                         className="inline-flex items-center gap-1 rounded-xl bg-lime-200 px-2.5 py-1.5 text-[10px] font-extrabold text-slate-900 ring-1 ring-lime-300/70 transition hover:-translate-y-0.5 hover:bg-lime-300 dark:bg-lime-400/15 dark:text-lime-300 dark:ring-lime-400/25 dark:hover:bg-lime-400/20"
                                                                         title="Unduh File Asli Word (.docx)"
                                                                     >
@@ -413,7 +444,7 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
 
                                                                     {/* Export PDF */}
                                                                     <a
-                                                                        href={route('sk-surat.dokumen.export-pdf', doc.id)}
+                                                                        href={vRoute('sk-surat.dokumen.export-pdf', doc.id)}
                                                                         className="inline-flex items-center gap-1 rounded-xl bg-pastel-rose px-2.5 py-1.5 text-[10px] font-extrabold text-rose-600 ring-1 ring-rose-200 transition hover:-translate-y-0.5 hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-400/20 dark:hover:bg-rose-500/15"
                                                                         title="Ekspor Siap Cetak (.pdf)"
                                                                     >
@@ -436,7 +467,7 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
                                                             ) : (
                                                                 /* Download Arsip Fisik */
                                                                 <a
-                                                                    href={route('sk-surat.dokumen.download-archive', doc.id)}
+                                                                    href={vRoute('sk-surat.dokumen.download-archive', doc.id)}
                                                                     className="inline-flex items-center gap-1 rounded-xl bg-pastel-mint px-3 py-1.5 text-[10px] font-extrabold text-emerald-700 ring-1 ring-mint/20 transition hover:-translate-y-0.5 hover:bg-emerald-100 dark:bg-mint/10 dark:text-emerald-300 dark:ring-mint/20 dark:hover:bg-mint/15"
                                                                     title="Unduh Berkas Fisik"
                                                                 >
@@ -470,15 +501,17 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
             </div>
 
             {/* Modal Kelola Master Template */}
-            <ManageTemplatesModal
-                show={showManageTemplates}
-                onClose={() => setShowManageTemplates(false)}
-                folderId={folder.id}
-                templates={folder.templates}
-                tagCatalog={tagCatalog}
-                canWrite={canWrite}
-                isKepalaSekolah={isKepalaSekolah}
-            />
+            {canWrite && (
+                <ManageTemplatesModal
+                    show={showManageTemplates}
+                    onClose={() => setShowManageTemplates(false)}
+                    folderId={folder.id}
+                    templates={folder.templates}
+                    tagCatalog={tagCatalog}
+                    canWrite={canWrite}
+                    isKepalaSekolah={isKepalaSekolah}
+                />
+            )}
 
             {/* Modal Referensi Tag SIKAS */}
             <TagReferenceModal
@@ -488,60 +521,70 @@ export default function Show({ folder, schoolData = {}, tagCatalog = [], filters
             />
 
             {/* Modal Generator Form Surat Dinamis */}
-            <GenerateDokumenModal
-                show={showGenerateDokumen}
-                onClose={() => {
-                    setShowGenerateDokumen(false);
-                    setEditingDokumen(null);
-                }}
-                folderId={folder.id}
-                templates={folder.templates}
-                schoolData={schoolData}
-                tagCatalog={tagCatalog}
-                dokumen={editingDokumen}
-                canWrite={canWrite}
-                isKepalaSekolah={isKepalaSekolah}
-                onOpenManageTemplates={() => {
-                    setShowGenerateDokumen(false);
-                    setEditingDokumen(null);
-                    setShowManageTemplates(true);
-                }}
-                onOpenTagReference={() => setShowTagReference(true)}
-            />
+            {canWrite && (
+                <GenerateDokumenModal
+                    show={showGenerateDokumen}
+                    onClose={() => {
+                        setShowGenerateDokumen(false);
+                        setEditingDokumen(null);
+                    }}
+                    folderId={folder.id}
+                    templates={folder.templates}
+                    schoolData={schoolData}
+                    tagCatalog={tagCatalog}
+                    activeVariant={activeVariant}
+                    dokumen={editingDokumen}
+                    canWrite={canWrite}
+                    isKepalaSekolah={isKepalaSekolah}
+                    onOpenManageTemplates={() => {
+                        setShowGenerateDokumen(false);
+                        setEditingDokumen(null);
+                        setShowManageTemplates(true);
+                    }}
+                    onOpenTagReference={() => setShowTagReference(true)}
+                />
+            )}
 
             {/* Modal Upload Arsip Fisik */}
-            <UploadArsipModal
-                show={showUploadArsip}
-                onClose={() => setShowUploadArsip(false)}
-                folderId={folder.id}
-            />
+            {canWrite && (
+                <UploadArsipModal
+                    show={showUploadArsip}
+                    onClose={() => setShowUploadArsip(false)}
+                    folderId={folder.id}
+                    activeVariant={activeVariant}
+                />
+            )}
 
             {/* Modal Konfirmasi Hapus Dokumen */}
-            <ConfirmModal
-                show={Boolean(docToDelete)}
-                onClose={() => setDocToDelete(null)}
-                onConfirm={confirmDeleteDokumen}
-                title="Hapus Dokumen Ini?"
-                message={`Apakah Anda yakin ingin menghapus dokumen "${docToDelete?.perihal}"? Tindakan ini tidak dapat dibatalkan.`}
-                confirmText="Ya, Hapus Dokumen"
-                type="danger"
-                loading={isDeleting}
-            />
+            {canWrite && (
+                <ConfirmModal
+                    show={Boolean(docToDelete)}
+                    onClose={() => setDocToDelete(null)}
+                    onConfirm={confirmDeleteDokumen}
+                    title="Hapus Dokumen Ini?"
+                    message={`Apakah Anda yakin ingin menghapus dokumen "${docToDelete?.perihal}"? Tindakan ini tidak dapat dibatalkan.`}
+                    confirmText="Ya, Hapus Dokumen"
+                    type="danger"
+                    loading={isDeleting}
+                />
+            )}
 
             {/* Modal Peringatan Template Belum Ada */}
-            <ConfirmModal
-                show={showNoTemplateModal}
-                onClose={() => setShowNoTemplateModal(false)}
-                onConfirm={() => {
-                    setShowNoTemplateModal(false);
-                    setShowManageTemplates(true);
-                }}
-                title="Belum Ada Master Template"
-                message="Unggah file master template Word (.docx) ke folder ini terlebih dahulu sebelum membuat surat dinamis."
-                confirmText="Unggah Template Sekarang"
-                cancelText="Tutup"
-                type="info"
-            />
+            {canWrite && (
+                <ConfirmModal
+                    show={showNoTemplateModal}
+                    onClose={() => setShowNoTemplateModal(false)}
+                    onConfirm={() => {
+                        setShowNoTemplateModal(false);
+                        setShowManageTemplates(true);
+                    }}
+                    title="Belum Ada Master Template"
+                    message="Unggah file master template Word (.docx) ke folder ini terlebih dahulu sebelum membuat surat dinamis."
+                    confirmText="Unggah Template Sekarang"
+                    cancelText="Tutup"
+                    type="info"
+                />
+            )}
         </AuthenticatedLayout>
     );
 }

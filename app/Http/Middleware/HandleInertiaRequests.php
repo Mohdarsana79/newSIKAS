@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\SekolahProfile;
 use App\Services\ArkasEngineService;
+use App\Services\ExternalStorageService;
 use App\Services\SystemUpdaterService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema;
@@ -68,6 +69,7 @@ class HandleInertiaRequests extends Middleware
             ],
             'systemUpdate' => fn () => app(SystemUpdaterService::class)->getSharedUpdateSummary(),
             'arkasStatus' => fn () => app(ArkasEngineService::class)->getSharedStatusSummary(),
+            'externalStorage' => fn () => app(ExternalStorageService::class)->getSharedStatus(),
             'sekolah' => function () {
                 try {
                     if (! Schema::hasTable('sekolahs')) {
@@ -84,7 +86,11 @@ class HandleInertiaRequests extends Middleware
                         'nama_sekolah' => $s->nama_sekolah,
                         'npsn' => $s->npsn,
                         'kop_surat' => $s->kop_surat,
+                        'kop_surat_upload' => $s->kop_surat_upload,
+                        'kop_surat_builder' => $s->kop_surat_builder,
+                        'kop_jenis' => $s->resolveActiveKopJenis(),
                         'kop_border' => $s->kop_border,
+                        'kop_border_upload' => $s->kop_border_upload ?? 'none',
                         'kop_dokumen' => $s->kop_dokumen ?? [],
                         'kop_mode' => $s->kop_mode,
                         'kop_teks_html' => $s->kop_teks_html,

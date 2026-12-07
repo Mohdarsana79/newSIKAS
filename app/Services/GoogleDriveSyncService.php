@@ -321,4 +321,170 @@ class GoogleDriveSyncService
             ];
         }
     }
+
+    /**
+     * Membersihkan berkas `auto_backup_*.rsv` lama di folder Google Drive berdasarkan jumlah maksimal dan umur hari.
+     * Hanya menyentuh berkas berpola `auto_backup_*.rsv` dan selalu mempertahankan minimal 1 berkas terbaru.
+     *
+     * @param  list<string>  $protectFileNames
+     * @return array{success: bool, pruned: int, message: string}
+     */
+    public function pruneOldAutoBackups(
+        string $clientId,
+        string $clientSecret,
+        string $refreshToken,
+        string $folderId,
+        int $maxFiles,
+        ?int $maxDays = null,
+        array $protectFileNames = [],
+    ): array {
+        $cleanFolderId = trim($folderId);
+        if ($cleanFolderId === '' || preg_match('/^[a-zA-Z0-9_-]{5,200}$/', $cleanFolderId) !== 1) {
+            return [
+                'success' => false,
+                'pruned' => 0,
+                'message' => 'Folder ID Google Drive tidak valid untuk retensi.',
+            ];
+        }
+
+        $tokenResult = $this->fetchAccessToken($clientId, $clientSecret, $refreshToken);
+        if (! $tokenResult['success']) {
+            return [
+                'success' => false,
+                'pruned' => 0,
+                'message' => $tokenResult['message'],
+            ];
+        }
+
+        $accessToken = $tokenResult['access_token'];
+
+        try {
+            $listResponse = Http::withToken($accessToken)
+                ->timeout(30)
+                ->get(self::DRIVE_FILES_URL, [
+                    'q' => "'{$cleanFolderId}' in parents and trashed = false",
+                    'fields' => 'files(id,name,createdTime,modifiedTime)',
+                    'pageSize' => 200,
+                    'supportsAllDrives' => 'true',
+                    'includeItemsFromAllDrives' => 'true',
+                ]);
+
+            if (! $listResponse->successful()) {
+                $errMsg = (string) ($listResponse->json('error.message') ?? 'HTTP '.$listResponse->status());
+                Log::warning('GoogleDriveSyncService pruneOldAutoBackups gagal membaca daftar file.', [
+                    'folder_id' => $cleanFolderId,
+                    'error' => $errMsg,
+                ]);
+
+                return [
+                    'success' => false,
+                    'pruned' => 0,
+                    'message' => 'Gagal membaca daftar auto-backup di Google Drive: '.$errMsg,
+                ];
+            }
+
+            $rawFiles = $listResponse->json('files');
+            if (! is_array($rawFiles) || $rawFiles === []) {
+                return [
+                    'success' => true,
+                    'pruned' => 0,
+                    'message' => 'Tidak ada arsip auto-backup Google Drive yang perlu dibersihkan.',
+                ];
+            }
+
+            $protected = array_values(array_filter(array_map(
+                static fn ($name): string => is_string($name) ? basename($name) : '',
+                $protectFileNames
+            ), static fn (string $name): bool => $name !== ''));
+
+            $autoFiles = [];
+            foreach ($rawFiles as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $fileId = (string) ($item['id'] ?? '');
+                $fileName = (string) ($item['name'] ?? '');
+                if ($fileId === '' || preg_match('/^auto_backup_[A-Za-z0-9_-]+\.rsv$/', $fileName) !== 1) {
+                    continue;
+                }
+
+                $timeStr = (string) ($item['modifiedTime'] ?? $item['createdTime'] ?? '');
+                $timestamp = $timeStr !== '' ? (int) (strtotime($timeStr) ?: 0) : 0;
+
+                $autoFiles[] = [
+                    'id' => $fileId,
+                    'name' => $fileName,
+                    'timestamp' => $timestamp,
+                ];
+            }
+
+            if (count($autoFiles) <= 1) {
+                return [
+                    'success' => true,
+                    'pruned' => 0,
+                    'message' => 'Tidak ada arsip auto-backup Google Drive yang perlu dibersihkan.',
+                ];
+            }
+
+            usort($autoFiles, static function (array $a, array $b): int {
+                if ($a['timestamp'] === $b['timestamp']) {
+                    return strcmp($b['name'], $a['name']);
+                }
+
+                return $b['timestamp'] <=> $a['timestamp'];
+            });
+
+            $safeMaxFiles = max(1, $maxFiles);
+            $cutoffTimestamp = $maxDays !== null && $maxDays > 0
+                ? now()->subDays($maxDays)->timestamp
+                : null;
+
+            $pruned = 0;
+            foreach ($autoFiles as $index => $file) {
+                if ($index === 0 || in_array($file['name'], $protected, true)) {
+                    continue;
+                }
+
+                $exceedsCount = $index >= $safeMaxFiles;
+                $exceedsAge = $cutoffTimestamp !== null && $file['timestamp'] > 0 && $file['timestamp'] < $cutoffTimestamp;
+
+                if (! $exceedsCount && ! $exceedsAge) {
+                    continue;
+                }
+
+                $delResponse = Http::withToken($accessToken)
+                    ->timeout(20)
+                    ->delete(self::DRIVE_FILES_URL.'/'.rawurlencode($file['id']).'?supportsAllDrives=true');
+
+                if ($delResponse->successful() || $delResponse->status() === 404) {
+                    $pruned++;
+                } else {
+                    Log::warning('GoogleDriveSyncService gagal menghapus file auto-backup lama di Google Drive.', [
+                        'file_id' => $file['id'],
+                        'file_name' => $file['name'],
+                        'status' => $delResponse->status(),
+                    ]);
+                }
+            }
+
+            return [
+                'success' => true,
+                'pruned' => $pruned,
+                'message' => $pruned > 0
+                    ? "{$pruned} auto-backup lama di Google Drive dibersihkan."
+                    : 'Tidak ada arsip auto-backup Google Drive yang perlu dibersihkan.',
+            ];
+        } catch (Throwable $e) {
+            Log::warning('GoogleDriveSyncService pruneOldAutoBackups exception.', [
+                'folder_id' => $cleanFolderId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [
+                'success' => false,
+                'pruned' => 0,
+                'message' => 'Retensi Google Drive mengalami gangguan jaringan.',
+            ];
+        }
+    }
 }

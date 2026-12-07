@@ -205,7 +205,7 @@
     <!-- Header -->
     @if ($sekolah && $sekolah->kop_surat)
     <div class="header">
-        <img src="{{ public_path('storage/' . $sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
+        <img src="{{ \App\Services\ExternalStorageService::publicImageDataUriForPdf($sekolah->kop_surat) }}" class="letterhead" alt="Kop Surat">
         @include('partials.kop_border', ['border' => $sekolah->kop_border ?? 'double'])
     </div>
     @endif
@@ -230,7 +230,7 @@
                 <tr>
                     <td>Uraian</td>
                     <td>:</td>
-                    <td colspan="2">{{ $tandaTerima->silpaBukuKasUmum->uraian_opsional ?? '-' }}</td>
+                    <td colspan="2">{{ ($tandaTerima->silpaBukuKasUmum?->uraian_opsional ?: $tandaTerima->silpaBukuKasUmum?->uraian) ?? '-' }}</td>
                     <td></td>
                 </tr>
                 <tr>
@@ -295,7 +295,7 @@
                         {{ $tandaTerima->silpaPenganggaran->kepala_sekolah ?? '-' }}
                     </div>
                     <div class="signature-nip">
-                        NIP. {{ $tandaTerima->silpaPenganggaran->nip_kepala_sekolah ?? '-' }}
+                        {{ $tandaTerima->silpaPenganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $tandaTerima->silpaPenganggaran->nip_kepala_sekolah ?? '-' }}
                     </div>
                 </td>
                 <td>
@@ -305,7 +305,7 @@
                         {{ $tandaTerima->silpaPenganggaran->bendahara ?? '-' }}
                     </div>
                     <div class="signature-nip">
-                        NIP. {{ $tandaTerima->silpaPenganggaran->nip_bendahara ?? '-' }}
+                        {{ $tandaTerima->silpaPenganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $tandaTerima->silpaPenganggaran->nip_bendahara ?? '-' }}
                     </div>
                 </td>
             </tr>

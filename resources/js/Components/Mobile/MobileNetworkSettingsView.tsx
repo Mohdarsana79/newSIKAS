@@ -47,6 +47,7 @@ interface MobileNetworkSettingsViewProps {
     onCopy: (value: string) => void;
     onOpenFirewall: () => void;
     onSaveNetworkSettings: (e: React.FormEvent) => void;
+    canWrite?: boolean;
 }
 
 type GuideKey = 'lan' | 'ngrok' | 'cloudflare' | 'vps';
@@ -72,6 +73,7 @@ export default function MobileNetworkSettingsView({
     onCopy,
     onOpenFirewall,
     onSaveNetworkSettings,
+    canWrite = true,
 }: MobileNetworkSettingsViewProps) {
     const [activeTab, setActiveTab] = useState<'access' | 'guide'>('access');
     const [openGuide, setOpenGuide] = useState<GuideKey | null>('lan');
@@ -419,7 +421,7 @@ export default function MobileNetworkSettingsView({
                                 </StatusBadge>
                             </div>
 
-                            {netState.firewall.open !== true && (
+                            {canWrite && netState.firewall.open !== true && (
                                 <motion.div whileTap={TAP_BUTTON} className="mt-3">
                                     <SecondaryButton
                                         type="button"
@@ -463,16 +465,16 @@ export default function MobileNetworkSettingsView({
                                 onChange={(e) => onPublicUrlChange(e.target.value)}
                                 placeholder="https://sikas.sekolahanda.sch.id"
                                 className="mt-1 block min-h-[44px] w-full"
-                                disabled={savingNetwork}
+                                disabled={!canWrite || savingNetwork}
                             />
                         </div>
 
-                        <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/75 p-3.5 dark:border-white/10 dark:bg-white/[0.03]">
+                        <label className={`flex min-h-[44px] items-start gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/75 p-3.5 dark:border-white/10 dark:bg-white/[0.03] ${canWrite ? 'cursor-pointer' : 'cursor-not-allowed opacity-75'}`}>
                             <input
                                 type="checkbox"
                                 checked={forceHttpsInput}
                                 onChange={(e) => onForceHttpsChange(e.target.checked)}
-                                disabled={savingNetwork}
+                                disabled={!canWrite || savingNetwork}
                                 className="mt-0.5 h-5 w-5 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                             />
                             <span className="text-[11px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
@@ -484,13 +486,15 @@ export default function MobileNetworkSettingsView({
                             </span>
                         </label>
 
-                        <PrimaryButton
-                            type="submit"
-                            disabled={savingNetwork}
-                            className="min-h-[44px] w-full justify-center"
-                        >
-                            {savingNetwork ? 'Menyimpan...' : 'Simpan Pengaturan Jaringan'}
-                        </PrimaryButton>
+                        {canWrite && (
+                            <PrimaryButton
+                                type="submit"
+                                disabled={savingNetwork}
+                                className="min-h-[44px] w-full justify-center"
+                            >
+                                {savingNetwork ? 'Menyimpan...' : 'Simpan Pengaturan Jaringan'}
+                            </PrimaryButton>
+                        )}
                     </form>
                 </div>
             )}

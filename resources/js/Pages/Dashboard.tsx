@@ -46,6 +46,7 @@ const VARIANT_LABELS: Record<string, string> = {
     kinerja: 'BOSP Kinerja',
     silpa: 'SiLPA Reguler',
     kinerja_silpa: 'SiLPA Kinerja',
+    bosda: 'BOS Daerah',
 };
 
 /**
@@ -443,6 +444,7 @@ export default function Dashboard({
                                         <option value="kinerja" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">BOSP Kinerja</option>
                                         <option value="silpa" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">SiLPA Reguler</option>
                                         <option value="kinerja_silpa" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">SiLPA Kinerja</option>
+                                        <option value="bosda" className="bg-white text-slate-900 dark:bg-slate-900 dark:text-white">BOS Daerah</option>
                                     </select>
                                 </div>
 
@@ -583,7 +585,6 @@ export default function Dashboard({
                             subtitle="Alur penyerapan kas bendahara sepanjang tahun berjalan"
                             badge={
                                 <StatusBadge tone="lime" dot={false}>
-                                    <Sparkles className="h-3 w-3" />
                                     {monthlyMetrics.activeCount} Bulan Aktif
                                 </StatusBadge>
                             }

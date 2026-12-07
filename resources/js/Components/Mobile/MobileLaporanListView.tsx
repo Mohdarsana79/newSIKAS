@@ -76,6 +76,7 @@ interface MobileLaporanListViewProps {
     onOpenTemplateModal: () => void;
     canManageTemplates: boolean;
     libreOfficeAvailable: boolean;
+    canWrite?: boolean;
 }
 
 const BADGE_CLASSES: Record<NonNullable<MobileLaporanCardItem['badgeTone']>, string> = {
@@ -119,6 +120,7 @@ export default function MobileLaporanListView({
     onOpenTemplateModal,
     canManageTemplates,
     libreOfficeAvailable,
+    canWrite = true,
 }: MobileLaporanListViewProps) {
     const [selectedItem, setSelectedItem] = useState<MobileLaporanCardItem | null>(null);
     const [showFormatSheet, setShowFormatSheet] = useState(false);
@@ -157,28 +159,32 @@ export default function MobileLaporanListView({
                         },
                     ]
                   : []),
-              {
-                  id: 'edit',
-                  label: `Ubah Data ${docCode}`,
-                  icon: <Edit2 className="h-4 w-4" />,
-                  tone: 'secondary',
-                  onClick: () => {
-                      const target = selectedItem;
-                      setSelectedItem(null);
-                      target.onEdit();
-                  },
-              },
-              {
-                  id: 'delete',
-                  label: `Hapus Data ${docCode}`,
-                  icon: <Trash2 className="h-4 w-4" />,
-                  tone: 'danger',
-                  onClick: () => {
-                      const target = selectedItem;
-                      setSelectedItem(null);
-                      target.onDelete();
-                  },
-              },
+              ...(canWrite
+                  ? [
+                        {
+                            id: 'edit',
+                            label: `Ubah Data ${docCode}`,
+                            icon: <Edit2 className="h-4 w-4" />,
+                            tone: 'secondary' as const,
+                            onClick: () => {
+                                const target = selectedItem;
+                                setSelectedItem(null);
+                                target.onEdit();
+                            },
+                        },
+                        {
+                            id: 'delete',
+                            label: `Hapus Data ${docCode}`,
+                            icon: <Trash2 className="h-4 w-4" />,
+                            tone: 'danger' as const,
+                            onClick: () => {
+                                const target = selectedItem;
+                                setSelectedItem(null);
+                                target.onDelete();
+                            },
+                        },
+                    ]
+                  : []),
           ]
         : [];
 
@@ -247,7 +253,7 @@ export default function MobileLaporanListView({
             </div>
 
             {/* 2 Neo-Bento Quick Action Tiles Inline (bebas tumpang tindih dengan kartu daftar) */}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className={canWrite ? 'grid grid-cols-2 gap-2.5' : 'grid grid-cols-1 gap-2.5'}>
                 <motion.button
                     type="button"
                     whileTap={TAP_BUTTON}
@@ -267,24 +273,26 @@ export default function MobileLaporanListView({
                     </div>
                 </motion.button>
 
-                <motion.button
-                    type="button"
-                    whileTap={TAP_BUTTON}
-                    onClick={onOpenCreate}
-                    className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-50 to-lime-50/80 p-3 text-left shadow-[0_6px_18px_-10px_rgba(6,78,59,0.18)] transition dark:border-emerald-400/25 dark:from-emerald-500/15 dark:to-lime-500/10"
-                >
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#064e3b] text-lime-300 shadow-sm dark:bg-lime-400 dark:text-slate-950">
-                        <Plus className="h-4 w-4" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                        <p className="truncate text-[12px] font-extrabold text-emerald-950 dark:text-white">
-                            {createButtonLabel}
-                        </p>
-                        <p className="truncate text-[10px] font-semibold text-emerald-700/85 dark:text-emerald-300/80">
-                            Buat dokumen baru
-                        </p>
-                    </div>
-                </motion.button>
+                {canWrite && (
+                    <motion.button
+                        type="button"
+                        whileTap={TAP_BUTTON}
+                        onClick={onOpenCreate}
+                        className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-50 to-lime-50/80 p-3 text-left shadow-[0_6px_18px_-10px_rgba(6,78,59,0.18)] transition dark:border-emerald-400/25 dark:from-emerald-500/15 dark:to-lime-500/10"
+                    >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#064e3b] text-lime-300 shadow-sm dark:bg-lime-400 dark:text-slate-950">
+                            <Plus className="h-4 w-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-[12px] font-extrabold text-emerald-950 dark:text-white">
+                                {createButtonLabel}
+                            </p>
+                            <p className="truncate text-[10px] font-semibold text-emerald-700/85 dark:text-emerald-300/80">
+                                Buat dokumen baru
+                            </p>
+                        </div>
+                    </motion.button>
+                )}
             </div>
 
             {/* Search Bento Bar */}
@@ -334,14 +342,16 @@ export default function MobileLaporanListView({
                         title={`Belum ada data ${docCode}`}
                         description="Ubah kata kunci pencarian atau buat dokumen laporan baru."
                         action={
-                            <button
-                                type="button"
-                                onClick={onOpenCreate}
-                                className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-[12px] font-extrabold text-white shadow-sm"
-                            >
-                                <Plus className="h-4 w-4" />
-                                <span>{createButtonLabel}</span>
-                            </button>
+                            canWrite ? (
+                                <button
+                                    type="button"
+                                    onClick={onOpenCreate}
+                                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-[12px] font-extrabold text-white shadow-sm"
+                                >
+                                    <Plus className="h-4 w-4" />
+                                    <span>{createButtonLabel}</span>
+                                </button>
+                            ) : undefined
                         }
                     />
                 </div>

@@ -5,11 +5,11 @@ namespace App\Http\Controllers;
 use App\Config\VariantConfig;
 use App\Models\Penganggaran;
 use App\Models\SekolahProfile;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 
@@ -68,7 +68,11 @@ class RekapitulasiRealisasiController extends Controller
         // Fetch BKU transactions with Account Codes
         $transaksi = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
             ->whereYear('tanggal_transaksi', $tahun)
-            ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_transaksi)'), $bulanTarget)
+            ->where(function ($query) use ($bulanTarget) {
+                foreach ($bulanTarget as $monthNum) {
+                    $query->orWhereMonth('tanggal_transaksi', $monthNum);
+                }
+            })
             ->where('is_bunga_record', false)
             ->whereHas('rekeningBelanja') // Ensure it has a related account code
             ->with('rekeningBelanja')
@@ -113,8 +117,12 @@ class RekapitulasiRealisasiController extends Controller
             'penanggung_jawab' => [
                 'kepala_sekolah' => $penganggaran->kepala_sekolah,
                 'nip_kepala_sekolah' => $penganggaran->nip_kepala_sekolah,
+                'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip_kepala_sekolah' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
                 'bendahara' => $penganggaran->bendahara,
                 'nip_bendahara' => $penganggaran->nip_bendahara,
+                'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                'jenis_nip_bendahara' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
             ],
             'realisasi' => [
                 'pakai_habis' => $pakaiHabis,
@@ -184,6 +192,8 @@ class RekapitulasiRealisasiController extends Controller
                 'tahun' => $tahun,
                 'fase' => $faseTarget,
                 'fontSize' => $fontSize,
+                'sumberDana' => VariantConfig::title($this->variant),
+                'anggaran' => ['sumber_dana' => VariantConfig::title($this->variant)],
             ])->setPaper(
                 PdfPaperHelper::resolvePaper($paperInput, 'Legal'),
                 PdfPaperHelper::resolveOrientation($orientationInput, 'landscape'),
@@ -482,11 +492,15 @@ class RekapitulasiRealisasiController extends Controller
             // Hitung total penerimaan sampai bulan sebelumnya
             $totalPenerimaanSebelumnya = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
                 ->whereYear('tanggal_terima', $tahun)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_terima)'), $bulanSebelumnya)
+                ->where(function ($query) use ($bulanSebelumnya) {
+                    foreach ($bulanSebelumnya as $monthNum) {
+                        $query->orWhereMonth('tanggal_terima', $monthNum);
+                    }
+                })
                 ->get()
                 ->sum(function ($penerimaan) {
                     $total = $penerimaan->jumlah_dana;
-                    if ($penerimaan->sumber_dana === 'Bosp Reguler Tahap 1' && $penerimaan->saldo_awal) {
+                    if (VariantConfig::isInitialCarryoverStage($this->variant, $penerimaan->sumber_dana) && $penerimaan->saldo_awal) {
                         $total += $penerimaan->saldo_awal;
                     }
 
@@ -495,7 +509,11 @@ class RekapitulasiRealisasiController extends Controller
 
             // Hitung total realisasi sampai bulan sebelumnya
             $totalRealisasiSebelumnya = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_transaksi)'), $bulanSebelumnya)
+                ->where(function ($query) use ($bulanSebelumnya) {
+                    foreach ($bulanSebelumnya as $monthNum) {
+                        $query->orWhereMonth('tanggal_transaksi', $monthNum);
+                    }
+                })
                 ->whereYear('tanggal_transaksi', $tahun)
                 ->where('is_bunga_record', false)
                 ->sum('total_transaksi_kotor');
@@ -503,7 +521,11 @@ class RekapitulasiRealisasiController extends Controller
             // Hitung STS sampai bulan sebelumnya
             $totalStsSebelumnya = ($this->Sts)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
                 ->whereYear('tanggal_bayar', $tahun)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_bayar)'), $bulanSebelumnya)
+                ->where(function ($query) use ($bulanSebelumnya) {
+                    foreach ($bulanSebelumnya as $monthNum) {
+                        $query->orWhereMonth('tanggal_bayar', $monthNum);
+                    }
+                })
                 ->where('is_bkp', true)
                 ->sum('jumlah_bayar');
 
@@ -584,13 +606,17 @@ class RekapitulasiRealisasiController extends Controller
         try {
             $penerimaanDanas = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
                 ->whereYear('tanggal_terima', $tahun)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_terima)'), $bulanTarget)
+                ->where(function ($query) use ($bulanTarget) {
+                    foreach ($bulanTarget as $monthNum) {
+                        $query->orWhereMonth('tanggal_terima', $monthNum);
+                    }
+                })
                 ->get();
 
             $totalPenerimaan = $penerimaanDanas->sum(function ($penerimaan) {
                 $total = $penerimaan->jumlah_dana;
                 // Hanya tambah saldo awal jika ini adalah penerimaan pertama
-                if ($penerimaan->sumber_dana === 'Bosp Reguler Tahap 1' && $penerimaan->saldo_awal) {
+                if (VariantConfig::isInitialCarryoverStage($this->variant, $penerimaan->sumber_dana) && $penerimaan->saldo_awal) {
                     $total += $penerimaan->saldo_awal;
                 }
 
@@ -600,7 +626,11 @@ class RekapitulasiRealisasiController extends Controller
             // Hitung STS periode ini
             $totalSts = ($this->Sts)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
                 ->whereYear('tanggal_bayar', $tahun)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_bayar)'), $bulanTarget)
+                ->where(function ($query) use ($bulanTarget) {
+                    foreach ($bulanTarget as $monthNum) {
+                        $query->orWhereMonth('tanggal_bayar', $monthNum);
+                    }
+                })
                 ->where('is_bkp', true)
                 ->sum('jumlah_bayar');
 
@@ -655,7 +685,11 @@ class RekapitulasiRealisasiController extends Controller
 
             // Ambil data transaksi BKU
             $transaksiBku = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_transaksi)'), $bulanTarget)
+                ->where(function ($query) use ($bulanTarget) {
+                    foreach ($bulanTarget as $monthNum) {
+                        $query->orWhereMonth('tanggal_transaksi', $monthNum);
+                    }
+                })
                 ->whereYear('tanggal_transaksi', $tahun)
                 ->where('is_bunga_record', false)
                 ->with(['kodeKegiatan', 'rekeningBelanja'])
@@ -944,7 +978,11 @@ class RekapitulasiRealisasiController extends Controller
 
             // Ambil semua transaksi BKU untuk periode target
             $transaksiBku = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_transaksi)'), $bulanTarget)
+                ->where(function ($query) use ($bulanTarget) {
+                    foreach ($bulanTarget as $monthNum) {
+                        $query->orWhereMonth('tanggal_transaksi', $monthNum);
+                    }
+                })
                 ->whereYear('tanggal_transaksi', $tahun)
                 ->where('is_bunga_record', false)
                 ->with(['kodeKegiatan', 'rekeningBelanja'])
@@ -1100,12 +1138,16 @@ class RekapitulasiRealisasiController extends Controller
         try {
             $penerimaanDanas = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
                 ->whereYear('tanggal_terima', $tahun)
-                ->whereIn(DB::raw('EXTRACT(MONTH FROM tanggal_terima)'), $bulanTarget)
+                ->where(function ($query) use ($bulanTarget) {
+                    foreach ($bulanTarget as $monthNum) {
+                        $query->orWhereMonth('tanggal_terima', $monthNum);
+                    }
+                })
                 ->get();
 
             $totalDana = $penerimaanDanas->sum(function ($penerimaan) {
                 $total = $penerimaan->jumlah_dana;
-                if ($penerimaan->sumber_dana === 'Bosp Reguler Tahap 1' && $penerimaan->saldo_awal) {
+                if (VariantConfig::isInitialCarryoverStage($this->variant, $penerimaan->sumber_dana) && $penerimaan->saldo_awal) {
                     $total += $penerimaan->saldo_awal;
                 }
 
@@ -1205,6 +1247,8 @@ class RekapitulasiRealisasiController extends Controller
                 'periode' => $periode,
                 'jenisLaporan' => $jenisLaporan,
                 'penganggaran' => $penganggaran,
+                'anggaran' => ['sumber_dana' => VariantConfig::title($this->variant)],
+                'sumberDana' => VariantConfig::title($this->variant),
                 'sekolah' => $sekolah,
 
                 'realisasi_data' => $realisasiData['realisasi_data'] ?? [],
@@ -1238,7 +1282,7 @@ class RekapitulasiRealisasiController extends Controller
                 'defaultFont' => 'Arial',
                 'isHtml5ParserEnabled' => true,
                 'isRemoteEnabled' => true,
-                'chroot' => [base_path(), public_path(), storage_path('app/public')],
+                'chroot' => app(\App\Services\ExternalStorageService::class)->dompdfChrootPaths(),
                 'dpi' => 150,
                 'fontHeightRatio' => 0.7,
             ]);

@@ -455,6 +455,86 @@ class RkasPergeseranService
         return $session->fresh(['startedBy:id,name', 'submittedBy:id,name', 'approvedBy:id,name']);
     }
 
+    /**
+     * Mencatat sesi pergeseran secara adaptif setelah Tarik & Rekonsiliasi Pergeseran dari ARKAS:
+     * - Bila versi ARKAS sudah disetujui (is_approve = 1) DAN semua kategori seimbang: langsung simpan
+     *   ke Riwayat Pergeseran (disetujui).
+     * - Bila masih ada ketimpangan kategori ATAU versi ARKAS berstatus Draf: buka sesi `aktif` baru beserta
+     *   snapshot baseline sebelum tarikan agar user bisa meninjau card atau klik Batalkan Pergeseran.
+     *
+     * @param  array<int, array<string, mixed>>  $baselineSnapshot
+     */
+    public function recordFromArkasReconcile(
+        string $variant,
+        string $scope,
+        int $penganggaranId,
+        array $baselineSnapshot,
+        int $isRevisi,
+        int $isApprove,
+        ?int $userId,
+    ): RkasPergeseran {
+        $this->assertValidScope($variant, $scope);
+
+        $currentSnapshot = $this->captureItemsSnapshot($variant, $scope, $penganggaranId);
+        $baselineTotals = $this->sumCategoriesFromSnapshot($baselineSnapshot);
+        $currentTotals = $this->sumCategoriesFromSnapshot($currentSnapshot);
+        $changesSummary = $this->computeDiff($baselineSnapshot, $currentSnapshot);
+
+        $allBalanced = true;
+        foreach (self::CATEGORIES as $key) {
+            if (abs($currentTotals[$key] - $baselineTotals[$key]) > 0.01) {
+                $allBalanced = false;
+                break;
+            }
+        }
+
+        $nextUrutan = (int) $this->scopeQuery($variant, $scope, $penganggaranId)
+            ->whereIn('status', RkasPergeseran::HISTORY_STATUSES)
+            ->max('urutan') + 1;
+
+        $catatan = $scope === RkasPergeseran::SCOPE_RKAS_PERUBAHAN
+            ? 'Tarik Pergeseran '.max(1, $isRevisi - 100)." Perubahan dari ARKAS (Revisi {$isRevisi})"
+            : "Tarik Pergeseran {$isRevisi} dari ARKAS (Revisi {$isRevisi})";
+
+        $now = now();
+
+        if ($isApprove === 1 && $allBalanced) {
+            return RkasPergeseran::create([
+                'variant' => $variant,
+                'scope' => $scope,
+                'penganggaran_id' => $penganggaranId,
+                'urutan' => $nextUrutan,
+                'status' => RkasPergeseran::STATUS_DISETUJUI,
+                'requires_approval' => false,
+                'baseline_totals' => $baselineTotals,
+                'final_totals' => $currentTotals,
+                'baseline_items' => $baselineSnapshot,
+                'changes_summary' => $changesSummary,
+                'catatan' => $catatan,
+                'started_by' => $userId,
+                'submitted_by' => $userId,
+                'started_at' => $now,
+                'submitted_at' => $now,
+                'approved_by' => null,
+                'approved_at' => $now,
+            ]);
+        }
+
+        return RkasPergeseran::create([
+            'variant' => $variant,
+            'scope' => $scope,
+            'penganggaran_id' => $penganggaranId,
+            'urutan' => $nextUrutan,
+            'status' => RkasPergeseran::STATUS_AKTIF,
+            'requires_approval' => false,
+            'baseline_totals' => $baselineTotals,
+            'baseline_items' => $baselineSnapshot,
+            'catatan' => $catatan,
+            'started_by' => $userId,
+            'started_at' => $now,
+        ]);
+    }
+
     public function findActiveSession(string $variant, string $scope, int $penganggaranId): ?RkasPergeseran
     {
         if (! Schema::hasTable('rkas_pergeserans')) {

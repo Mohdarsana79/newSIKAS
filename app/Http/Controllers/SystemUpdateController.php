@@ -75,6 +75,10 @@ class SystemUpdateController extends Controller
     {
         $this->ensureAuthorized($request);
 
+        if (! $this->updaterService->isWindowsPlatform()) {
+            return $this->linuxCliUpdateResponse();
+        }
+
         $request->validate([
             'update_id' => ['required', 'string', 'max:100'],
             'reuse_backup_file' => ['nullable', 'string', 'max:255'],
@@ -202,6 +206,10 @@ class SystemUpdateController extends Controller
     public function uploadManual(Request $request): JsonResponse
     {
         $this->ensureAuthorized($request);
+
+        if (! $this->updaterService->isWindowsPlatform()) {
+            return $this->linuxCliUpdateResponse();
+        }
 
         $request->validate([
             'update_id' => ['required', 'string', 'max:100'],
@@ -458,5 +466,18 @@ class SystemUpdateController extends Controller
         if (! $user || ! $user->canAccessModule('system_update', $requiredLevel)) {
             abort(403, 'Akses ditolak. Akun Anda tidak memiliki izin untuk fitur Pembaharuan Sistem.');
         }
+    }
+
+    /**
+     * Respons instruksi CLI ketika fitur update berbasis .exe dipanggil pada server non-Windows (Linux VPS).
+     */
+    protected function linuxCliUpdateResponse(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'update_mode' => 'cli',
+            'cli_command' => 'sudo newsikas-update',
+            'message' => 'Pembaharuan otomatis lewat browser (.exe) hanya tersedia untuk server Windows. Pada VPS Linux Ubuntu/Debian, jalankan perintah "sudo newsikas-update" melalui SSH terminal server Anda.',
+        ], 422);
     }
 }

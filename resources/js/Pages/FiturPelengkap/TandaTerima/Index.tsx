@@ -14,6 +14,7 @@ export default function Index({ auth }: { auth: any }) {
     if (routePrefix === 'silpa-') activeTab = 'silpa';
     else if (routePrefix === 'kinerja-') activeTab = 'kinerja';
     else if (routePrefix === 'kinerja-silpa-') activeTab = 'kinerja_silpa';
+    else if (routePrefix === 'bosda-') activeTab = 'bosda';
 
     return (
         <AuthenticatedLayout>
@@ -46,12 +47,14 @@ export default function Index({ auth }: { auth: any }) {
                                 if (key === 'kinerja' && activeTab !== 'kinerja') router.visit(route('kinerja-tanda-terima.index'));
                                 if (key === 'silpa' && activeTab !== 'silpa') router.visit(route('silpa-tanda-terima.index'));
                                 if (key === 'kinerja_silpa' && activeTab !== 'kinerja_silpa') router.visit(route('kinerja-silpa-tanda-terima.index'));
+                                if (key === 'bosda' && activeTab !== 'bosda') router.visit(route('bosda-tanda-terima.index'));
                             }}
                             items={[
                                 { key: 'reguler', label: 'BOSP Reguler' },
                                 { key: 'kinerja', label: 'BOSP Kinerja' },
                                 { key: 'silpa', label: 'SiLPA BOSP Reguler' },
                                 { key: 'kinerja_silpa', label: 'SiLPA BOSP Kinerja' },
+                                { key: 'bosda', label: 'BOS Daerah' },
                             ]}
                         />
                     </Surface>

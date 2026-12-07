@@ -7,14 +7,47 @@ export type SpjDocumentType =
     | 'tanda_terima'
     | 'bast'
     | 'surat_pesanan'
+    | 'bap'
+    | 'spk'
+    | 'rekening_koran'
     | 'spmth'
     | 'sptj'
     | 'sp2b'
-    | 'lph';
+    | 'lph'
+    | 'bkp_bank'
+    | 'bkp_pembantu'
+    | 'bkp_umum'
+    | 'bkp_pajak'
+    | 'rob'
+    | 'reg'
+    | 'ba'
+    | 'lpkb'
+    | 'realisasi'
+    | 'rek_realisasi'
+    | 'bhp'
+    | 'bhm';
+
+export const SPJ_REKAPITULASI_DOC_TYPES: SpjDocumentType[] = [
+    'bkp_bank',
+    'bkp_pembantu',
+    'bkp_umum',
+    'bkp_pajak',
+    'rob',
+    'reg',
+    'ba',
+    'lpkb',
+    'realisasi',
+    'rek_realisasi',
+    'bhp',
+    'bhm',
+];
 
 export const SPJ_CUSTOM_FORM_DOC_TYPES: SpjDocumentType[] = [
     'bast',
     'surat_pesanan',
+    'bap',
+    'spk',
+    'rekening_koran',
     'spmth',
     'sptj',
     'sp2b',
@@ -29,6 +62,7 @@ export interface SpjCustomTemplate {
     original_filename: string;
     file_size: number;
     has_item_table: boolean;
+    default_custom_values?: Record<string, string>;
     detected_variables: {
         recognized: string[];
         unrecognized: string[];
@@ -70,10 +104,25 @@ export const SPJ_DOCUMENT_LABELS: Record<SpjDocumentType, string> = {
     tanda_terima: 'Tanda Terima',
     bast: 'BAST',
     surat_pesanan: 'Surat Pesanan',
+    bap: 'BAP (Berita Acara Pembayaran)',
+    spk: 'SPK (Surat Perintah Kerja)',
+    rekening_koran: 'Rekening Koran',
     spmth: 'SPMTH',
     sptj: 'SPTJ',
     sp2b: 'SP2B',
     lph: 'LPH',
+    bkp_bank: 'BKP Bank',
+    bkp_pembantu: 'BKP Pembantu Tunai',
+    bkp_umum: 'BKP Umum',
+    bkp_pajak: 'BKP Pajak',
+    rob: 'ROB',
+    reg: 'Registrasi Penutupan Kas',
+    ba: 'Berita Acara Penutupan Kas',
+    lpkb: 'Laporan Penutupan Kas Bulanan',
+    realisasi: 'Realisasi Penggunaan Dana',
+    rek_realisasi: 'Rek. Realisasi',
+    bhp: 'BHP',
+    bhm: 'BHM',
 };
 
 export interface SpjCustomFormVariable {
@@ -100,6 +149,7 @@ const CUSTOM_VAR_ABBREVIATIONS: Record<string, string> = {
     spk: 'SPK',
     bast: 'BAST',
     sp: 'SP',
+    bap: 'BAP',
     bosp: 'BOSP',
     bos: 'BOS',
     rkas: 'RKAS',
@@ -192,7 +242,11 @@ export function resolveSpjCustomFormVariables(
 
 export function resolveCanManageSpjTemplates(pageProps: any, docType: SpjDocumentType): boolean {
     const auth = pageProps?.auth;
-    const permissionModule = ['spmth', 'sptj', 'sp2b', 'lph'].includes(docType) ? 'laporan' : docType;
+    const permissionModule = ['spmth', 'sptj', 'sp2b', 'lph'].includes(docType)
+        ? 'laporan'
+        : SPJ_REKAPITULASI_DOC_TYPES.includes(docType)
+          ? 'penatausahaan'
+          : docType;
     if (auth?.permissions?.modules && typeof auth.permissions.modules === 'object') {
         return auth.permissions.modules[permissionModule] === 'write';
     }

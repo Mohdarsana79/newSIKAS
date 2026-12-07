@@ -1,6 +1,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, usePage, router } from '@inertiajs/react';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 import React, { useState, useEffect } from 'react';
 import PrimaryButton from '@/Components/PrimaryButton';
 import axios from 'axios';
@@ -9,34 +10,92 @@ import { id } from 'date-fns/locale';
 import PrintSettingsModal, { PrintSettings } from '@/Components/PrintSettingsModal';
 import CheckStsModal from './Partials/CheckStsModal';
 import TrkSaldoAwalModal from './Partials/TrkSaldoAwalModal';
+import RekapPajakSettingModal, { RekapPajakSettings } from './Partials/RekapPajakSettingModal';
+import LaporanPenutupanKasTab, { LpkbReportData } from './Partials/LaporanPenutupanKasTab';
 import BkuAuditModal from '@/Components/Ai/BkuAuditModal';
-import { Sparkles } from 'lucide-react';
+import { Sparkles, SlidersHorizontal, FileDown } from 'lucide-react';
 import PageHeader from '@/Components/ui/PageHeader';
 import PillTabs from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import DocKopSuratHeader from '@/Components/DocKopSuratHeader';
 import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 import MobileRekapitulasiView from '@/Components/Mobile/MobileRekapitulasiView';
+import SpjTemplateSelector from '@/Components/SpjCustomTemplate/SpjTemplateSelector';
+import SpjTemplateModal from '@/Components/SpjCustomTemplate/SpjTemplateModal';
+import {
+    SPJ_DOCUMENT_LABELS,
+    SpjDocumentType,
+    SpjSelectedFormat,
+    parseSpjCustomTemplateId,
+    resolveCanManageSpjTemplates,
+    useSpjCustomTemplates,
+} from '@/Components/SpjCustomTemplate/types';
 
 interface RekapitulasiProps {
     auth: any;
     tahun?: string | number | null;
     bulan?: string | null;
+    pajakSettings?: RekapPajakSettings;
 }
+
+const DEFAULT_PAJAK_SETTINGS: RekapPajakSettings = {
+    nonaktifkan_pajak_bkp_tunai: false,
+    nonaktifkan_pajak_bkp_bank: false,
+    sesuaikan_setor_pajak_tanggal_belanja: false,
+};
 
 const DEFAULT_MONTH_NAMES = [
     'januari', 'februari', 'maret', 'april', 'mei', 'juni',
     'juli', 'agustus', 'september', 'oktober', 'november', 'desember',
 ];
 
-export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }: RekapitulasiProps) {
+export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, pajakSettings: initialPajakSettings }: RekapitulasiProps) {
     const tahun = rawTahun ? String(rawTahun) : String(new Date().getFullYear());
     const bulan = (rawBulan ? String(rawBulan) : DEFAULT_MONTH_NAMES[new Date().getMonth()] || 'januari').toLowerCase();
+    const pageProps = usePage<any>().props;
+    const { variant = 'reguler' } = pageProps;
+    const supportsArkas = variant !== 'bosda';
+    const defaultSumberDana = variant === 'bosda' ? 'BOS Daerah' : variant === 'kinerja' ? 'BOSP Kinerja' : 'BOSP Reguler';
     const vroute = useVariantRoute();
+    const { canWrite: canWriteModule } = usePermission();
+    const canWritePenatausahaan = canWriteModule('penatausahaan');
+    const canWriteSts = canWriteModule('sts');
+    const canCheckSts = canWritePenatausahaan && canWriteSts;
     const [activeTab, setActiveTab] = useState('bkp_bank');
+    const activeDocType = activeTab as SpjDocumentType;
+    const canManageTemplates = resolveCanManageSpjTemplates(pageProps, activeDocType);
+    const {
+        templates: activeTemplates,
+        variableCatalog: activeVariableCatalog,
+        libreOfficeAvailable,
+        fetchTemplates: fetchActiveTemplates,
+    } = useSpjCustomTemplates(activeDocType);
+    const [selectedFormatsByTab, setSelectedFormatsByTab] = useState<Record<string, SpjSelectedFormat>>({});
+    const [showTemplateModal, setShowTemplateModal] = useState(false);
+
+    const activeSelectedFormat: SpjSelectedFormat = selectedFormatsByTab[activeTab] ?? 'default';
+    const activeCustomTemplateId = parseSpjCustomTemplateId(activeSelectedFormat);
+
+    const handleChangeActiveFormat = (nextFormat: SpjSelectedFormat) => {
+        setSelectedFormatsByTab((prev) => ({ ...prev, [activeTab]: nextFormat }));
+    };
+
+    useEffect(() => {
+        const currentId = parseSpjCustomTemplateId(selectedFormatsByTab[activeTab] ?? 'default');
+        if (currentId !== null && activeTemplates.length > 0 && !activeTemplates.some((t) => t.id === currentId)) {
+            setSelectedFormatsByTab((prev) => ({ ...prev, [activeTab]: 'default' }));
+        }
+    }, [activeTab, activeTemplates, selectedFormatsByTab]);
     const [showMobilePaperPreview, setShowMobilePaperPreview] = useState(false);
     const [bkuMode, setBkuMode] = useState<'sikas' | 'arkas'>('sikas');
     const isArkasMode = bkuMode === 'arkas';
+    const [pajakSettings, setPajakSettings] = useState<RekapPajakSettings>(initialPajakSettings || DEFAULT_PAJAK_SETTINGS);
+    const [showPajakSettingModal, setShowPajakSettingModal] = useState(false);
+    const [pajakSettingsVersion, setPajakSettingsVersion] = useState(0);
+    const activePajakSettingsCount =
+        (pajakSettings.nonaktifkan_pajak_bkp_tunai ? 1 : 0) +
+        (pajakSettings.nonaktifkan_pajak_bkp_bank ? 1 : 0) +
+        (pajakSettings.sesuaikan_setor_pajak_tanggal_belanja ? 1 : 0);
     const [bkpBankData, setBkpBankData] = useState<any>(null);
     const [bkpPembantuData, setBkpPembantuData] = useState<any>(null);
     const [isLoading, setIsLoading] = useState(false);
@@ -77,6 +136,9 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     const [bkpBaData, setBkpBaData] = useState<any>(null);
     const [bulanBa, setBulanBa] = useState(bulan);
 
+    const [lpkbData, setLpkbData] = useState<LpkbReportData | null>(null);
+    const [bulanLpkb, setBulanLpkb] = useState(bulan);
+
     const [realisasiData, setRealisasiData] = useState<any>(null);
     const [periodeRealisasi, setPeriodeRealisasi] = useState(bulan);
     const [jenisLaporanRealisasi, setJenisLaporanRealisasi] = useState('bulanan');
@@ -100,6 +162,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     const [showPrintBkpRobModal, setShowPrintBkpRobModal] = useState(false);
     const [showPrintBkpRegModal, setShowPrintBkpRegModal] = useState(false);
     const [showPrintBkpBaModal, setShowPrintBkpBaModal] = useState(false);
+    const [showPrintLpkbModal, setShowPrintLpkbModal] = useState(false);
     const [showPrintRealisasiModal, setShowPrintRealisasiModal] = useState(false);
     const [showPrintBhpModal, setShowPrintBhpModal] = useState(false);
     const [showPrintBhmModal, setShowPrintBhmModal] = useState(false);
@@ -126,6 +189,8 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
             fetchBkpRegData();
         } else if (activeTab === 'ba' && tahun && bulanBa) {
             fetchBkpBaData();
+        } else if (activeTab === 'lpkb' && tahun && bulanLpkb) {
+            fetchLpkbData();
         } else if (activeTab === 'realisasi' && tahun) {
             // Re-fetch only if relevant params change.
             fetchRealisasiData();
@@ -136,7 +201,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
         } else if (activeTab === 'bhm' && tahun) {
             fetchBhmData();
         }
-    }, [activeTab, bkuMode, tahun, bulanBank, bulanPembantu, bulanUmum, bulanPajak, bulanRob, bulanReg, bulanBa, periodeRealisasi, jenisLaporanRealisasi, faseRekRealisasi, periodeBhp, jenisLaporanBhp, periodeBhm, jenisLaporanBhm]);
+    }, [activeTab, bkuMode, pajakSettingsVersion, tahun, bulanBank, bulanPembantu, bulanUmum, bulanPajak, bulanRob, bulanReg, bulanBa, bulanLpkb, periodeRealisasi, jenisLaporanRealisasi, faseRekRealisasi, periodeBhp, jenisLaporanBhp, periodeBhm, jenisLaporanBhm]);
 
     // Fetch AI Audit status when active tab or period scope changes
     useEffect(() => {
@@ -244,6 +309,21 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
         }
     };
 
+    const fetchLpkbData = async () => {
+        setIsLoading(true);
+        try {
+            const response = await axios.get(vroute('api.lpkb.data', { tahun, bulan: bulanLpkb }));
+            if (response.data.success) {
+                setLpkbData(response.data.data);
+            }
+        } catch (error) {
+            console.error('Error fetching Laporan Penutupan Kas Bulanan data:', error);
+            setLpkbData(null);
+        } finally {
+            setIsLoading(false);
+        }
+    };
+
     const fetchBkpRegData = async () => {
         setIsLoading(true);
         try {
@@ -315,6 +395,14 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                     periodeType: 'bulanan' as const,
                     periodeKey: (bulanBa || bulan || 'januari').toLowerCase(),
                     bulan: bulanBa || bulan,
+                };
+            case 'lpkb':
+                return {
+                    tabType: 'lpkb',
+                    tabTitle: 'Laporan Penutupan Kas Bulanan',
+                    periodeType: 'bulanan' as const,
+                    periodeKey: (bulanLpkb || bulan || 'januari').toLowerCase(),
+                    bulan: bulanLpkb || bulan,
                 };
             case 'realisasi': {
                 const pType: 'bulanan' | 'tahapan' | 'tahunan' = jenisLaporanRealisasi === 'bulanan' ? 'bulanan' : (jenisLaporanRealisasi === 'tahap' ? 'tahapan' : 'tahunan');
@@ -547,11 +635,69 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
         { id: 'rob', label: 'ROB' },
         { id: 'reg', label: 'REG' },
         { id: 'ba', label: 'Berita Acara' },
+        { id: 'lpkb', label: 'Laporan Penutupan Kas' },
         { id: 'realisasi', label: 'Realisasi' },
         { id: 'rek_realisasi', label: 'Rek. Realisasi' },
         { id: 'bhp', label: 'BHP' },
         { id: 'bhm', label: 'BHM' }
     ];
+
+    const buildCustomTemplateUrl = (
+        docType: SpjDocumentType,
+        templateId: number,
+        format: 'pdf' | 'docx',
+        overrides?: { bulan?: string; periode?: string; jenis_laporan?: string; fase?: string },
+    ) => {
+        const routeName = format === 'docx' ? 'rekapitulasi.custom.docx' : 'rekapitulasi.custom.pdf';
+        const baseParams: Record<string, any> = {
+            type: docType,
+            template: templateId,
+            tahun,
+            bku_mode: bkuMode,
+        };
+
+        if (docType === 'rek_realisasi') {
+            baseParams.fase = overrides?.fase || faseRekRealisasi;
+        } else if (docType === 'realisasi') {
+            baseParams.periode = overrides?.periode || periodeRealisasi;
+            baseParams.jenis_laporan = overrides?.jenis_laporan || jenisLaporanRealisasi;
+        } else if (docType === 'bhp') {
+            baseParams.periode = overrides?.periode || periodeBhp;
+            baseParams.jenis_laporan = overrides?.jenis_laporan || jenisLaporanBhp;
+        } else if (docType === 'bhm') {
+            baseParams.periode = overrides?.periode || periodeBhm;
+            baseParams.jenis_laporan = overrides?.jenis_laporan || jenisLaporanBhm;
+        } else {
+            const monthByTab: Record<string, string> = {
+                bkp_bank: bulanBank,
+                bkp_pembantu: bulanPembantu,
+                bkp_umum: bulanUmum,
+                bkp_pajak: bulanPajak,
+                rob: bulanRob,
+                reg: bulanReg,
+                ba: bulanBa,
+                lpkb: bulanLpkb,
+            };
+            baseParams.bulan = overrides?.bulan || monthByTab[docType] || bulan;
+        }
+
+        return vroute(routeName, baseParams);
+    };
+
+    const getCustomTemplateIdForTab = (tabId: string): number | null =>
+        parseSpjCustomTemplateId(selectedFormatsByTab[tabId] ?? 'default');
+
+    const handleDownloadCustomDocxForActiveTab = () => {
+        if (activeCustomTemplateId === null) return;
+        const url = buildCustomTemplateUrl(activeDocType, activeCustomTemplateId, 'docx');
+        window.open(url, '_blank');
+    };
+
+    const handlePrintCustomPdfForActiveTab = () => {
+        if (activeCustomTemplateId === null) return;
+        const url = buildCustomTemplateUrl(activeDocType, activeCustomTemplateId, 'pdf');
+        window.open(url, '_blank');
+    };
 
     const handleExportExcelBkpBank = () => {
         const url = vroute('bkp-bank.excel', {
@@ -563,6 +709,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBkpBank = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('bkp_bank');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('bkp_bank', customId, 'pdf', { bulan: settings.period || bulanBank }), '_blank');
+            return;
+        }
         const url = vroute('bkp-bank.cetak', {
             tahun,
             bulan: settings.period || bulanBank, // Use period from settings or fallback
@@ -584,6 +735,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBkpPembantu = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('bkp_pembantu');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('bkp_pembantu', customId, 'pdf', { bulan: settings.period || bulanPembantu }), '_blank');
+            return;
+        }
         const url = vroute('bkp-pembantu.cetak', {
             tahun,
             bulan: settings.period || bulanPembantu,
@@ -605,6 +761,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBkpUmum = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('bkp_umum');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('bkp_umum', customId, 'pdf', { bulan: settings.period || bulanUmum }), '_blank');
+            return;
+        }
         const url = vroute('bkp-umum.cetak', {
             tahun,
             bulan: settings.period || bulanUmum,
@@ -617,6 +778,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintRekRealisasi = () => {
+        const customId = getCustomTemplateIdForTab('rek_realisasi');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('rek_realisasi', customId, 'pdf', { fase: faseRekRealisasi }), '_blank');
+            return;
+        }
         const url = vroute('rek-realisasi.cetak', {
             tahun: tahun,
             fase: faseRekRealisasi
@@ -634,6 +800,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBkpPajak = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('bkp_pajak');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('bkp_pajak', customId, 'pdf', { bulan: settings.period || bulanPajak }), '_blank');
+            return;
+        }
         const url = vroute('bkp-pajak.cetak', {
             tahun,
             bulan: settings.period || bulanPajak,
@@ -646,6 +817,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBkpRob = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('rob');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('rob', customId, 'pdf', { bulan: settings.period || bulanRob }), '_blank');
+            return;
+        }
         const url = vroute('bkp-rob.cetak', {
             tahun,
             bulan: settings.period || bulanRob,
@@ -658,6 +834,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBkpReg = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('reg');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('reg', customId, 'pdf', { bulan: settings.period || bulanReg }), '_blank');
+            return;
+        }
         const url = vroute('bkp-reg.cetak', {
             tahun,
             bulan: settings.period || bulanReg,
@@ -669,6 +850,11 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBa = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('ba');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('ba', customId, 'pdf', { bulan: settings.period || bulanBa }), '_blank');
+            return;
+        }
         const url = vroute('ba.cetak', {
             tahun,
             bulan: settings.period || bulanBa,
@@ -679,10 +865,38 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
         window.open(url, '_blank');
     };
 
+    const handlePrintLpkb = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('lpkb');
+        if (customId !== null) {
+            window.open(buildCustomTemplateUrl('lpkb', customId, 'pdf', { bulan: settings.period || bulanLpkb }), '_blank');
+            return;
+        }
+        const url = vroute('lpkb.cetak', {
+            tahun,
+            bulan: settings.period || bulanLpkb,
+            paperSize: settings.paperSize,
+            orientation: settings.orientation,
+            fontSize: settings.fontSize,
+        });
+        window.open(url, '_blank');
+    };
+
     const handlePrintRealisasi = (settings: PrintSettings) => {
         let jenis = 'bulanan';
         if (settings.period === 'Tahunan') jenis = 'tahunan';
         else if (settings.period?.startsWith?.('Tahap')) jenis = 'tahap';
+
+        const customId = getCustomTemplateIdForTab('realisasi');
+        if (customId !== null) {
+            window.open(
+                buildCustomTemplateUrl('realisasi', customId, 'pdf', {
+                    periode: settings.period || periodeRealisasi,
+                    jenis_laporan: jenis,
+                }),
+                '_blank',
+            );
+            return;
+        }
 
         const url = vroute('realisasi.cetak', {
             tahun,
@@ -696,6 +910,17 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBhp = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('bhp');
+        if (customId !== null) {
+            window.open(
+                buildCustomTemplateUrl('bhp', customId, 'pdf', {
+                    periode: periodeBhp,
+                    jenis_laporan: jenisLaporanBhp,
+                }),
+                '_blank',
+            );
+            return;
+        }
         const url = vroute('bhp.cetak', {
             tahun,
             periode: periodeBhp,
@@ -709,6 +934,17 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
     };
 
     const handlePrintBhm = (settings: PrintSettings) => {
+        const customId = getCustomTemplateIdForTab('bhm');
+        if (customId !== null) {
+            window.open(
+                buildCustomTemplateUrl('bhm', customId, 'pdf', {
+                    periode: periodeBhm,
+                    jenis_laporan: jenisLaporanBhm,
+                }),
+                '_blank',
+            );
+            return;
+        }
         const url = vroute('bhm.cetak', {
             tahun,
             periode: periodeBhm,
@@ -735,6 +971,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
             case 'rob': return toTitleMonth(bulanRob);
             case 'reg': return toTitleMonth(bulanReg);
             case 'ba': return toTitleMonth(bulanBa);
+            case 'lpkb': return toTitleMonth(bulanLpkb);
             case 'realisasi': return toTitleMonth(periodeRealisasi);
             case 'bhp': return toTitleMonth(periodeBhp);
             case 'bhm': return toTitleMonth(periodeBhm);
@@ -752,6 +989,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
             case 'rob': setBulanRob(lower); break;
             case 'reg': setBulanReg(lower); break;
             case 'ba': setBulanBa(lower); break;
+            case 'lpkb': setBulanLpkb(lower); break;
             case 'realisasi': setPeriodeRealisasi(lower); break;
             case 'bhp': setPeriodeBhp(lower); break;
             case 'bhm': setPeriodeBhm(lower); break;
@@ -805,6 +1043,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
             case 'rob': setShowPrintBkpRobModal(true); break;
             case 'reg': setShowPrintBkpRegModal(true); break;
             case 'ba': setShowPrintBkpBaModal(true); break;
+            case 'lpkb': setShowPrintLpkbModal(true); break;
             case 'realisasi': setShowPrintRealisasiModal(true); break;
             case 'rek_realisasi': handlePrintRekRealisasi(); break;
             case 'bhp': setShowPrintBhpModal(true); break;
@@ -842,6 +1081,9 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                 onTabChange={setActiveTab}
                 bkuMode={bkuMode}
                 onToggleBkuMode={() => setBkuMode((prev) => (prev === 'sikas' ? 'arkas' : 'sikas'))}
+                onOpenPajakSettings={canWritePenatausahaan ? () => setShowPajakSettingModal(true) : undefined}
+                activePajakSettingsCount={activePajakSettingsCount}
+                supportsArkas={supportsArkas}
                 isLoading={isLoading}
                 currentMonthValue={getCurrentMobileMonth()}
                 onChangeCurrentMonth={handleMobileMonthChange}
@@ -858,14 +1100,26 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                 bkpRobData={bkpRobData}
                 bkpRegData={bkpRegData}
                 bkpBaData={bkpBaData}
+                lpkbData={lpkbData}
+                onLpkbNomorSaved={(nextNomor, isCustom) => {
+                    setLpkbData((prev) =>
+                        prev
+                            ? {
+                                  ...prev,
+                                  nomor_surat: nextNomor,
+                                  nomor_surat_is_custom: isCustom,
+                              }
+                            : prev,
+                    );
+                }}
                 realisasiData={realisasiData}
                 rekRealisasiData={rekRealisasiData}
                 bhpData={bhpData}
                 bhmData={bhmData}
                 tabAuditScores={normalizedMobileAuditScores}
                 onOpenAiAudit={() => handleOpenAuditModal(activeTab)}
-                onOpenCheckSaldoAwal={() => setShowTrkSaldoAwalModal(true)}
-                onOpenCheckSts={() => setShowCheckStsModal(true)}
+                onOpenCheckSaldoAwal={canWritePenatausahaan ? () => setShowTrkSaldoAwalModal(true) : undefined}
+                onOpenCheckSts={canCheckSts ? () => setShowCheckStsModal(true) : undefined}
                 onPrintCurrentTab={handleMobilePrintCurrentTab}
                 onExportExcelCurrentTab={
                     ['bkp_bank', 'bkp_pembantu', 'bkp_umum', 'bkp_pajak'].includes(activeTab)
@@ -874,6 +1128,13 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                 }
                 showPaperPreview={showMobilePaperPreview}
                 onTogglePaperPreview={() => setShowMobilePaperPreview((prev) => !prev)}
+                customTemplates={activeTemplates}
+                selectedTemplateFormat={activeSelectedFormat}
+                onChangeTemplateFormat={handleChangeActiveFormat}
+                onOpenTemplateModal={() => setShowTemplateModal(true)}
+                canManageTemplates={canManageTemplates}
+                libreOfficeAvailable={libreOfficeAvailable}
+                onDownloadCustomDocx={activeCustomTemplateId !== null ? handleDownloadCustomDocxForActiveTab : undefined}
             />
 
             <div className={showMobilePaperPreview ? 'mt-4 space-y-4 pb-24 md:mt-0 md:pb-0' : 'space-y-4'}>
@@ -886,26 +1147,53 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                     ]}
                     title="Rekapan Buku Kas"
                     badge={
-                        <StatusBadge tone={isArkasMode ? 'violet' : 'info'}>
-                            {isArkasMode ? 'BKU ARKAS' : 'BKU SIKAS'}
-                        </StatusBadge>
+                        supportsArkas ? (
+                            <StatusBadge tone={isArkasMode ? 'violet' : 'info'}>
+                                {isArkasMode ? 'BKU ARKAS' : 'BKU SIKAS'}
+                            </StatusBadge>
+                        ) : (
+                            <StatusBadge tone="info">{defaultSumberDana.toUpperCase()}</StatusBadge>
+                        )
                     }
                     subtitle="Rekap Buku Kas Pembantu"
                     actions={
-                        <button
-                            type="button"
-                            onClick={() => setBkuMode((prev) => (prev === 'sikas' ? 'arkas' : 'sikas'))}
-                            className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-[11.5px] font-bold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${
-                                isArkasMode
-                                    ? 'border-lime-400 bg-lime-400 text-slate-950 shadow-lime'
-                                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
-                            }`}
-                        >
-                            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                            </svg>
-                            {isArkasMode ? 'Lihat BKU SIKAS' : 'Lihat BKU Arkas'}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {supportsArkas && (
+                                <button
+                                    type="button"
+                                    onClick={() => setBkuMode((prev) => (prev === 'sikas' ? 'arkas' : 'sikas'))}
+                                    className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-[11.5px] font-bold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${
+                                        isArkasMode
+                                            ? 'border-lime-400 bg-lime-400 text-slate-950 shadow-lime'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
+                                    }`}
+                                >
+                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                    </svg>
+                                    {isArkasMode ? 'Lihat BKU SIKAS' : 'Lihat BKU Arkas'}
+                                </button>
+                            )}
+                            {canWritePenatausahaan && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPajakSettingModal(true)}
+                                    className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-[11.5px] font-bold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${
+                                        activePajakSettingsCount > 0
+                                            ? 'border-brand-300 bg-pastel-lavender text-brand-700 hover:bg-brand-100/80 dark:border-brand-400/30 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/20'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
+                                    }`}
+                                >
+                                    <SlidersHorizontal className="h-4 w-4" />
+                                    <span>Setting Pajak</span>
+                                    {activePajakSettingsCount > 0 && (
+                                        <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-brand-600 px-1.5 text-[10px] font-extrabold text-white dark:bg-brand-400 dark:text-slate-950">
+                                            {activePajakSettingsCount}
+                                        </span>
+                                    )}
+                                </button>
+                            )}
+                        </div>
                     }
                 />
 
@@ -926,6 +1214,47 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                     {tab.label}
                                 </button>
                             ))}
+                        </div>
+
+                        {/* Bar Format Template Word Kustom untuk Tab Aktif */}
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-2 pt-2.5 dark:border-white/10">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
+                                    Format {SPJ_DOCUMENT_LABELS[activeDocType]}:
+                                </span>
+                                <SpjTemplateSelector
+                                    docType={activeDocType}
+                                    templates={activeTemplates}
+                                    selectedFormat={activeSelectedFormat}
+                                    onChangeFormat={handleChangeActiveFormat}
+                                    onOpenModal={() => setShowTemplateModal(true)}
+                                    canManage={canManageTemplates}
+                                    libreOfficeAvailable={libreOfficeAvailable}
+                                    compact
+                                />
+                            </div>
+
+                            {activeCustomTemplateId !== null && (
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <button
+                                        type="button"
+                                        onClick={handleDownloadCustomDocxForActiveTab}
+                                        className="inline-flex items-center gap-1.5 rounded-2xl border border-sky-200 bg-sky-50 px-3 py-1.5 text-[11px] font-extrabold text-sky-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-sky-100 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-300 dark:hover:bg-sky-500/20"
+                                    >
+                                        <FileDown className="h-3.5 w-3.5" />
+                                        <span>Unduh Word (.docx)</span>
+                                    </button>
+                                    {libreOfficeAvailable && (
+                                        <button
+                                            type="button"
+                                            onClick={handlePrintCustomPdfForActiveTab}
+                                            className="inline-flex items-center gap-1.5 rounded-2xl bg-slate-900 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-800 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                                        >
+                                            <span>Cetak PDF Kustom</span>
+                                        </button>
+                                    )}
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -983,25 +1312,29 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto justify-start md:justify-end">
                                             {renderAuditButton('bkp_bank')}
 
-                                            <button
-                                                onClick={() => setShowTrkSaldoAwalModal(true)}
-                                                className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/60 bg-pastel-amber px-3.5 py-2 text-[11px] font-extrabold text-amber-700 transition hover:-translate-y-0.5 hover:bg-amber-100 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300"
-                                            >
-                                                <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                                {bkpBankData?.data?.is_trk_saldo_awal_year ? 'Update Check Saldo Awal' : 'Check Saldo Awal'}
-                                            </button>
+                                            {canWritePenatausahaan && (
+                                                <button
+                                                    onClick={() => setShowTrkSaldoAwalModal(true)}
+                                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-300/60 bg-pastel-amber px-3.5 py-2 text-[11px] font-extrabold text-amber-700 transition hover:-translate-y-0.5 hover:bg-amber-100 dark:border-amber-400/20 dark:bg-amber-400/10 dark:text-amber-300"
+                                                >
+                                                    <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                    </svg>
+                                                    {bkpBankData?.data?.is_trk_saldo_awal_year ? 'Update Check Saldo Awal' : 'Check Saldo Awal'}
+                                                </button>
+                                            )}
 
-                                            <button
-                                                onClick={() => setShowCheckStsModal(true)}
-                                                className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-200 bg-pastel-mint px-3.5 py-2 text-[11px] font-extrabold text-emerald-700 transition hover:-translate-y-0.5 hover:bg-emerald-100 dark:border-emerald-400/20 dark:bg-mint/10 dark:text-emerald-300 dark:hover:bg-mint/15"
-                                            >
-                                                <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                                </svg>
-                                                {bkpBankData?.data?.has_sts_year ? 'Update Check STS' : 'Check STS'}
-                                            </button>
+                                            {canCheckSts && (
+                                                <button
+                                                    onClick={() => setShowCheckStsModal(true)}
+                                                    className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-200 bg-pastel-mint px-3.5 py-2 text-[11px] font-extrabold text-emerald-700 transition hover:-translate-y-0.5 hover:bg-emerald-100 dark:border-emerald-400/20 dark:bg-mint/10 dark:text-emerald-300 dark:hover:bg-mint/15"
+                                                >
+                                                    <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                                    </svg>
+                                                    {bkpBankData?.data?.has_sts_year ? 'Update Check STS' : 'Check STS'}
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -1016,7 +1349,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                 />
 
                                 <CheckStsModal
-                                    show={showCheckStsModal}
+                                    show={canCheckSts && showCheckStsModal}
                                     onClose={() => setShowCheckStsModal(false)}
                                     currentBulan={bulanBank}
                                     currentTahun={tahun}
@@ -1026,7 +1359,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                 />
 
                                 <TrkSaldoAwalModal
-                                    show={showTrkSaldoAwalModal}
+                                    show={canWritePenatausahaan && showTrkSaldoAwalModal}
                                     onClose={() => setShowTrkSaldoAwalModal(false)}
                                     tahun={tahun}
                                     onSuccess={() => {
@@ -1068,7 +1401,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
 
                                             <div>Sumber Dana</div>
                                             <div>:</div>
-                                            <div>BOSP Reguler</div>
+                                            <div>{defaultSumberDana}</div>
                                         </div>
 
                                         {/* Table */}
@@ -1269,7 +1602,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpBankData?.kepala_sekolah?.nama || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpBankData?.kepala_sekolah?.nip || '.........................'}</p>
+                                                <p>{bkpBankData?.kepala_sekolah?.jenis_nip || 'NIP'}. {bkpBankData?.kepala_sekolah?.nip || '.........................'}</p>
                                             </div>
                                             <div>
                                                 <p className="mb-24">
@@ -1289,7 +1622,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpBankData?.bendahara?.nama || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpBankData?.bendahara?.nip || '.........................'}</p>
+                                                <p>{bkpBankData?.bendahara?.jenis_nip || 'NIP'}. {bkpBankData?.bendahara?.nip || '.........................'}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -1397,49 +1730,68 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 ) : (
                                                     (() => {
                                                         const items = bkpUmumData?.items || [];
-                                                        let runningBalance = Number(bkpUmumData?.data?.saldo_awal || 0);
+                                                        const saldoAwalBank = Number(bkpUmumData?.data?.saldo_awal_bank ?? bkpUmumData?.data?.saldo_awal ?? 0);
+                                                        const saldoAwalTunai = Number(bkpUmumData?.data?.saldo_awal_tunai ?? 0);
+                                                        let runningBalance = saldoAwalBank + saldoAwalTunai;
+
+                                                        const monthMap: { [key: string]: string } = {
+                                                            'januari': '01', 'februari': '02', 'maret': '03', 'april': '04',
+                                                            'mei': '05', 'juni': '06', 'juli': '07', 'agustus': '08',
+                                                            'september': '09', 'oktober': '10', 'november': '11', 'desember': '12'
+                                                        };
+                                                        const m = monthMap[bulanUmum.toLowerCase()] || '01';
+                                                        const tanggalAwal = `01-${m}-${tahun}`;
+
+                                                        const monthNames = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'];
+                                                        const idx = monthNames.indexOf(bulanUmum.toLowerCase());
+                                                        const prevLabel = idx === 0
+                                                            ? `Desember ${parseInt(tahun) - 1}`
+                                                            : idx > 0
+                                                                ? `${monthNames[idx - 1].charAt(0).toUpperCase() + monthNames[idx - 1].slice(1)} ${tahun}`
+                                                                : `${bulanUmum.charAt(0).toUpperCase() + bulanUmum.slice(1)} ${tahun}`;
+
+                                                        const uraianSaldoBank = bkpUmumData?.data?.uraian_saldo_awal_bank || `Saldo Bank Bulan ${prevLabel}`;
+                                                        const uraianSaldoTunai = bkpUmumData?.data?.uraian_saldo_awal_tunai || `Saldo Tunai Bulan ${prevLabel}`;
 
                                                         const renderedRows = [];
 
-                                                        // ALWAYS ADD SALDO AWAL ROW
+                                                        // ALWAYS ADD SALDO AWAL BANK & TUNAI ROWS (ARKAS-ALIGNED)
                                                         renderedRows.push(
-                                                            <tr key="saldo-awal" className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                                                            <tr key="saldo-awal-bank" className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
                                                                 <td className="border border-gray-600 p-2 text-center whitespace-nowrap">
-                                                                    {(() => {
-                                                                        const monthMap: { [key: string]: string } = {
-                                                                            'januari': '01', 'februari': '02', 'maret': '03', 'april': '04',
-                                                                            'mei': '05', 'juni': '06', 'juli': '07', 'agustus': '08',
-                                                                            'september': '09', 'oktober': '10', 'november': '11', 'desember': '12'
-                                                                        };
-                                                                        const m = monthMap[bulanUmum.toLowerCase()] || '01';
-                                                                        return `01-${m}-${tahun}`;
-                                                                    })()}
+                                                                    {tanggalAwal}
                                                                 </td>
                                                                 <td className="border border-gray-600 p-2 text-center text-gray-600">-</td>
                                                                 <td className="border border-gray-600 p-2 text-center text-gray-600">-</td>
                                                                 <td className="border border-gray-600 p-2 font-medium">
-                                                                    {(() => {
-                                                                        const monthList = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'];
-                                                                        const idx = monthList.indexOf(bulanUmum.toLowerCase());
-                                                                        
-                                                                        if (idx === 0) {
-                                                                            return `Saldo Bank bulan Desember ${parseInt(tahun) - 1}`;
-                                                                        } else if (idx > 0) {
-                                                                            const prevMonth = monthList[idx - 1];
-                                                                            return `Saldo Bank bulan ${prevMonth.charAt(0).toUpperCase() + prevMonth.slice(1)} ${tahun}`;
-                                                                        }
-                                                                        
-                                                                        // Fallback
-                                                                        return `Saldo Bank bulan ${bulanUmum.charAt(0).toUpperCase() + bulanUmum.slice(1)} ${tahun}`;
-                                                                    })()}
+                                                                    {uraianSaldoBank}
                                                                 </td>
                                                                 <td className="border border-gray-600 p-2 text-right">
-                                                                    {/* Show in receipts as well if it represents a carry over or start balance */
-                                                                        formatCurrency(bkpUmumData?.data?.saldo_awal || 0)}
+                                                                    {formatCurrency(saldoAwalBank)}
                                                                 </td>
                                                                 <td className="border border-gray-600 p-2 text-right text-gray-600">-</td>
                                                                 <td className="border border-gray-600 p-2 text-right font-medium">
-                                                                    {formatCurrency(bkpUmumData?.data?.saldo_awal || 0)}
+                                                                    {formatCurrency(saldoAwalBank)}
+                                                                </td>
+                                                            </tr>
+                                                        );
+
+                                                        renderedRows.push(
+                                                            <tr key="saldo-awal-tunai" className="hover:bg-gray-50 dark:hover:bg-gray-700/50">
+                                                                <td className="border border-gray-600 p-2 text-center whitespace-nowrap">
+                                                                    {tanggalAwal}
+                                                                </td>
+                                                                <td className="border border-gray-600 p-2 text-center text-gray-600">-</td>
+                                                                <td className="border border-gray-600 p-2 text-center text-gray-600">-</td>
+                                                                <td className="border border-gray-600 p-2 font-medium">
+                                                                    {uraianSaldoTunai}
+                                                                </td>
+                                                                <td className="border border-gray-600 p-2 text-right">
+                                                                    {formatCurrency(saldoAwalTunai)}
+                                                                </td>
+                                                                <td className="border border-gray-600 p-2 text-right text-gray-600">-</td>
+                                                                <td className="border border-gray-600 p-2 text-right font-medium">
+                                                                    {formatCurrency(saldoAwalBank + saldoAwalTunai)}
                                                                 </td>
                                                             </tr>
                                                         );
@@ -1563,7 +1915,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpUmumData?.kepala_sekolah?.nama || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpUmumData?.kepala_sekolah?.nip || '.........................'}</p>
+                                                <p>{bkpUmumData?.kepala_sekolah?.jenis_nip || 'NIP'}. {bkpUmumData?.kepala_sekolah?.nip || '.........................'}</p>
                                             </div>
                                             <div>
                                                 <p className="mb-24">
@@ -1583,7 +1935,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpUmumData?.bendahara?.nama || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpUmumData?.bendahara?.nip || '.........................'}</p>
+                                                <p>{bkpUmumData?.bendahara?.jenis_nip || 'NIP'}. {bkpUmumData?.bendahara?.nip || '.........................'}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -1673,7 +2025,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
 
                                             <div>Sumber Dana</div>
                                             <div>:</div>
-                                            <div>BOSP Reguler</div>
+                                            <div>{defaultSumberDana}</div>
                                         </div>
 
                                         {/* Table */}
@@ -1801,7 +2153,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpPajakData?.data?.kepala_sekolah || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpPajakData?.data?.nip_kepala_sekolah || '.........................'}</p>
+                                                <p>{bkpPajakData?.data?.jenis_nip_kepala_sekolah || 'NIP'}. {bkpPajakData?.data?.nip_kepala_sekolah || '.........................'}</p>
                                             </div>
                                             <div>
                                                 <p className="mb-24">
@@ -1811,7 +2163,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpPajakData?.data?.bendahara || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpPajakData?.data?.nip_bendahara || '.........................'}</p>
+                                                <p>{bkpPajakData?.data?.jenis_nip_bendahara || 'NIP'}. {bkpPajakData?.data?.nip_bendahara || '.........................'}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -1958,7 +2310,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                     <div className="flex flex-col items-center">
                                         <p className="mb-20">Mengetahui,<br />Kepala Sekolah</p>
                                         <p className="font-bold uppercase underline">{bkpRobData?.data?.kepala_sekolah || 'Nama Kepala Sekolah'}</p>
-                                        <p>NIP. {bkpRobData?.data?.nip_kepala_sekolah || '.......................'}</p>
+                                        <p>{bkpRobData?.data?.jenis_nip_kepala_sekolah || 'NIP'}. {bkpRobData?.data?.nip_kepala_sekolah || '.......................'}</p>
                                     </div>
                                     <div className="flex flex-col items-center">
                                         <p className="mb-20">
@@ -1972,7 +2324,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                             <br />Bendahara
                                         </p>
                                         <p className="font-bold uppercase underline">{bkpRobData?.data?.bendahara || 'Nama Bendahara'}</p>
-                                        <p>NIP. {bkpRobData?.data?.nip_bendahara || '.......................'}</p>
+                                        <p>{bkpRobData?.data?.jenis_nip_bendahara || 'NIP'}. {bkpRobData?.data?.nip_bendahara || '.......................'}</p>
                                     </div>
                                 </div>
                             </div>
@@ -2135,14 +2487,14 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                         <p>Yang diperiksa,</p>
                                                         <div className="h-24"></div>
                                                         <p className="font-bold underline decoration-1 underline-offset-4">{bkpRegData?.data?.namaKepalaSekolah}</p>
-                                                        <p>NIP. {bkpRegData?.data?.nipKepalaSekolah}</p>
+                                                        <p>{bkpRegData?.data?.jenisNipKepalaSekolah || 'NIP'}. {bkpRegData?.data?.nipKepalaSekolah}</p>
                                                     </div>
                                                     <div>
                                                         <p>Kec. {bkpRegData?.data?.kecamatan || '.....................'}, {bkpRegData?.data?.tanggalPenutupan}</p>
                                                         <p>Yang Memeriksa,</p>
                                                         <div className="h-24"></div>
                                                         <p className="font-bold underline decoration-1 underline-offset-4">{bkpRegData?.data?.namaBendahara}</p>
-                                                        <p>NIP. {bkpRegData?.data?.nipBendahara}</p>
+                                                        <p>{bkpRegData?.data?.jenisNipBendahara || 'NIP'}. {bkpRegData?.data?.nipBendahara}</p>
                                                     </div>
                                                 </div>
                                             </div>
@@ -2265,12 +2617,12 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                     <div>
                                                         <p className="mb-16 sm:mb-24">Bendahara BOSP</p>
                                                         <p className="font-bold underline decoration-1 underline-offset-4">{bkpBaData?.data?.namaBendahara}</p>
-                                                        <p>NIP. {bkpBaData?.data?.nipBendahara}</p>
+                                                        <p>{bkpBaData?.data?.jenisNipBendahara || 'NIP'}. {bkpBaData?.data?.nipBendahara}</p>
                                                     </div>
                                                     <div>
                                                         <p className="mb-16 sm:mb-24">Kepala Sekolah</p>
                                                         <p className="font-bold underline decoration-1 underline-offset-4">{bkpBaData?.data?.namaKepalaSekolah}</p>
-                                                        <p>NIP. {bkpBaData?.data?.nipKepalaSekolah}</p>
+                                                        <p>{bkpBaData?.data?.jenisNipKepalaSekolah || 'NIP'}. {bkpBaData?.data?.nipKepalaSekolah}</p>
                                                     </div>
                                                 </div>
                                             </div>
@@ -2281,6 +2633,31 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                             </div>
                         )}
 
+                        {activeTab === 'lpkb' && (
+                            <LaporanPenutupanKasTab
+                                tahun={tahun}
+                                bulan={bulanLpkb}
+                                onChangeBulan={setBulanLpkb}
+                                data={lpkbData}
+                                isLoading={isLoading}
+                                showPrintModal={showPrintLpkbModal}
+                                onOpenPrintModal={() => setShowPrintLpkbModal(true)}
+                                onClosePrintModal={() => setShowPrintLpkbModal(false)}
+                                onPrint={handlePrintLpkb}
+                                onNomorSaved={(nextNomor, isCustom) => {
+                                    setLpkbData((prev) =>
+                                        prev
+                                            ? {
+                                                  ...prev,
+                                                  nomor_surat: nextNomor,
+                                                  nomor_surat_is_custom: isCustom,
+                                              }
+                                            : prev,
+                                    );
+                                }}
+                                auditButton={renderAuditButton('lpkb')}
+                            />
+                        )}
 
                         {activeTab === 'realisasi' && (
                             <div className="mt-6 flex flex-col gap-6 animate-rise">
@@ -2383,7 +2760,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <div className="font-semibold">Provinsi</div>
                                                 <div>: {realisasiData?.sekolah?.provinsi}</div>
                                                 <div className="font-semibold">Sumber Dana</div>
-                                                <div>: BOS Reguler</div>
+                                                <div>: {defaultSumberDana}</div>
                                             </div>
 
                                             {/* Table */}
@@ -2482,12 +2859,12 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <div>
                                                     <p className="mb-20">Menyetujui,<br />Kepala Sekolah</p>
                                                     <p className="font-bold underline uppercase">{realisasiData?.penganggaran?.kepala_sekolah}</p>
-                                                    <p>NIP. {realisasiData?.penganggaran?.nip_kepala_sekolah}</p>
+                                                    <p>{realisasiData?.penganggaran?.jenis_nip_kepala_sekolah || 'NIP'}. {realisasiData?.penganggaran?.nip_kepala_sekolah}</p>
                                                 </div>
                                                 <div>
                                                     <p className="mb-20">Bendahara / Penanggungjawab Kegiatan</p>
                                                     <p className="font-bold underline uppercase">{realisasiData?.penganggaran?.bendahara}</p>
-                                                    <p>NIP. {realisasiData?.penganggaran?.nip_bendahara}</p>
+                                                    <p>{realisasiData?.penganggaran?.jenis_nip_bendahara || 'NIP'}. {realisasiData?.penganggaran?.nip_bendahara}</p>
                                                 </div>
                                             </div>
                                         </div>
@@ -2623,7 +3000,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                     <p className="font-bold underline uppercase underline-offset-2">
                                                         {rekRealisasiData?.penanggung_jawab?.kepala_sekolah}
                                                     </p>
-                                                    <p>NIP. {rekRealisasiData?.penanggung_jawab?.nip_kepala_sekolah}</p>
+                                                    <p>{rekRealisasiData?.penanggung_jawab?.jenis_nip_kepala_sekolah || 'NIP'}. {rekRealisasiData?.penanggung_jawab?.nip_kepala_sekolah}</p>
                                                 </div>
                                                 <div>
                                                     <p className="mb-24">
@@ -2633,7 +3010,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                     <p className="font-bold underline uppercase underline-offset-2">
                                                         {rekRealisasiData?.penanggung_jawab?.bendahara}
                                                     </p>
-                                                    <p>NIP. {rekRealisasiData?.penanggung_jawab?.nip_bendahara}</p>
+                                                    <p>{rekRealisasiData?.penanggung_jawab?.jenis_nip_bendahara || 'NIP'}. {rekRealisasiData?.penanggung_jawab?.nip_bendahara}</p>
                                                 </div>
                                             </div>
                                         </div>
@@ -2724,7 +3101,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
 
                                             <div>Sumber Dana</div>
                                             <div>:</div>
-                                            <div>BOSP Reguler</div>
+                                            <div>{defaultSumberDana}</div>
                                         </div>
 
                                         {/* Table */}
@@ -2756,7 +3133,24 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                     <td className="border border-gray-600 p-2"></td>
                                                     <td className="border border-gray-600 p-2"></td>
                                                     <td className="border border-gray-600 p-2 font-medium">
-                                                        Saldo Kas Tunai
+                                                        {(() => {
+                                                            if (bkpPembantuData?.data?.uraianSaldoAwalTunai) {
+                                                                return bkpPembantuData.data.uraianSaldoAwalTunai;
+                                                            }
+                                                            const monthNames = [
+                                                                'januari', 'februari', 'maret', 'april', 'mei', 'juni',
+                                                                'juli', 'agustus', 'september', 'oktober', 'november', 'desember'
+                                                            ];
+                                                            const idx = monthNames.indexOf(bulanPembantu.toLowerCase());
+                                                            if (idx === 0) {
+                                                                return `Saldo Tunai Bulan Desember ${parseInt(tahun, 10) - 1}`;
+                                                            }
+                                                            if (idx > 0) {
+                                                                const prev = monthNames[idx - 1];
+                                                                return `Saldo Tunai Bulan ${prev.charAt(0).toUpperCase() + prev.slice(1)} ${tahun}`;
+                                                            }
+                                                            return `Saldo Tunai Bulan ${bulanPembantu.charAt(0).toUpperCase() + bulanPembantu.slice(1)} ${tahun}`;
+                                                        })()}
                                                     </td>
                                                     <td className="border border-gray-600 p-2 text-right">
                                                         {(() => {
@@ -2870,7 +3264,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpPembantuData?.kepala_sekolah?.nama || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpPembantuData?.kepala_sekolah?.nip || '.........................'}</p>
+                                                <p>{bkpPembantuData?.kepala_sekolah?.jenis_nip || 'NIP'}. {bkpPembantuData?.kepala_sekolah?.nip || '.........................'}</p>
                                             </div>
                                             <div>
                                                 <p className="mb-24">
@@ -2890,7 +3284,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                                                 <p className="font-bold underline uppercase underline-offset-2">
                                                     {bkpPembantuData?.bendahara?.nama || '.........................'}
                                                 </p>
-                                                <p>NIP. {bkpPembantuData?.bendahara?.nip || '.........................'}</p>
+                                                <p>{bkpPembantuData?.bendahara?.jenis_nip || 'NIP'}. {bkpPembantuData?.bendahara?.nip || '.........................'}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -3180,7 +3574,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                             title="Pengaturan Cetak Laporan BHM"
                         />
 
-                        {activeTab !== 'bkp_bank' && activeTab !== 'bkp_pembantu' && activeTab !== 'bkp_umum' && activeTab !== 'bkp_pajak' && activeTab !== 'rob' && activeTab !== 'reg' && activeTab !== 'ba' && activeTab !== 'realisasi' && activeTab !== 'rek_realisasi' && activeTab !== 'bhp' && activeTab !== 'bhm' && (
+                        {activeTab !== 'bkp_bank' && activeTab !== 'bkp_pembantu' && activeTab !== 'bkp_umum' && activeTab !== 'bkp_pajak' && activeTab !== 'rob' && activeTab !== 'reg' && activeTab !== 'ba' && activeTab !== 'lpkb' && activeTab !== 'realisasi' && activeTab !== 'rek_realisasi' && activeTab !== 'bhp' && activeTab !== 'bhm' && (
                             <div className="py-12 text-center text-slate-400 dark:text-slate-500">
                                 <svg className="mx-auto mb-4 h-12 w-12 text-slate-300 dark:text-slate-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
@@ -3191,6 +3585,29 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                     </div>
                 </div>
             </div>
+
+            {/* Modal Setting Pajak Laporan BKU */}
+            <RekapPajakSettingModal
+                show={canWritePenatausahaan && showPajakSettingModal}
+                initialSettings={pajakSettings}
+                onClose={() => setShowPajakSettingModal(false)}
+                onSaved={(updated) => {
+                    setPajakSettings(updated);
+                    setPajakSettingsVersion((v) => v + 1);
+                }}
+            />
+
+            {/* Modal Kelola Template Word (.docx) & Katalog Referensi Tag untuk Tab Aktif */}
+            <SpjTemplateModal
+                show={showTemplateModal}
+                onClose={() => setShowTemplateModal(false)}
+                docType={activeDocType}
+                templates={activeTemplates}
+                variableCatalog={activeVariableCatalog}
+                libreOfficeAvailable={libreOfficeAvailable}
+                canManage={canManageTemplates}
+                onTemplatesChanged={fetchActiveTemplates}
+            />
 
             {/* Multi-Tab Pra-Audit Forensik AI Modal */}
             <BkuAuditModal
@@ -3204,6 +3621,7 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan }:
                 initialPeriodeKey={auditTarget.periodeKey}
                 hasApiKey={hasDeepSeekKey}
                 initialAuditData={auditStatusData}
+                canRunAudit={canWritePenatausahaan}
                 onAuditCompleted={(newAudit, tabType) => {
                     setAuditStatusData(newAudit);
                     const pKey = newAudit.periode_key || auditTarget.periodeKey;

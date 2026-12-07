@@ -5,6 +5,7 @@ import PageHeader from '@/Components/ui/PageHeader';
 import PillTabs from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import { Head } from '@inertiajs/react';
+import usePermission from '@/Hooks/usePermission';
 import { KeyRound, Shield, SlidersHorizontal, Sparkles, Users } from 'lucide-react';
 import { useState } from 'react';
 import RolesTab from './Partials/RolesTab';
@@ -23,6 +24,7 @@ export default function ManagementRoleIndex({
     permissionCatalog,
 }: ManagementRolePageProps) {
     const [activeTab, setActiveTab] = useState<'users' | 'roles'>('users');
+    const canWrite = usePermission().canWrite('user_management');
 
     const overrideCount = users.filter((u) => u.has_custom_override).length;
     const customRolesCount = roles.filter((r) => !r.is_system).length;
@@ -269,10 +271,11 @@ export default function ManagementRoleIndex({
                             users={users}
                             roles={roles}
                             catalog={permissionCatalog}
+                            canWrite={canWrite}
                             onSwitchToRolesTab={() => setActiveTab('roles')}
                         />
                     ) : (
-                        <RolesTab roles={roles} catalog={permissionCatalog} />
+                        <RolesTab roles={roles} catalog={permissionCatalog} canWrite={canWrite} />
                     )}
                 </div>
             </div>

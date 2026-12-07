@@ -7,6 +7,7 @@ use App\Models\BukuKasUmum;
 use App\Models\BukuKasUmumUraianDetail;
 use App\Models\KodeKegiatan;
 use App\Models\Kwitansi;
+use App\Models\KwitansiTemplate;
 use App\Models\PenerimaanDana;
 use App\Models\Penganggaran;
 use App\Models\RekeningBelanja;
@@ -17,6 +18,7 @@ use App\Models\SekolahProfile;
 use App\Models\Sp2b;
 use App\Models\SpjExternalAttachment;
 use App\Models\SpjPrintPreset;
+use App\Models\SpjTemplate;
 use App\Models\User;
 use App\Support\PdfPaperHelper;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -873,5 +875,75 @@ class CetakSpjTest extends TestCase
             ->getJson('/kinerja/api/cetak-spj/manifest?tahun=2026')
             ->assertOk();
         $this->assertNull($afterDelete->json('data.sekolah.foto_sekolah_data_uri'));
+    }
+
+    public function test_manifest_exposes_custom_templates_including_per_bulan_auto_option(): void
+    {
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $sekolah = $this->createSekolah();
+        $penganggaran = $this->createPenganggaran($sekolah, 2026);
+
+        $keg = KodeKegiatan::create([
+            'kode' => '01.01.01',
+            'program' => 'Pengembangan Standar Isi',
+            'sub_program' => 'Kurikulum',
+            'uraian' => 'Penyusunan Kurikulum',
+        ]);
+        $rek = RekeningBelanja::create([
+            'kode_rekening' => '5.1.02.01.01.0024',
+            'rincian_objek' => 'Belanja ATK',
+            'kategori' => 'Belanja Operasi',
+        ]);
+        BukuKasUmum::create([
+            'penganggaran_id' => $penganggaran->id,
+            'kode_kegiatan_id' => $keg->id,
+            'rekening_belanja_id' => $rek->id,
+            'tanggal_transaksi' => '2026-03-10',
+            'jenis_transaksi' => 'tunai',
+            'uraian' => 'Belanja ATK Maret',
+            'total_transaksi_kotor' => 500000,
+            'is_bunga_record' => false,
+        ]);
+
+        $kwTpl = KwitansiTemplate::create([
+            'nama' => 'Kwitansi Kustom Sekolah',
+            'file_path' => 'kwitansi_templates/custom.docx',
+            'original_filename' => 'custom.docx',
+            'file_size' => 1024,
+            'is_active' => true,
+        ]);
+
+        $bkuTpl = SpjTemplate::create([
+            'document_type' => SpjTemplate::TYPE_BKP_UMUM,
+            'nama' => 'BKU Kustom Sekolah',
+            'file_path' => 'spj_templates/bku_custom.docx',
+            'original_filename' => 'bku_custom.docx',
+            'file_size' => 1024,
+            'is_active' => true,
+        ]);
+
+        $resp = $this->actingAs($bendahara)
+            ->getJson('/api/cetak-spj/manifest?tahun=2026&grouping_mode=per_bulan')
+            ->assertOk();
+
+        $chapters = collect($resp->json('data.chapters'));
+
+        // Verify per_bulan penatausahaan item exposes custom_auto and maps BKU chunk URL
+        $penatausahaan = $chapters->firstWhere('key', 'penatausahaan');
+        $maretItem = collect($penatausahaan['items'])->firstWhere('key', 'penatausahaan_bulan_3');
+        $this->assertNotNull($maretItem);
+
+        $customAutoTpl = collect($maretItem['available_templates'])->firstWhere('id', 'custom_auto');
+        $this->assertNotNull($customAutoTpl);
+        $this->assertTrue((bool) $customAutoTpl['is_custom']);
+
+        $bkuChunk = collect($maretItem['chunks'])->firstWhere('id', 'bulan_3:bku');
+        $this->assertNotNull($bkuChunk);
+        $this->assertStringContainsString('/rekapitulasi/custom/bkp_umum/'.$bkuTpl->id, $bkuChunk['urls_by_template']['custom_auto']);
+
+        // Verify bukti_transaksi kwitansi exposes uploaded KwitansiTemplate
+        $bukti = $chapters->firstWhere('key', 'bukti_transaksi');
+        $kwItem = collect($bukti['items'])->firstWhere('key', 'kwitansi');
+        $this->assertNotNull(collect($kwItem['available_templates'])->firstWhere('id', 'custom:'.$kwTpl->id));
     }
 }

@@ -20,6 +20,9 @@ import IconTile, { IconTileTone } from '@/Components/ui/IconTile';
 import PillTabs from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import { cn } from '@/lib/utils';
+import { getKopMediaUrl } from '@/lib/kopMediaUrl';
+import { KOP_BORDER_LABELS } from '@/lib/kopBorder';
+import KopBorderSelector from './KopBorderSelector';
 import { applyTextCase } from './KopTiptapExtensions';
 import {
     Bold,
@@ -120,15 +123,21 @@ const BKU_DOCS: DocOptionItem[] = [
     { key: 'bku_rob', label: 'Rincian Objek Belanja (ROB)', desc: 'Realisasi belanja per rincian objek belanja (ROB)' },
     { key: 'bku_reg', label: 'Buku Pembantu Kas Reguler', desc: 'Buku register transaksi kas reguler' },
     { key: 'bku_ba', label: 'Berita Acara Rekonsiliasi Kas', desc: 'Berita acara penutupan dan pemeriksaan kas' },
+    { key: 'bku_lpkb', label: 'Laporan Penutupan Kas Bulanan', desc: 'Laporan penutupan kas bulanan (LPKB) per bulan & tahap' },
     { key: 'bku_realisasi', label: 'Laporan Realisasi Anggaran', desc: 'Laporan pertanggungjawaban realisasi belanja BOSP' },
     { key: 'bku_rek_realisasi', label: 'Rekap Realisasi Belanja', desc: 'Rekapitulasi total realisasi belanja per program' },
     { key: 'bku_bhp', label: 'Buku Pembantu Persediaan (BHP)', desc: 'Buku penerimaan & pengeluaran barang persediaan' },
     { key: 'bku_bhm', label: 'Buku Pembantu BMD (BHM)', desc: 'Buku pencatatan barang inventaris milik daerah' },
+    { key: 'bku_audit', label: 'Laporan Pra-Audit Forensik BKU', desc: 'Lembar hasil penelaahan pra-audit forensik keuangan' },
 ];
 
 const PELENGKAP_DOCS: DocOptionItem[] = [
     { key: 'pelengkap_kwitansi', label: 'Kwitansi', desc: 'Kwitansi pembayaran Format 1, 2, 3, 4 & Download Semua' },
     { key: 'pelengkap_tanda_terima', label: 'Tanda Terima', desc: 'Tanda terima honor/kegiatan satuan & Download Semua' },
+    { key: 'pelengkap_bast', label: 'BAST (Berita Acara Serah Terima)', desc: 'Dokumen serah terima barang/jasa pengadaan' },
+    { key: 'pelengkap_surat_pesanan', label: 'Surat Pesanan (SP)', desc: 'Surat pesanan barang/jasa ke penyedia' },
+    { key: 'pelengkap_bap', label: 'BAP (Berita Acara Pembayaran)', desc: 'Berita acara pembayaran & lampiran foto dokumentasi' },
+    { key: 'pelengkap_spk', label: 'SPK (Surat Perintah Kerja)', desc: 'Surat perintah kerja pengadaan barang/jasa ke penyedia' },
     { key: 'laporan_sptj', label: 'SPTJ', desc: 'Surat Pernyataan Tanggung Jawab Mutlak' },
     { key: 'laporan_spmth', label: 'SPMTH', desc: 'Surat Pernyataan Telah Menerima Hibah' },
     { key: 'laporan_sp2b', label: 'SP2B', desc: 'Surat Permintaan Pengesahan Belanja' },
@@ -137,6 +146,7 @@ const PELENGKAP_DOCS: DocOptionItem[] = [
 
 interface KopSuratBuilderProps {
     sekolah: Sekolah;
+    canWrite?: boolean;
 }
 
 const FONT_FAMILIES = [
@@ -252,42 +262,6 @@ const MODAL_GLOW_TONES: Record<'violet' | 'amber' | 'mint' | 'rose', { primary: 
     },
 };
 
-const BORDER_LABELS: Record<'double' | 'single' | 'none', string> = {
-    double: 'Garis Ganda (Resmi Dinas)',
-    single: 'Garis Tunggal (Standar)',
-    none: 'Tanpa Garis (Polos)',
-};
-
-const BORDER_OPTIONS: Array<{
-    value: 'double' | 'single' | 'none';
-    title: string;
-    description: string;
-    badgeLabel: string;
-    badgeTone: 'violet' | 'neutral' | 'warning';
-}> = [
-    {
-        value: 'double',
-        title: 'Garis 2 (Ganda)',
-        description: 'Garis tebal-tipis standar resmi tata naskah dinas pemerintah.',
-        badgeLabel: 'Resmi Dinas',
-        badgeTone: 'violet',
-    },
-    {
-        value: 'single',
-        title: 'Garis 1 (Tunggal)',
-        description: 'Satu garis solid tegas (2px) yang bersih dan modern.',
-        badgeLabel: 'Standar',
-        badgeTone: 'neutral',
-    },
-    {
-        value: 'none',
-        title: 'Tanpa Garis',
-        description: 'Tampilan bersih polos tanpa garis pembatas di bawah kop.',
-        badgeLabel: 'Polos',
-        badgeTone: 'warning',
-    },
-];
-
 interface KopModalShellProps {
     show: boolean;
     onClose: () => void;
@@ -369,7 +343,7 @@ function KopModalShell({
  * Builder visual kop surat sekolah dengan live preview, kontrol logo/garis Neo-Bento,
  * dan editor Tiptap bergaya MS Word Ribbon.
  */
-export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
+export default function KopSuratBuilder({ sekolah, canWrite = true }: KopSuratBuilderProps) {
     const previewRef = useRef<HTMLDivElement>(null);
 
     // Mode: 1_logo atau 2_logo
@@ -385,14 +359,14 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     // Logo Daerah State
     const [logoDaerahFile, setLogoDaerahFile] = useState<File | null>(null);
     const [logoDaerahPreview, setLogoDaerahPreview] = useState<string | null>(
-        sekolah.logo_daerah ? `/storage/${sekolah.logo_daerah.replace('public/', '')}` : null
+        getKopMediaUrl(sekolah.logo_daerah)
     );
     const [removeLogoDaerah, setRemoveLogoDaerah] = useState(false);
 
     // Logo Sekolah State
     const [logoSekolahFile, setLogoSekolahFile] = useState<File | null>(null);
     const [logoSekolahPreview, setLogoSekolahPreview] = useState<string | null>(
-        sekolah.logo_sekolah ? `/storage/${sekolah.logo_sekolah.replace('public/', '')}` : null
+        getKopMediaUrl(sekolah.logo_sekolah)
     );
     const [removeLogoSekolah, setRemoveLogoSekolah] = useState(false);
 
@@ -425,6 +399,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     const [isSavingDocs, setIsSavingDocs] = useState(false);
 
     const toggleDoc = (key: string) => {
+        if (!canWrite) return;
         setKopDokumen((prev) => ({
             ...prev,
             [key]: !prev[key],
@@ -432,6 +407,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     };
 
     const selectAllDocs = (items: DocOptionItem[]) => {
+        if (!canWrite) return;
         setKopDokumen((prev) => {
             const next = { ...prev };
             items.forEach((item) => {
@@ -442,6 +418,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     };
 
     const deselectAllDocs = (items: DocOptionItem[]) => {
+        if (!canWrite) return;
         setKopDokumen((prev) => {
             const next = { ...prev };
             items.forEach((item) => {
@@ -452,6 +429,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     };
 
     const handleSaveKopDokumen = () => {
+        if (!canWrite) return;
         setIsSavingDocs(true);
         router.post(
             route('sekolah-profile.update-kop-dokumen', sekolah.id),
@@ -545,18 +523,27 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                 alignments: ['left', 'center', 'right', 'justify'],
             }),
         ],
+        editable: canWrite,
         content: initialContent,
         onUpdate: ({ editor }) => {
             setEditorHtml(editor.getHTML());
         },
     });
 
+    useEffect(() => {
+        if (editor) {
+            editor.setEditable(canWrite);
+        }
+    }, [editor, canWrite]);
+
     // Reset template modal open & confirm
     const handleResetTemplate = () => {
+        if (!canWrite) return;
         setIsResetModalOpen(true);
     };
 
     const confirmResetTemplate = () => {
+        if (!canWrite) return;
         if (editor) {
             const defaultTpl = generateDefaultTemplate();
             editor.commands.setContent(defaultTpl);
@@ -605,6 +592,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
 
     // Handler Upload Logo Daerah
     const handleLogoDaerahChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (!canWrite) return;
         if (e.target.files && e.target.files[0]) {
             const file = e.target.files[0];
             setLogoDaerahFile(file);
@@ -619,6 +607,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     };
 
     const handleHapusLogoDaerah = () => {
+        if (!canWrite) return;
         setLogoDaerahFile(null);
         setLogoDaerahPreview(null);
         setRemoveLogoDaerah(true);
@@ -626,6 +615,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
 
     // Handler Upload Logo Sekolah
     const handleLogoSekolahChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (!canWrite) return;
         if (e.target.files && e.target.files[0]) {
             const file = e.target.files[0];
             setLogoSekolahFile(file);
@@ -640,6 +630,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
     };
 
     const handleHapusLogoSekolah = () => {
+        if (!canWrite) return;
         setLogoSekolahFile(null);
         setLogoSekolahPreview(null);
         setRemoveLogoSekolah(true);
@@ -669,6 +660,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
 
     // Eksekusi Simpan Kop Surat setelah konfirmasi modal
     const executeSaveKop = async () => {
+        if (!canWrite) return;
         setIsConfirmSaveModalOpen(false);
         if (!previewRef.current || !editor) return;
 
@@ -871,23 +863,25 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                     <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                         Pilihan Dokumen
                     </span>
-                    <div className="flex items-center gap-1.5">
-                        <button
-                            type="button"
-                            onClick={() => selectAllDocs(items)}
-                            className="rounded-lg px-2 py-1 text-[10px] font-bold text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10 transition-colors"
-                        >
-                            Pilih Semua
-                        </button>
-                        <span className="text-slate-300 dark:text-white/20">|</span>
-                        <button
-                            type="button"
-                            onClick={() => deselectAllDocs(items)}
-                            className="rounded-lg px-2 py-1 text-[10px] font-bold text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-white/5 transition-colors"
-                        >
-                            Batal Semua
-                        </button>
-                    </div>
+                    {canWrite && (
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => selectAllDocs(items)}
+                                className="rounded-lg px-2 py-1 text-[10px] font-bold text-brand-600 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-500/10 transition-colors"
+                            >
+                                Pilih Semua
+                            </button>
+                            <span className="text-slate-300 dark:text-white/20">|</span>
+                            <button
+                                type="button"
+                                onClick={() => deselectAllDocs(items)}
+                                className="rounded-lg px-2 py-1 text-[10px] font-bold text-slate-500 hover:bg-slate-200/60 dark:text-slate-400 dark:hover:bg-white/5 transition-colors"
+                            >
+                                Batal Semua
+                            </button>
+                        </div>
+                    )}
                 </div>
 
                 {/* List of items */}
@@ -898,9 +892,11 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                             <button
                                 key={item.key}
                                 type="button"
+                                disabled={!canWrite}
                                 onClick={() => toggleDoc(item.key)}
                                 className={cn(
                                     'group flex w-full items-start gap-2.5 rounded-xl border p-2.5 text-left transition-all duration-150',
+                                    !canWrite && 'cursor-default opacity-80',
                                     isChecked
                                         ? 'border-emerald-300 bg-emerald-50/70 shadow-sm dark:border-mint/30 dark:bg-mint/10'
                                         : 'border-slate-200/70 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.02] dark:hover:border-white/20'
@@ -995,26 +991,28 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                             )}
                             <span>Unduh PNG</span>
                         </SecondaryButton>
-                        <PrimaryButton
-                            onClick={() => setIsConfirmSaveModalOpen(true)}
-                            disabled={isSaving}
-                            className="col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 py-2 text-xs shadow-md sm:col-span-1 sm:min-h-0"
-                        >
-                            {isSaving ? (
-                                <>
-                                    <svg className="-ml-1 mr-1.5 h-3.5 w-3.5 animate-spin text-current" fill="none" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                                    </svg>
-                                    Menyimpan...
-                                </>
-                            ) : (
-                                <>
-                                    <Save className="h-3.5 w-3.5" />
-                                    Simpan Kop Surat
-                                </>
-                            )}
-                        </PrimaryButton>
+                        {canWrite && (
+                            <PrimaryButton
+                                onClick={() => setIsConfirmSaveModalOpen(true)}
+                                disabled={isSaving}
+                                className="col-span-2 flex min-h-[42px] items-center justify-center gap-1.5 py-2 text-xs shadow-md sm:col-span-1 sm:min-h-0"
+                            >
+                                {isSaving ? (
+                                    <>
+                                        <svg className="-ml-1 mr-1.5 h-3.5 w-3.5 animate-spin text-current" fill="none" viewBox="0 0 24 24">
+                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                                        </svg>
+                                        Menyimpan...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Save className="h-3.5 w-3.5" />
+                                        Simpan Kop Surat
+                                    </>
+                                )}
+                            </PrimaryButton>
+                        )}
                     </div>
                 </div>
             </div>
@@ -1215,7 +1213,8 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <label
                                 className={cn(
-                                    'relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-3.5 transition-all',
+                                    'relative flex items-start gap-3 rounded-2xl border-2 p-3.5 transition-all',
+                                    !canWrite ? 'cursor-not-allowed opacity-75' : 'cursor-pointer',
                                     kopMode === '2_logo'
                                         ? 'border-lime-400 bg-lime-200/35 shadow-sm dark:border-lime-400/70 dark:bg-lime-400/10'
                                         : 'border-slate-200/90 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.02] dark:hover:border-white/20'
@@ -1226,6 +1225,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                                     name="kop_mode"
                                     value="2_logo"
                                     checked={kopMode === '2_logo'}
+                                    disabled={!canWrite}
                                     onChange={() => setKopMode('2_logo')}
                                     className="sr-only"
                                 />
@@ -1256,7 +1256,8 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
 
                             <label
                                 className={cn(
-                                    'relative flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-3.5 transition-all',
+                                    'relative flex items-start gap-3 rounded-2xl border-2 p-3.5 transition-all',
+                                    !canWrite ? 'cursor-not-allowed opacity-75' : 'cursor-pointer',
                                     kopMode === '1_logo'
                                         ? 'border-lime-400 bg-lime-200/35 shadow-sm dark:border-lime-400/70 dark:bg-lime-400/10'
                                         : 'border-slate-200/90 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.02] dark:hover:border-white/20'
@@ -1267,6 +1268,7 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                                     name="kop_mode"
                                     value="1_logo"
                                     checked={kopMode === '1_logo'}
+                                    disabled={!canWrite}
                                     onChange={() => setKopMode('1_logo')}
                                     className="sr-only"
                                 />
@@ -1337,29 +1339,31 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                                             <p className="text-[10.5px] font-medium leading-snug text-slate-500 dark:text-slate-400">
                                                 Lambang Pemda PNG/JPG maks 2MB.
                                             </p>
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-brand-500/25 bg-pastel-lavender px-3 py-1.5 text-[10.5px] font-extrabold text-brand-700 transition hover:bg-brand-200/70 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25">
-                                                    <Upload className="h-3 w-3" />
-                                                    {logoDaerahPreview ? 'Ganti' : 'Unggah'}
-                                                    <input
-                                                        type="file"
-                                                        accept="image/png,image/jpeg,image/jpg,image/svg+xml"
-                                                        onChange={handleLogoDaerahChange}
-                                                        className="hidden"
-                                                    />
-                                                </label>
+                                            {canWrite && (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-brand-500/25 bg-pastel-lavender px-3 py-1.5 text-[10.5px] font-extrabold text-brand-700 transition hover:bg-brand-200/70 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25">
+                                                        <Upload className="h-3 w-3" />
+                                                        {logoDaerahPreview ? 'Ganti' : 'Unggah'}
+                                                        <input
+                                                            type="file"
+                                                            accept="image/png,image/jpeg,image/jpg,image/svg+xml"
+                                                            onChange={handleLogoDaerahChange}
+                                                            className="hidden"
+                                                        />
+                                                    </label>
 
-                                                {logoDaerahPreview && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleHapusLogoDaerah}
-                                                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-600 transition hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-500/20"
-                                                    >
-                                                        <Trash2 className="h-3 w-3" />
-                                                        Hapus
-                                                    </button>
-                                                )}
-                                            </div>
+                                                    {logoDaerahPreview && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleHapusLogoDaerah}
+                                                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-600 transition hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-500/20"
+                                                        >
+                                                            <Trash2 className="h-3 w-3" />
+                                                            Hapus
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -1411,31 +1415,33 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                                                     ? 'Aktifkan mode 2 Logo untuk memakai logo sisi kanan.'
                                                     : 'Tut Wuri Handayani atau lambang sekolah.'}
                                             </p>
-                                            <div className="flex flex-wrap items-center gap-1.5">
-                                                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-brand-500/25 bg-pastel-lavender px-3 py-1.5 text-[10.5px] font-extrabold text-brand-700 transition hover:bg-brand-200/70 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25">
-                                                    <Upload className="h-3 w-3" />
-                                                    {logoSekolahPreview ? 'Ganti' : 'Unggah'}
-                                                    <input
-                                                        type="file"
-                                                        accept="image/png,image/jpeg,image/jpg,image/svg+xml"
-                                                        onChange={handleLogoSekolahChange}
-                                                        disabled={kopMode === '1_logo'}
-                                                        className="hidden"
-                                                    />
-                                                </label>
+                                            {canWrite && (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-brand-500/25 bg-pastel-lavender px-3 py-1.5 text-[10.5px] font-extrabold text-brand-700 transition hover:bg-brand-200/70 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-300 dark:hover:bg-brand-500/25">
+                                                        <Upload className="h-3 w-3" />
+                                                        {logoSekolahPreview ? 'Ganti' : 'Unggah'}
+                                                        <input
+                                                            type="file"
+                                                            accept="image/png,image/jpeg,image/jpg,image/svg+xml"
+                                                            onChange={handleLogoSekolahChange}
+                                                            disabled={kopMode === '1_logo'}
+                                                            className="hidden"
+                                                        />
+                                                    </label>
 
-                                                {logoSekolahPreview && (
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleHapusLogoSekolah}
-                                                        disabled={kopMode === '1_logo'}
-                                                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-600 transition hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-500/20"
-                                                    >
-                                                        <Trash2 className="h-3 w-3" />
-                                                        Hapus
-                                                    </button>
-                                                )}
-                                            </div>
+                                                    {logoSekolahPreview && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleHapusLogoSekolah}
+                                                            disabled={kopMode === '1_logo'}
+                                                            className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[10.5px] font-bold text-rose-600 transition hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-400 dark:hover:bg-rose-500/20"
+                                                        >
+                                                            <Trash2 className="h-3 w-3" />
+                                                            Hapus
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -1460,74 +1466,15 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         </StatusBadge>
                     }
                 >
-                    <div className="space-y-2.5">
-                        {BORDER_OPTIONS.map((option) => {
-                            const isSelected = kopBorder === option.value;
-                            return (
-                                <label
-                                    key={option.value}
-                                    className={cn(
-                                        'flex cursor-pointer items-start gap-3 rounded-2xl border-2 p-3.5 transition-all',
-                                        isSelected
-                                            ? 'border-lime-400 bg-lime-200/35 shadow-sm dark:border-lime-400/70 dark:bg-lime-400/10'
-                                            : 'border-slate-200/90 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-white/[0.02] dark:hover:border-white/20'
-                                    )}
-                                >
-                                    <input
-                                        type="radio"
-                                        name="kop_border"
-                                        value={option.value}
-                                        checked={isSelected}
-                                        onChange={() => setKopBorder(option.value)}
-                                        className="sr-only"
-                                    />
-                                    <span
-                                        className={cn(
-                                            'mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition',
-                                            isSelected
-                                                ? 'border-lime-500 bg-lime-400 text-slate-950'
-                                                : 'border-slate-300 bg-white dark:border-white/20 dark:bg-white/5'
-                                        )}
-                                    >
-                                        {isSelected && <Check className="h-3 w-3 stroke-[3]" />}
-                                    </span>
-
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex items-center justify-between gap-2">
-                                            <span className="text-[12.5px] font-extrabold text-slate-900 dark:text-white">
-                                                {option.title}
-                                            </span>
-                                            <StatusBadge tone={option.badgeTone} dot={false} className="text-[8.5px]">
-                                                {option.badgeLabel}
-                                            </StatusBadge>
-                                        </div>
-                                        <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                                            {option.description}
-                                        </p>
-
-                                        {option.value === 'double' && (
-                                            <div className="mt-2.5 rounded-xl border border-slate-200/70 bg-slate-50 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
-                                                <div className="w-full border-t-[2.5px] border-black dark:border-white/80" />
-                                                <div className="mt-[2px] w-full border-t-[1px] border-black dark:border-white/80" />
-                                            </div>
-                                        )}
-                                        {option.value === 'single' && (
-                                            <div className="mt-2.5 rounded-xl border border-slate-200/70 bg-slate-50 px-3 py-2 dark:border-white/10 dark:bg-white/[0.03]">
-                                                <div className="w-full border-t-[2px] border-black dark:border-white/80" />
-                                            </div>
-                                        )}
-                                        {option.value === 'none' && (
-                                            <div className="mt-2.5 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-3 py-1.5 text-center dark:border-white/10 dark:bg-white/[0.03]">
-                                                <span className="text-[10.5px] font-medium italic text-slate-400 dark:text-slate-500">
-                                                    Tidak ada garis pembatas
-                                                </span>
-                                            </div>
-                                        )}
-                                    </div>
-                                </label>
-                            );
-                        })}
-                    </div>
+                    <KopBorderSelector
+                        name="kop_border"
+                        value={kopBorder}
+                        onChange={(nextBorder) => {
+                            if (canWrite) setKopBorder(nextBorder);
+                        }}
+                        variant="full"
+                        disabled={!canWrite}
+                    />
                 </Surface>
             </div>
 
@@ -1557,18 +1504,20 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={handleResetTemplate}
-                        className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px] font-extrabold text-slate-600 shadow-sm transition hover:border-amber-300 hover:bg-amber-50/60 hover:text-amber-700 sm:self-auto dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-amber-400/30 dark:hover:bg-amber-500/10 dark:hover:text-amber-300"
-                    >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Reset ke Template Baku
-                    </button>
+                    {canWrite && (
+                        <button
+                            type="button"
+                            onClick={handleResetTemplate}
+                            className="inline-flex items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-[11px] font-extrabold text-slate-600 shadow-sm transition hover:border-amber-300 hover:bg-amber-50/60 hover:text-amber-700 sm:self-auto dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-amber-400/30 dark:hover:bg-amber-500/10 dark:hover:text-amber-300"
+                        >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            Reset ke Template Baku
+                        </button>
+                    )}
                 </div>
 
                 {/* MS WORD RIBBON BAR (2 BARIS TERORGANISIR) */}
-                {editor && (
+                {canWrite && editor && (
                     <div
                         ref={ribbonRef}
                         className="divide-y divide-slate-200/70 border-b border-slate-100 bg-slate-100/75 text-xs dark:divide-white/5 dark:border-white/5 dark:bg-white/[0.02]"
@@ -2035,26 +1984,28 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                             <Download className="mr-1.5 h-4 w-4" />
                             Unduh PNG
                         </SecondaryButton>
-                        <PrimaryButton
-                            onClick={() => setIsConfirmSaveModalOpen(true)}
-                            disabled={isSaving}
-                            className="min-h-[42px] flex-1 justify-center sm:min-h-0 sm:flex-initial"
-                        >
-                            {isSaving ? (
-                                <>
-                                    <svg className="-ml-1 mr-2 h-4 w-4 animate-spin text-current" fill="none" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                                    </svg>
-                                    Menyimpan...
-                                </>
-                            ) : (
-                                <>
-                                    <Check className="mr-1.5 h-4 w-4" />
-                                    Simpan Kop Sekarang
-                                </>
-                            )}
-                        </PrimaryButton>
+                        {canWrite && (
+                            <PrimaryButton
+                                onClick={() => setIsConfirmSaveModalOpen(true)}
+                                disabled={isSaving}
+                                className="min-h-[42px] flex-1 justify-center sm:min-h-0 sm:flex-initial"
+                            >
+                                {isSaving ? (
+                                    <>
+                                        <svg className="-ml-1 mr-2 h-4 w-4 animate-spin text-current" fill="none" viewBox="0 0 24 24">
+                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                                        </svg>
+                                        Menyimpan...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Check className="mr-1.5 h-4 w-4" />
+                                        Simpan Kop Sekarang
+                                    </>
+                                )}
+                            </PrimaryButton>
+                        )}
                     </div>
                 </div>
             </Surface>
@@ -2085,28 +2036,30 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
                         </div>
                     </div>
 
-                    <div className="flex w-full items-center gap-2 sm:w-auto">
-                        <PrimaryButton
-                            onClick={handleSaveKopDokumen}
-                            disabled={isSavingDocs}
-                            className="flex min-h-[42px] w-full items-center justify-center gap-1.5 py-2 text-xs shadow-sm sm:min-h-0 sm:w-auto"
-                        >
-                            {isSavingDocs ? (
-                                <>
-                                    <svg className="-ml-1 mr-1.5 h-3.5 w-3.5 animate-spin text-current" fill="none" viewBox="0 0 24 24">
-                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
-                                    </svg>
-                                    Menyimpan...
-                                </>
-                            ) : (
-                                <>
-                                    <Save className="h-3.5 w-3.5" />
-                                    Simpan Pengaturan Dokumen
-                                </>
-                            )}
-                        </PrimaryButton>
-                    </div>
+                    {canWrite && (
+                        <div className="flex w-full items-center gap-2 sm:w-auto">
+                            <PrimaryButton
+                                onClick={handleSaveKopDokumen}
+                                disabled={isSavingDocs}
+                                className="flex min-h-[42px] w-full items-center justify-center gap-1.5 py-2 text-xs shadow-sm sm:min-h-0 sm:w-auto"
+                            >
+                                {isSavingDocs ? (
+                                    <>
+                                        <svg className="-ml-1 mr-1.5 h-3.5 w-3.5 animate-spin text-current" fill="none" viewBox="0 0 24 24">
+                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                                        </svg>
+                                        Menyimpan...
+                                    </>
+                                ) : (
+                                    <>
+                                        <Save className="h-3.5 w-3.5" />
+                                        Simpan Pengaturan Dokumen
+                                    </>
+                                )}
+                            </PrimaryButton>
+                        </div>
+                    )}
                 </div>
 
                 {/* Bento 4 Columns Grid */}
@@ -2181,83 +2134,87 @@ export default function KopSuratBuilder({ sekolah }: KopSuratBuilderProps) {
             </KopModalShell>
 
             {/* MODAL 2: KONFIRMASI RESET TEMPLATE */}
-            <KopModalShell
-                show={isResetModalOpen}
-                onClose={() => setIsResetModalOpen(false)}
-                maxWidth="md"
-                glowTone="amber"
-                iconTone="amber"
-                icon={<RotateCcw />}
-                title="Kembalikan ke Template Baku?"
-                subtitle="Konfirmasi pengaturan ulang isi teks kop surat"
-                badge={<StatusBadge tone="warning">Reset Teks</StatusBadge>}
-            >
-                <div className="space-y-5">
-                    <div className="rounded-[20px] border border-amber-200/80 bg-amber-50/70 p-4 text-sm leading-relaxed text-slate-700 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-slate-300">
-                        Teks kop surat saat ini akan diganti dengan susunan baku dinas berdasarkan data profil sekolah Anda. Perubahan teks atau kustomisasi yang sedang Anda buat akan ditimpa.
-                    </div>
+            {canWrite && (
+                <KopModalShell
+                    show={isResetModalOpen}
+                    onClose={() => setIsResetModalOpen(false)}
+                    maxWidth="md"
+                    glowTone="amber"
+                    iconTone="amber"
+                    icon={<RotateCcw />}
+                    title="Kembalikan ke Template Baku?"
+                    subtitle="Konfirmasi pengaturan ulang isi teks kop surat"
+                    badge={<StatusBadge tone="warning">Reset Teks</StatusBadge>}
+                >
+                    <div className="space-y-5">
+                        <div className="rounded-[20px] border border-amber-200/80 bg-amber-50/70 p-4 text-sm leading-relaxed text-slate-700 dark:border-amber-400/20 dark:bg-amber-500/10 dark:text-slate-300">
+                            Teks kop surat saat ini akan diganti dengan susunan baku dinas berdasarkan data profil sekolah Anda. Perubahan teks atau kustomisasi yang sedang Anda buat akan ditimpa.
+                        </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 sm:gap-3 dark:border-white/10">
-                        <SecondaryButton onClick={() => setIsResetModalOpen(false)} className="min-h-[44px] flex-1 justify-center sm:flex-none">
-                            Batal
-                        </SecondaryButton>
-                        <PrimaryButton onClick={confirmResetTemplate} className="min-h-[44px] flex-1 justify-center sm:flex-none">
-                            <RotateCcw className="mr-1.5 h-4 w-4" />
-                            Ya, Terapkan Template
-                        </PrimaryButton>
+                        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 sm:gap-3 dark:border-white/10">
+                            <SecondaryButton onClick={() => setIsResetModalOpen(false)} className="min-h-[44px] flex-1 justify-center sm:flex-none">
+                                Batal
+                            </SecondaryButton>
+                            <PrimaryButton onClick={confirmResetTemplate} className="min-h-[44px] flex-1 justify-center sm:flex-none">
+                                <RotateCcw className="mr-1.5 h-4 w-4" />
+                                Ya, Terapkan Template
+                            </PrimaryButton>
+                        </div>
                     </div>
-                </div>
-            </KopModalShell>
+                </KopModalShell>
+            )}
 
             {/* MODAL 3: KONFIRMASI SIMPAN KOP SURAT */}
-            <KopModalShell
-                show={isConfirmSaveModalOpen}
-                onClose={() => setIsConfirmSaveModalOpen(false)}
-                maxWidth="md"
-                glowTone="mint"
-                iconTone="mint"
-                icon={<Save />}
-                title="Simpan & Terapkan Kop Surat?"
-                subtitle="Pembuatan gambar resolusi tinggi untuk seluruh PDF"
-                badge={<StatusBadge tone="success">Siap Cetak PDF</StatusBadge>}
-            >
-                <div className="space-y-4">
-                    <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-                        Sistem akan menggabungkan logo daerah, teks kop surat, dan logo sekolah menjadi gambar berkualitas tinggi (2480 &times; 588 px) dan menerapkannya ke seluruh dokumen PDF laporan sekolah.
-                    </p>
+            {canWrite && (
+                <KopModalShell
+                    show={isConfirmSaveModalOpen}
+                    onClose={() => setIsConfirmSaveModalOpen(false)}
+                    maxWidth="md"
+                    glowTone="mint"
+                    iconTone="mint"
+                    icon={<Save />}
+                    title="Simpan & Terapkan Kop Surat?"
+                    subtitle="Pembuatan gambar resolusi tinggi untuk seluruh PDF"
+                    badge={<StatusBadge tone="success">Siap Cetak PDF</StatusBadge>}
+                >
+                    <div className="space-y-4">
+                        <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                            Sistem akan menggabungkan logo daerah, teks kop surat, dan logo sekolah menjadi gambar berkualitas tinggi (2480 &times; 588 px) dan menerapkannya ke seluruh dokumen PDF laporan sekolah.
+                        </p>
 
-                    <div className="space-y-2 rounded-[20px] border border-slate-200/80 bg-slate-50/75 p-4 dark:border-white/10 dark:bg-white/[0.03]">
-                        <div className="flex items-center gap-2 border-b border-slate-200/70 pb-2 dark:border-white/10">
-                            <SlidersHorizontal className="h-3.5 w-3.5 text-brand-500 dark:text-brand-300" />
-                            <span className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
-                                Ringkasan Pengaturan Aktif
-                            </span>
+                        <div className="space-y-2 rounded-[20px] border border-slate-200/80 bg-slate-50/75 p-4 dark:border-white/10 dark:bg-white/[0.03]">
+                            <div className="flex items-center gap-2 border-b border-slate-200/70 pb-2 dark:border-white/10">
+                                <SlidersHorizontal className="h-3.5 w-3.5 text-brand-500 dark:text-brand-300" />
+                                <span className="text-[10.5px] font-extrabold uppercase tracking-[0.14em] text-slate-600 dark:text-slate-300">
+                                    Ringkasan Pengaturan Aktif
+                                </span>
+                            </div>
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="font-medium text-slate-500 dark:text-slate-400">Susunan Logo</span>
+                                <StatusBadge tone="info" dot={false}>
+                                    {kopMode === '2_logo' ? '2 Logo (Kiri & Kanan)' : '1 Logo (Hanya Kiri)'}
+                                </StatusBadge>
+                            </div>
+                            <div className="flex items-center justify-between text-xs">
+                                <span className="font-medium text-slate-500 dark:text-slate-400">Garis Pembatas PDF</span>
+                                <StatusBadge tone="violet" dot={false}>
+                                    {KOP_BORDER_LABELS[kopBorder]}
+                                </StatusBadge>
+                            </div>
                         </div>
-                        <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-500 dark:text-slate-400">Susunan Logo</span>
-                            <StatusBadge tone="info" dot={false}>
-                                {kopMode === '2_logo' ? '2 Logo (Kiri & Kanan)' : '1 Logo (Hanya Kiri)'}
-                            </StatusBadge>
-                        </div>
-                        <div className="flex items-center justify-between text-xs">
-                            <span className="font-medium text-slate-500 dark:text-slate-400">Garis Pembatas PDF</span>
-                            <StatusBadge tone="violet" dot={false}>
-                                {BORDER_LABELS[kopBorder]}
-                            </StatusBadge>
+
+                        <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 sm:gap-3 dark:border-white/10">
+                            <SecondaryButton onClick={() => setIsConfirmSaveModalOpen(false)} className="min-h-[44px] flex-1 justify-center sm:flex-none">
+                                Batal
+                            </SecondaryButton>
+                            <PrimaryButton onClick={executeSaveKop} className="min-h-[44px] flex-1 justify-center sm:flex-none">
+                                <Check className="mr-1.5 h-4 w-4" />
+                                Ya, Simpan Kop Sekarang
+                            </PrimaryButton>
                         </div>
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-end gap-2.5 border-t border-slate-100 pt-4 sm:gap-3 dark:border-white/10">
-                        <SecondaryButton onClick={() => setIsConfirmSaveModalOpen(false)} className="min-h-[44px] flex-1 justify-center sm:flex-none">
-                            Batal
-                        </SecondaryButton>
-                        <PrimaryButton onClick={executeSaveKop} className="min-h-[44px] flex-1 justify-center sm:flex-none">
-                            <Check className="mr-1.5 h-4 w-4" />
-                            Ya, Simpan Kop Sekarang
-                        </PrimaryButton>
-                    </div>
-                </div>
-            </KopModalShell>
+                </KopModalShell>
+            )}
 
             {/* MODAL 4: STATUS SUKSES / GAGAL */}
             <KopModalShell

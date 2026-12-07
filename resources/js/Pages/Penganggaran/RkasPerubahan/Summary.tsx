@@ -15,6 +15,7 @@ import MobileRkasSummaryView from '@/Components/Mobile/MobileRkasSummaryView';
 import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 import RkasDateModal from '@/Components/Rkas/RkasDateModal';
 import { getDisplayUraian } from '@/Utils/rkasUraian';
+import usePermission from '@/Hooks/usePermission';
 import { ArrowLeftRight } from 'lucide-react';
 
 interface SummaryProps extends Record<string, unknown> {
@@ -28,8 +29,11 @@ interface SummaryProps extends Record<string, unknown> {
         komite: string;
         kepala_sekolah: string;
         nip_kepala_sekolah: string;
+        jenis_nip_kepala_sekolah?: string;
         bendahara: string;
-        nip_bendahara: string; sumber_dana?: string;
+        nip_bendahara: string;
+        jenis_nip_bendahara?: string;
+        sumber_dana?: string;
         sekolah: {
             nama_sekolah: string;
             npsn: string;
@@ -161,6 +165,8 @@ interface SummaryProps extends Record<string, unknown> {
 }
 
 export default function Summary({ auth, anggaran, groupedData, tahapanData, tahapanV1Data, rkaBulananData, rekapData, perTahapData, lembarData, rincianData, grafikData, routePrefix = '', kwitansiMap }: PageProps<SummaryProps>) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('penganggaran');
     const [activeTab, setActiveTab] = useState('Rka Tahapan');
     const [selectedMonth, setSelectedMonth] = useState('Januari');
     const [isLoading, setIsLoading] = useState(false);
@@ -473,7 +479,8 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, taha
                 onToggleArkasUraian={() => setShowArkasUraian((prev) => !prev)}
                 dateLabel="Tgl Perubahan"
                 dateFormatted={formatDateSafe(anggaran.tanggal_perubahan)}
-                onOpenDateModal={() => setShowDateModal(true)}
+                canEditDate={canWrite}
+                onOpenDateModal={() => { if (canWrite) setShowDateModal(true); }}
                 onOpenPrintModal={(target) => {
                     setPrintTarget(target as any);
                     setShowPrintModal(true);
@@ -514,15 +521,17 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, taha
                             <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
                             {showArkasUraian ? 'Lihat Uraian SIKAS' : 'Lihat Uraian Arkas'}
                         </button>
-                        <button
-                            onClick={() => setShowDateModal(true)}
-                            className="flex items-center gap-2 rounded-2xl bg-lime-400 px-4 py-2 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300"
-                        >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                            </svg>
-                            Tanggal Perubahan
-                        </button>
+                        {canWrite && (
+                            <button
+                                onClick={() => setShowDateModal(true)}
+                                className="flex items-center gap-2 rounded-2xl bg-lime-400 px-4 py-2 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300"
+                            >
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                </svg>
+                                Tanggal Perubahan
+                            </button>
+                        )}
                         <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                             Tanggal Perubahan: {formatDateSafe(anggaran.tanggal_perubahan)}
                         </span>
@@ -854,14 +863,14 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, taha
                                                 <p className="mb-1">Mengetahui,</p>
                                                 <p className="mb-20">Kepala Sekolah,</p>
                                                 <p className="font-bold underline uppercase">{anggaran.kepala_sekolah || '-'}</p>
-                                                <p>NIP. {anggaran.nip_kepala_sekolah || '-'}</p>
+                                                <p>{anggaran.jenis_nip_kepala_sekolah || 'NIP'}. {anggaran.nip_kepala_sekolah || '-'}</p>
                                             </div>
 
                                             <div className="text-center">
                                                 <p className="mb-1">Kec. {anggaran.sekolah?.kecamatan || '...'}, {formatDateSafe(anggaran.tanggal_perubahan, 'd MMMM yyyy')}</p>
                                                 <p className="mb-20">Bendahara,</p>
                                                 <p className="font-bold underline uppercase">{anggaran.bendahara || '-'}</p>
-                                                <p>NIP. {anggaran.nip_bendahara || '-'}</p>
+                                                <p>{anggaran.jenis_nip_bendahara || 'NIP'}. {anggaran.nip_bendahara || '-'}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -1024,7 +1033,7 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, taha
                                             <p className="mb-1">{anggaran.sekolah?.kecamatan}, {formatDateSafe(anggaran.tanggal_perubahan, 'd MMMM yyyy')}</p>
                                             <p className="mb-20">Kepala Sekolah</p>
                                             <p className="font-bold underline uppercase">{anggaran.kepala_sekolah || '....................'}</p>
-                                            <p className="uppercase">NIP. {anggaran.nip_kepala_sekolah || '-'}</p>
+                                            <p className="uppercase">{anggaran.jenis_nip_kepala_sekolah || 'NIP'}. {anggaran.nip_kepala_sekolah || '-'}</p>
                                         </div>
                                     </div>
                                 </div>
@@ -1397,14 +1406,14 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, taha
                                                 <p className="mb-1">Mengetahui,</p>
                                                 <p className="mb-20">Kepala Sekolah,</p>
                                                 <p className="font-bold underline uppercase">{anggaran.kepala_sekolah || '-'}</p>
-                                                <p>NIP. {anggaran.nip_kepala_sekolah || '-'}</p>
+                                                <p>{anggaran.jenis_nip_kepala_sekolah || 'NIP'}. {anggaran.nip_kepala_sekolah || '-'}</p>
                                             </div>
 
                                             <div className="text-center">
                                                 <p className="mb-1">{anggaran.sekolah?.kecamatan || '...'}, {formatDateSafe(anggaran.tanggal_perubahan, 'd MMMM yyyy')}</p>
                                                 <p className="mb-20">Bendahara,</p>
                                                 <p className="font-bold underline uppercase">{anggaran.bendahara || '-'}</p>
-                                                <p>NIP. {anggaran.nip_bendahara || '-'}</p>
+                                                <p>{anggaran.jenis_nip_bendahara || 'NIP'}. {anggaran.nip_bendahara || '-'}</p>
                                             </div>
                                         </div>
                                     </div>
@@ -1496,7 +1505,7 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, taha
                         )}
 
                         {activeTab === 'Rincian Pencairan' && (
-                            <TabRincianPencairan anggaran={anggaran} tahapanData={tahapanData} variant='rkas_perubahan' kwitansiMap={kwitansiMap} showArkasUraian={showArkasUraian} onPrint={(target, params) => { if (params?.tahap) setRpTahap(params.tahap); if (params?.bulan) setRpBulan(params.bulan); setPrintTarget(target as any); setShowPrintModal(true); }} onExportExcel={(target, params) => handleExportExcel(target, params?.tahap, params?.bulan)} />
+                            <TabRincianPencairan anggaran={anggaran} tahapanData={tahapanData} variant='rkas_perubahan' kwitansiMap={kwitansiMap} showArkasUraian={showArkasUraian} canWrite={canWrite} onPrint={(target, params) => { if (params?.tahap) setRpTahap(params.tahap); if (params?.bulan) setRpBulan(params.bulan); setPrintTarget(target as any); setShowPrintModal(true); }} onExportExcel={(target, params) => handleExportExcel(target, params?.tahap, params?.bulan)} />
                         )}
                         
                         {activeTab === 'Alur Kas' && (
@@ -1652,7 +1661,7 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, taha
             </div >
             {/* Modal Tanggal Perubahan (Neo-Bento Desktop & Bottom Sheet Android) */}
             <RkasDateModal
-                show={showDateModal}
+                show={canWrite && showDateModal}
                 onClose={() => setShowDateModal(false)}
                 onSubmit={handleSaveTanggalCetak}
                 value={dateData.tanggal_perubahan}

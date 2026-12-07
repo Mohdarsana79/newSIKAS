@@ -46,7 +46,7 @@ import {
 } from 'lucide-react';
 import { ReactNode, useMemo, useState } from 'react';
 
-type BudgetVariantKey = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa';
+type BudgetVariantKey = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa' | 'bosda';
 
 interface VariantOption {
     key: BudgetVariantKey;
@@ -84,6 +84,13 @@ const VARIANT_OPTIONS: VariantOption[] = [
         short: 'SiLPA Kin.',
         prefix: 'kinerja-silpa-',
         chipClass: 'from-amber-600 to-orange-500 text-white',
+    },
+    {
+        key: 'bosda',
+        label: 'BOS Daerah',
+        short: 'BOSDA',
+        prefix: 'bosda-',
+        chipClass: 'from-teal-600 to-emerald-500 text-white',
     },
 ];
 
@@ -159,6 +166,7 @@ export default function MobileAppLauncherSheet({
         () => [
             // Utama & Pembukuan
             { id: 'dashboard', label: 'Beranda', keywords: 'dashboard utama statistik', category: 'utama', tone: 'mint', icon: <Home />, routeName: 'dashboard', moduleKey: 'dashboard' },
+            { id: 'pbd_arkas', label: 'PBD ARKAS', keywords: 'pbd rapor pendidikan rkjp rkt rancangan arkas ai', category: 'utama', tone: 'violet', icon: <FolderKanban />, routeName: 'pbd-arkas.index', moduleKey: 'pbd_arkas', badge: 'AI' },
             { id: 'penganggaran', label: 'Anggaran', keywords: 'penganggaran rkas pagu', category: 'utama', tone: 'violet', icon: <PieChart />, routeName: 'penganggaran.index', variantScoped: true, moduleKey: 'penganggaran' },
             { id: 'penatausahaan', label: 'BKU & Kas', keywords: 'penatausahaan bku transaksi', category: 'utama', tone: 'lime', icon: <Wallet />, routeName: 'penatausahaan.index', variantScoped: true, moduleKey: 'penatausahaan' },
             { id: 'rekapitulasi', label: 'Rekapitulasi', keywords: 'rekap buku bank tunai pajak', category: 'utama', tone: 'sky', icon: <BarChart3 />, routeName: 'penatausahaan.rekapitulasi', variantScoped: true, moduleKey: 'penatausahaan' },
@@ -184,8 +192,11 @@ export default function MobileAppLauncherSheet({
             { id: 'tanda_terima', label: 'Tanda Terima', keywords: 'tanda terima honor', category: 'pelengkap', tone: 'mint', icon: <FileCheck2 />, routeName: 'tanda-terima.index', variantScoped: true, moduleKey: 'tanda_terima' },
             { id: 'bast', label: 'BAST', keywords: 'berita acara serah terima', category: 'pelengkap', tone: 'sky', icon: <FileText />, routeName: 'bast.index', variantScoped: true, moduleKey: 'bast' },
             { id: 'surat_pesanan', label: 'Surat Pesanan', keywords: 'sp surat pesanan barang', category: 'pelengkap', tone: 'amber', icon: <ShoppingCart />, routeName: 'surat-pesanan.index', variantScoped: true, moduleKey: 'surat_pesanan' },
+            { id: 'bap', label: 'BAP', keywords: 'bap berita acara pembayaran foto dokumentasi', category: 'pelengkap', tone: 'rose', icon: <FileCheck2 />, routeName: 'bap.index', variantScoped: true, moduleKey: 'bap' },
+            { id: 'spk', label: 'SPK', keywords: 'spk surat perintah kerja rincian pekerjaan ppn', category: 'pelengkap', tone: 'sky', icon: <FileText />, routeName: 'spk.index', variantScoped: true, moduleKey: 'spk' },
+            { id: 'rekening_koran', label: 'Rekening Koran', keywords: 'rekening koran mutasi bank arsip pdf gambar', category: 'pelengkap', tone: 'mint', icon: <Building2 />, routeName: 'rekening-koran.index', variantScoped: true, moduleKey: 'rekening_koran' },
             { id: 'dokumen', label: 'Dokumen', keywords: 'dokumen arsip spj', category: 'pelengkap', tone: 'violet', icon: <FolderKanban />, routeName: 'dokumen.index', variantScoped: true, moduleKey: 'dokumen' },
-            { id: 'sk_surat', label: 'SK & Surat', keywords: 'sk surat dinas arsip', category: 'pelengkap', tone: 'peach', icon: <FileText />, routeName: 'sk-surat.index', moduleKey: 'sk_surat' },
+            { id: 'sk_surat', label: 'SK & Surat', keywords: 'sk surat dinas arsip', category: 'pelengkap', tone: 'peach', icon: <FileText />, routeName: 'sk-surat.index', variantScoped: true, moduleKey: 'sk_surat' },
             { id: 'laporan', label: 'Laporan', keywords: 'sptj spmth sp2b lph laporan', category: 'pelengkap', tone: 'rose', icon: <FileSpreadsheet />, routeName: 'laporan.index', variantScoped: true, moduleKey: 'laporan' },
             { id: 'poster', label: 'Poster BOSP', keywords: 'poster transparansi png', category: 'pelengkap', tone: 'sky', icon: <Layers />, routeName: 'poster-transparansi.index', variantScoped: true, moduleKey: 'poster_transparansi' },
             { id: 'cetak_spj', label: 'Cetak SPJ', keywords: 'cetak bundle cover spj', category: 'pelengkap', tone: 'mint', icon: <Printer />, routeName: 'cetak-spj.index', variantScoped: true, moduleKey: 'cetak_spj' },

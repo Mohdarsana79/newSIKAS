@@ -4,7 +4,7 @@ import StickyMobileActionBar from '@/Components/Mobile/StickyMobileActionBar';
 import EmptyState from '@/Components/ui/EmptyState';
 import { TAP_BUTTON, TAP_CARD } from '@/lib/mobileMotion';
 import { cn } from '@/lib/utils';
-import { Link } from '@inertiajs/react';
+import { Link, router } from '@inertiajs/react';
 import { motion } from 'framer-motion';
 import {
     BookOpen,
@@ -38,6 +38,7 @@ export interface MobileSkFolderItem {
 }
 
 interface MobileSkSuratIndexViewProps {
+    variantKey?: string;
     folders: {
         data: MobileSkFolderItem[];
         links: any[];
@@ -60,14 +61,24 @@ interface MobileSkSuratIndexViewProps {
     resolveFolderTheme: (warna?: string | null) => FolderTheme;
 }
 
+const VARIANT_ITEMS = [
+    { key: 'reguler', shortLabel: 'Reguler', fullLabel: 'BOSP Reguler', routeName: 'sk-surat.index' },
+    { key: 'kinerja', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-sk-surat.index' },
+    { key: 'silpa', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-sk-surat.index' },
+    { key: 'kinerja_silpa', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-sk-surat.index' },
+    { key: 'bosda', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-sk-surat.index' },
+];
+
 /**
  * Tampilan Mobile (< md) Halaman Index SK & Dokumen Surat bergaya Neo-Bento Dark Emerald:
+ * - Strip switcher 5 varian sumber dana 1-baris
  * - Hero Dark Emerald dengan ringkasan folder, total dokumen, rasio PHPWord vs Arsip Scan
  * - Pencarian folder cepat dengan tombol reset
  * - Daftar kartu folder berwarna interaktif + MobileActionSheet untuk kelola folder
  * - StickyMobileActionBar untuk akses cepat Referensi Tag SIKAS & Buat Folder
  */
 export default function MobileSkSuratIndexView({
+    variantKey = 'reguler',
     folders,
     totalFolders,
     totalDokumens,
@@ -86,6 +97,7 @@ export default function MobileSkSuratIndexView({
     resolveFolderTheme,
 }: MobileSkSuratIndexViewProps) {
     const [sheetFolder, setSheetFolder] = useState<MobileSkFolderItem | null>(null);
+    const activeVariant = VARIANT_ITEMS.find((v) => v.key === variantKey) ?? VARIANT_ITEMS[0];
 
     const totalTypedDocs = totalGenerated + totalUploaded;
     const generatedPct =
@@ -135,6 +147,29 @@ export default function MobileSkSuratIndexView({
 
     return (
         <div className="space-y-4 pb-24 md:hidden">
+            {/* Strip Varian Sumber Dana 1-Baris */}
+            <div className="no-scrollbar -mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 py-0.5">
+                {VARIANT_ITEMS.map((v) => {
+                    const active = v.key === variantKey;
+                    return (
+                        <motion.button
+                            key={v.key}
+                            type="button"
+                            whileTap={TAP_BUTTON}
+                            onClick={() => !active && router.visit(route(v.routeName))}
+                            className={cn(
+                                'shrink-0 rounded-full px-3.5 py-2 text-[11.5px] font-extrabold transition',
+                                active
+                                    ? 'bg-emerald-900 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                    : 'border border-slate-200/80 bg-white text-slate-600 dark:border-white/10 dark:bg-[#15131F] dark:text-slate-300',
+                            )}
+                        >
+                            {v.shortLabel}
+                        </motion.button>
+                    );
+                })}
+            </div>
+
             {/* Neo-Bento Dark Emerald Hero Card */}
             <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-br from-[#064e3b] via-[#047857] to-[#0f766e] p-5 text-white shadow-[0_18px_40px_-14px_rgba(6,78,59,0.48)]">
                 <div className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-lime-300/15 blur-2xl" />
@@ -144,7 +179,7 @@ export default function MobileSkSuratIndexView({
                     <div>
                         <div className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.14em] text-lime-200 backdrop-blur-sm">
                             <Sparkles className="h-3 w-3" />
-                            <span>SK &amp; Dokumen Surat</span>
+                            <span>SK &amp; Surat • {activeVariant.shortLabel}</span>
                         </div>
                         <div className="mt-2.5 flex items-baseline gap-2">
                             <span className="font-mono text-3xl font-extrabold tracking-tight text-sikas-num">

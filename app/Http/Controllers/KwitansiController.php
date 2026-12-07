@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Exceptions\KwitansiTemplateException;
 use App\Models\Kwitansi;
 use App\Models\KwitansiTemplate;
+use App\Models\PelengkapPrintSetting;
 use App\Models\SekolahProfile;
 use App\Services\KwitansiTemplateService;
 use App\Support\PdfHtmlSanitizer;
@@ -75,7 +76,39 @@ class KwitansiController extends Controller
 
     public function index(Request $request)
     {
-        return $this->renderVariant('FiturPelengkap/Kwitansi/Index');
+        return $this->renderVariant('FiturPelengkap/Kwitansi/Index', [
+            'showTokoPenerima' => PelengkapPrintSetting::showTokoPenerimaForKwitansi(),
+        ]);
+    }
+
+    public function getPrintSettings()
+    {
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'show_toko_penerima' => PelengkapPrintSetting::showTokoPenerimaForKwitansi(),
+            ],
+        ]);
+    }
+
+    public function savePrintSettings(Request $request)
+    {
+        $validated = $request->validate([
+            'show_toko_penerima' => 'required|boolean',
+        ]);
+
+        $enabled = (bool) $validated['show_toko_penerima'];
+        PelengkapPrintSetting::updateFlag(PelengkapPrintSetting::COLUMN_KWITANSI, $enabled);
+
+        return response()->json([
+            'success' => true,
+            'message' => $enabled
+                ? 'Nama toko dan penerima pada PDF Kwitansi diaktifkan.'
+                : 'Nama toko dan penerima pada PDF Kwitansi dinonaktifkan.',
+            'data' => [
+                'show_toko_penerima' => $enabled,
+            ],
+        ]);
     }
 
     public function search(Request $request)
@@ -199,15 +232,21 @@ class KwitansiController extends Controller
     public function store(Request $request)
     {
         try {
+            $bkuFk = VariantConfig::bkuFk($this->variant);
+            $detailFk = VariantConfig::bkuUraianDetailFk($this->variant);
+            $detailTable = (new $this->BukuKasUmumUraianDetail)->getTable();
+            $detailIdInput = $request->input($detailFk) ?? $request->input('bku_uraian_detail_id');
+            $request->merge([$detailFk => $detailIdInput]);
+
             $validated = $request->validate([
-                VariantConfig::bkuFk($this->variant) => 'required|exists:'.(new $this->BukuKasUmum)->getTable().',id',
-                'bku_uraian_detail_id' => 'required|exists:buku_kas_umum_uraian_details,id',
+                $bkuFk => 'required|exists:'.(new $this->BukuKasUmum)->getTable().',id',
+                $detailFk => 'required|exists:'.$detailTable.',id',
             ]);
 
-            $bukuKasUmum = ($this->BukuKasUmum)::with(['penganggaran.sekolah', 'kodeKegiatan', 'rekeningBelanja'])->find($validated[VariantConfig::bkuFk($this->variant)]);
-            $bkuUraianDetail = ($this->BukuKasUmumUraianDetail)::find($validated['bku_uraian_detail_id']);
+            $bukuKasUmum = ($this->BukuKasUmum)::with(['penganggaran.sekolah', 'kodeKegiatan', 'rekeningBelanja'])->find($validated[$bkuFk]);
+            $bkuUraianDetail = ($this->BukuKasUmumUraianDetail)::find($validated[$detailFk]);
 
-            $existingKwitansi = ($this->Kwitansi)::where('bku_uraian_detail_id', $validated['bku_uraian_detail_id'])->first();
+            $existingKwitansi = ($this->Kwitansi)::where($detailFk, $validated[$detailFk])->first();
 
             if ($existingKwitansi) {
                 return response()->json([
@@ -360,7 +399,7 @@ class KwitansiController extends Controller
 
             $pdf = $this->loadSanitizedPdf('pelengkap.kwitansi_pdf', $data, $paperSize, $orientation);
 
-            $filename = "Kwitansi_{$kwitansi->bukuKasUmum->uraian_opsional}.pdf";
+            $filename = $this->buildKwitansiUraianFilename('Kwitansi', $kwitansi);
 
             return $pdf->stream($filename);
         } catch (\Exception $e) {
@@ -684,7 +723,7 @@ class KwitansiController extends Controller
 
             $pdf = $this->loadSanitizedPdf('pelengkap.kwitansi_dua_pdf', $data, $paperSize, $orientation);
 
-            $filename = "Kwitansi_{$kwitansi->bukuKasUmum->uraian_opsional}.pdf";
+            $filename = $this->buildKwitansiUraianFilename('Kwitansi', $kwitansi);
 
             return $pdf->stream($filename);
         } catch (\Exception $e) {
@@ -1256,7 +1295,7 @@ class KwitansiController extends Controller
 
             $pdf = $this->loadSanitizedPdf('pelengkap.kwitansi_tiga_pdf', $data, $paperSize, $orientation);
 
-            $filename = "Kwitansi_BOSP_{$kwitansi->bukuKasUmum->uraian_opsional}.pdf";
+            $filename = $this->buildKwitansiUraianFilename('Kwitansi_BOSP', $kwitansi);
 
             return $pdf->stream($filename);
         } catch (\Exception $e) {
@@ -1473,7 +1512,7 @@ class KwitansiController extends Controller
 
             $pdf = $this->loadSanitizedPdf('pelengkap.kwitansi_empat_pdf', $data, $paperSize, $orientation);
 
-            $filename = "Kwitansi_Format_4_{$kwitansi->bukuKasUmum->uraian_opsional}.pdf";
+            $filename = $this->buildKwitansiUraianFilename('Kwitansi_Format_4', $kwitansi);
 
             return $pdf->stream($filename);
         } catch (\Exception $e) {
@@ -1899,6 +1938,20 @@ class KwitansiController extends Controller
     }
 
     /**
+     * Buat nama file PDF kwitansi standar dengan fallback ke uraian BKU dan sanitasi karakter path.
+     */
+    private function buildKwitansiUraianFilename(string $prefix, $kwitansi): string
+    {
+        $rawUraian = trim((string) ($kwitansi->bukuKasUmum?->uraian_opsional ?: $kwitansi->bukuKasUmum?->uraian ?: ''));
+        $safeUraian = trim((string) preg_replace('/[\/\\\\:*?"<>|]+/', '-', $rawUraian), ' ._-');
+        if ($safeUraian === '') {
+            $safeUraian = (string) ($kwitansi->id ?? 'dokumen');
+        }
+
+        return "{$prefix}_{$safeUraian}.pdf";
+    }
+
+    /**
      * Render Blade view ke HTML bersih (tanpa BOM/karakter tak terlihat penyebab '?' di DomPDF)
      * lalu muat ke DomPDF dengan ukuran dan orientasi kertas yang diminta.
      *
@@ -1911,6 +1964,7 @@ class KwitansiController extends Controller
         if (array_key_exists('fontSize', $data)) {
             $data['fontSize'] = PdfPaperHelper::resolveFontSize($data['fontSize'], '11pt');
         }
+        $data['showTokoPenerima'] ??= PelengkapPrintSetting::showTokoPenerimaForKwitansi();
 
         $html = PdfHtmlSanitizer::sanitizeHtml(view($view, $data)->render());
         $pdf = Pdf::loadHTML($html, 'UTF-8');

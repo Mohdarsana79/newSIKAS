@@ -7,6 +7,7 @@ import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
 import PrimaryButton from '@/Components/PrimaryButton';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
 import IconTile from '@/Components/ui/IconTile';
@@ -55,6 +56,8 @@ interface SpmthData {
 
 export default function SpmthTab() {
     const vroute = useVariantRoute();
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('laporan');
     const pageProps = usePage<any>().props;
     const penganggaranFk = pageProps.penganggaranFk || 'penganggaran_id';
     const canManageTemplates = resolveCanManageSpjTemplates(pageProps, 'spmth');
@@ -111,7 +114,7 @@ export default function SpmthTab() {
         nomor_surat: '',
         tanggal_spmth: '',
         tahun_anggaran: new Date().getFullYear().toString(),
-        tahap: '1',
+        tahap: '1' as '1' | '2',
         penganggaran_id: 0,
         pagu: 0,
         realisasi_lalu: 0,
@@ -121,7 +124,6 @@ export default function SpmthTab() {
 
     const [isCalculating, setIsCalculating] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
-
     const [availableYears, setAvailableYears] = useState<Array<{ id: number; tahun_anggaran: number | string }>>([]);
 
     useEffect(() => {
@@ -200,6 +202,7 @@ export default function SpmthTab() {
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
         setIsSaving(true);
         try {
             const payload = {
@@ -236,12 +239,13 @@ export default function SpmthTab() {
     };
 
     const handleDelete = (id: number) => {
+        if (!canWrite) return;
         setItemToDelete(id);
         setIsDeleteModalOpen(true);
     };
 
     const confirmDelete = async () => {
-        if (!itemToDelete) return;
+        if (!canWrite || !itemToDelete) return;
         try {
             await axios.delete(vroute('api.spmth.destroy', itemToDelete));
             fetchData();
@@ -255,6 +259,7 @@ export default function SpmthTab() {
     };
 
     const openEdit = (item: SpmthData) => {
+        if (!canWrite) return;
         setFormData({
             ...item,
             id: item.id,
@@ -376,6 +381,7 @@ export default function SpmthTab() {
                 lastPage={lastPage}
                 onPageChange={setPage}
                 onOpenCreate={() => {
+                    if (!canWrite) return;
                     resetForm();
                     setIsAddModalOpen(true);
                 }}
@@ -386,6 +392,7 @@ export default function SpmthTab() {
                 onOpenTemplateModal={() => setShowTemplateModal(true)}
                 canManageTemplates={canManageTemplates}
                 libreOfficeAvailable={libreOfficeAvailable}
+                canWrite={canWrite}
             />
 
             <div className="hidden space-y-4 md:block">
@@ -422,9 +429,11 @@ export default function SpmthTab() {
                                 canManage={canManageTemplates}
                                 libreOfficeAvailable={libreOfficeAvailable}
                             />
-                            <PrimaryButton onClick={() => { resetForm(); setIsAddModalOpen(true); }}>
-                                Tambah
-                            </PrimaryButton>
+                            {canWrite && (
+                                <PrimaryButton onClick={() => { resetForm(); setIsAddModalOpen(true); }}>
+                                    Tambah
+                                </PrimaryButton>
+                            )}
                         </div>
                     </div>
                 </Surface>
@@ -508,7 +517,7 @@ export default function SpmthTab() {
                                         <td className="whitespace-nowrap font-extrabold text-slate-900 dark:text-white">{item.nomor_surat}</td>
                                         <td className="whitespace-nowrap text-slate-500 dark:text-slate-400">{item.tanggal_spmth ? new Date(item.tanggal_spmth).toLocaleDateString('id-ID') : '-'}</td>
                                         <td className="whitespace-nowrap">
-                                            <StatusBadge tone={item.tahap === '1' ? 'info' : 'violet'} dot={false}>{item.tahap}</StatusBadge>
+                                            <StatusBadge tone={item.tahap === '1' ? 'info' : 'violet'} dot={false}>Tahap {item.tahap}</StatusBadge>
                                         </td>
                                         <td className="whitespace-nowrap text-sikas-num font-bold text-slate-500 dark:text-slate-400">{item.penganggaran?.tahun_anggaran}</td>
                                         <td className="whitespace-nowrap">
@@ -554,20 +563,24 @@ export default function SpmthTab() {
                                                         DOCX
                                                     </button>
                                                 )}
-                                                <button
-                                                    onClick={() => openEdit(item)}
-                                                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-brand-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-brand-700 dark:border-white/10 dark:bg-white/5 dark:text-brand-300 dark:hover:bg-white/10"
-                                                    title="Edit"
-                                                >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
-                                                </button>
-                                                <button
-                                                    onClick={() => handleDelete(item.id)}
-                                                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
-                                                    title="Delete"
-                                                >
-                                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                                                </button>
+                                                {canWrite && (
+                                                    <>
+                                                        <button
+                                                            onClick={() => openEdit(item)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-brand-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-brand-700 dark:border-white/10 dark:bg-white/5 dark:text-brand-300 dark:hover:bg-white/10"
+                                                            title="Edit"
+                                                        >
+                                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"></path></svg>
+                                                        </button>
+                                                        <button
+                                                            onClick={() => handleDelete(item.id)}
+                                                            className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-slate-100 bg-white text-rose-600 shadow-sm transition hover:-translate-y-0.5 hover:bg-slate-50 hover:text-rose-700 dark:border-white/10 dark:bg-white/5 dark:text-rose-400 dark:hover:bg-white/10"
+                                                            title="Delete"
+                                                        >
+                                                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                                        </button>
+                                                    </>
+                                                )}
                                             </div>
                                         </td>
                                     </tr>
@@ -580,6 +593,7 @@ export default function SpmthTab() {
             </div>
 
             {/* Add/Edit Modal */}
+            {canWrite && (
             <LaporanFormModal
                 show={isAddModalOpen}
                 onClose={() => setIsAddModalOpen(false)}
@@ -665,7 +679,7 @@ export default function SpmthTab() {
                                     { value: '2', label: 'Tahap 2' },
                                 ]}
                                 value={formData.tahap}
-                                onChange={(val) => setFormData({ ...formData, tahap: (val || '1') as '1' | '2' })}
+                                onChange={(val) => setFormData({ ...formData, tahap: (val as '1' | '2') || '1' })}
                                 isSearchable={false}
                             />
                         </div>
@@ -705,15 +719,18 @@ export default function SpmthTab() {
                     onChange={setCustomVariables}
                 />
             </LaporanFormModal>
+            )}
 
             {/* Delete Confirmation Modal */}
-            <LaporanDeleteModal
-                show={isDeleteModalOpen}
-                onClose={() => setIsDeleteModalOpen(false)}
-                onConfirm={confirmDelete}
-                title="Hapus Data SPMTH"
-                message="Apakah Anda yakin ingin menghapus data SPMTH ini? Tindakan ini tidak dapat dibatalkan."
-            />
+            {canWrite && (
+                <LaporanDeleteModal
+                    show={isDeleteModalOpen}
+                    onClose={() => setIsDeleteModalOpen(false)}
+                    onConfirm={confirmDelete}
+                    title="Hapus Data SPMTH"
+                    message="Apakah Anda yakin ingin menghapus data SPMTH ini? Tindakan ini tidak dapat dibatalkan."
+                />
+            )}
 
             {/* Preview Modal */}
             <LaporanPdfPreviewModal

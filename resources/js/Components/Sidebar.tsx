@@ -24,6 +24,15 @@ const IconCetakSpj = () => (
     </svg>
 );
 
+const IconPbdArkas = () => (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+        <rect x="8" y="2" width="8" height="4" rx="1" />
+        <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+        <path d="M9 12h6" />
+        <path d="M9 16h4" />
+    </svg>
+);
+
 const NavLink = ({ href, active, children, icon, isSidebarOpen = true, badge }: NavLinkProps) => (
     <Link
         href={href}
@@ -95,6 +104,9 @@ export default function Sidebar({
         canModule('tanda_terima') ||
         canModule('bast') ||
         canModule('surat_pesanan') ||
+        canModule('bap') ||
+        canModule('spk') ||
+        canModule('rekening_koran') ||
         canModule('dokumen') ||
         canModule('sk_surat') ||
         canModule('laporan') ||
@@ -109,6 +121,7 @@ export default function Sidebar({
         canModule('system_update');
     const showMainMenu =
         canModule('dashboard') ||
+        canModule('pbd_arkas') ||
         canModule('penganggaran') ||
         canModule('penatausahaan') ||
         canModule('sts') ||
@@ -232,20 +245,26 @@ export default function Sidebar({
                             </NavLink>
                         )}
 
+                        {canModule('pbd_arkas') && (
+                            <NavLink href={route('pbd-arkas.index')} active={route().current('pbd-arkas.*')} isSidebarOpen={isOpen} icon={<IconPbdArkas />} badge="AI">
+                                PBD ARKAS
+                            </NavLink>
+                        )}
+
                         {canModule('penganggaran') && (
-                            <NavLink href={route('penganggaran.index')} active={route().current('penganggaran.*')} isSidebarOpen={isOpen} icon={<IconPenganggaran />}>
+                            <NavLink href={route('penganggaran.index')} active={route().current('penganggaran.*') || route().current('*-penganggaran.*') || route().current('rkas.*') || route().current('*-rkas.*') || route().current('rkas-perubahan.*') || route().current('*-rkas-perubahan.*')} isSidebarOpen={isOpen} icon={<IconPenganggaran />}>
                                 Penganggaran
                             </NavLink>
                         )}
 
                         {canModule('penatausahaan') && (
-                            <NavLink href={route('penatausahaan.index')} active={route().current('penatausahaan.*') && !route().current('sts.*')} isSidebarOpen={isOpen} icon={<IconPenatausahaan />}>
+                            <NavLink href={route('penatausahaan.index')} active={(route().current('penatausahaan.*') || route().current('*-penatausahaan.*')) && !route().current('sts.*') && !route().current('*-sts.*')} isSidebarOpen={isOpen} icon={<IconPenatausahaan />}>
                                 Penatausahaan
                             </NavLink>
                         )}
 
                         {canModule('sts') && (
-                            <NavLink href={route('sts.index')} active={route().current('sts.*')} isSidebarOpen={isOpen} icon={<IconSTS />}>
+                            <NavLink href={route('sts.index')} active={route().current('sts.*') || route().current('*-sts.*')} isSidebarOpen={isOpen} icon={<IconSTS />}>
                                 Status STS
                             </NavLink>
                         )}
@@ -271,7 +290,7 @@ export default function Sidebar({
                                     isSidebarOpen={isOpen}
                                     onClick={() => setIsDataMasterOpen(!isDataMasterOpen)}
                                 />
-                                <div className={`space-y-1 overflow-hidden transition-all duration-300 ${isDataMasterOpen || !isOpen ? 'mt-1 max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}>
+                                <CollapsibleNavList isExpanded={isDataMasterOpen || !isOpen}>
                                     {canModule('sekolah_profile') && (
                                         <NavLink href={route('sekolah-profile.index')} active={route().current('sekolah-profile.*')} isSidebarOpen={isOpen} icon={<IconSchool />}>
                                             Profil Sekolah
@@ -292,7 +311,7 @@ export default function Sidebar({
                                             Data PTK
                                         </NavLink>
                                     )}
-                                </div>
+                                </CollapsibleNavList>
                             </div>
                         )}
 
@@ -305,14 +324,14 @@ export default function Sidebar({
                                     isSidebarOpen={isOpen}
                                     onClick={() => setIsFiturPelengkapOpen(!isFiturPelengkapOpen)}
                                 />
-                                <div className={`space-y-1 overflow-hidden transition-all duration-300 ${isFiturPelengkapOpen || !isOpen ? 'mt-1 max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}>
+                                <CollapsibleNavList isExpanded={isFiturPelengkapOpen || !isOpen}>
                                     {canModule('kwitansi') && (
-                                        <NavLink href={route('kwitansi.index')} active={route().current('kwitansi.*')} isSidebarOpen={isOpen} icon={<IconKwitansi />}>
+                                        <NavLink href={route('kwitansi.index')} active={route().current('kwitansi.*') || route().current('*-kwitansi.*')} isSidebarOpen={isOpen} icon={<IconKwitansi />}>
                                             Kwitansi
                                         </NavLink>
                                     )}
                                     {canModule('tanda_terima') && (
-                                        <NavLink href={route('tanda-terima.index')} active={route().current('tanda-terima.*')} isSidebarOpen={isOpen} icon={<IconTandaTerima />}>
+                                        <NavLink href={route('tanda-terima.index')} active={route().current('tanda-terima.*') || route().current('*-tanda-terima.*')} isSidebarOpen={isOpen} icon={<IconTandaTerima />}>
                                             Tanda Terima
                                         </NavLink>
                                     )}
@@ -326,18 +345,33 @@ export default function Sidebar({
                                             Surat Pesanan
                                         </NavLink>
                                     )}
+                                    {canModule('bap') && (
+                                        <NavLink href={route('bap.index')} active={route().current('bap.*') || route().current('*-bap.*')} isSidebarOpen={isOpen} icon={<IconBap />}>
+                                            BAP
+                                        </NavLink>
+                                    )}
+                                    {canModule('spk') && (
+                                        <NavLink href={route('spk.index')} active={route().current('spk.*') || route().current('*-spk.*')} isSidebarOpen={isOpen} icon={<IconSpk />}>
+                                            SPK
+                                        </NavLink>
+                                    )}
+                                    {canModule('rekening_koran') && (
+                                        <NavLink href={route('rekening-koran.index')} active={route().current('rekening-koran.*') || route().current('*-rekening-koran.*')} isSidebarOpen={isOpen} icon={<IconRekeningKoran />}>
+                                            Rekening Koran
+                                        </NavLink>
+                                    )}
                                     {canModule('dokumen') && (
-                                        <NavLink href={route('dokumen.index')} active={route().current('dokumen.*')} isSidebarOpen={isOpen} icon={<IconDokumen />}>
+                                        <NavLink href={route('dokumen.index')} active={route().current('dokumen.*') || route().current('*-dokumen.*')} isSidebarOpen={isOpen} icon={<IconDokumen />}>
                                             Dokumen
                                         </NavLink>
                                     )}
                                     {canModule('sk_surat') && (
-                                        <NavLink href={route('sk-surat.index')} active={route().current('sk-surat.*')} isSidebarOpen={isOpen} icon={<IconSkSurat />}>
+                                        <NavLink href={route('sk-surat.index')} active={route().current('sk-surat.*') || route().current('*-sk-surat.*')} isSidebarOpen={isOpen} icon={<IconSkSurat />}>
                                             SK &amp; Surat
                                         </NavLink>
                                     )}
                                     {canModule('laporan') && (
-                                        <NavLink href={route('laporan.index')} active={route().current('laporan.*')} isSidebarOpen={isOpen} icon={<IconLaporan />}>
+                                        <NavLink href={route('laporan.index')} active={route().current('laporan.*') || route().current('*-laporan.*')} isSidebarOpen={isOpen} icon={<IconLaporan />}>
                                             Laporan
                                         </NavLink>
                                     )}
@@ -361,7 +395,7 @@ export default function Sidebar({
                                             Cetak SPJ
                                         </NavLink>
                                     )}
-                                </div>
+                                </CollapsibleNavList>
                             </div>
                         )}
 
@@ -374,7 +408,7 @@ export default function Sidebar({
                                     isSidebarOpen={isOpen}
                                     onClick={() => setIsIntegrasiOpen(!isIntegrasiOpen)}
                                 />
-                                <div className={`space-y-1 overflow-hidden transition-all duration-300 ${isIntegrasiOpen || !isOpen ? 'mt-1 max-h-[500px] opacity-100' : 'max-h-0 opacity-0'}`}>
+                                <CollapsibleNavList isExpanded={isIntegrasiOpen || !isOpen}>
                                     <button
                                         type="button"
                                         onClick={openPathModal}
@@ -388,7 +422,7 @@ export default function Sidebar({
                                             Path Arkas
                                         </span>
                                     </button>
-                                </div>
+                                </CollapsibleNavList>
                             </div>
                         )}
 
@@ -568,6 +602,28 @@ const GroupHeader = ({
     );
 };
 
+const CollapsibleNavList = ({
+    isExpanded,
+    children,
+}: {
+    isExpanded: boolean;
+    children: ReactNode;
+}) => (
+    <div
+        className={`grid transition-[grid-template-rows,opacity] duration-300 ${
+            isExpanded ? 'mt-1 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+        }`}
+    >
+        <div
+            className={`min-h-0 space-y-1 overflow-hidden transition-[padding] duration-300 ${
+                isExpanded ? 'pb-2' : 'pb-0'
+            }`}
+        >
+            {children}
+        </div>
+    </div>
+);
+
 // ==== Ikon (dipertahankan dari versi sebelumnya) ====
 const IconDashboard = () => (
     <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -688,6 +744,32 @@ const IconSuratPesanan = () => (
         <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17" />
         <circle cx="9" cy="20" r="1" />
         <circle cx="17" cy="20" r="1" />
+    </svg>
+);
+
+const IconBap = () => (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <path d="m9 15 2 2 4-4" />
+    </svg>
+);
+
+const IconSpk = () => (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+        <rect x="9" y="3" width="6" height="4" rx="1" />
+        <path d="M9 12h6" />
+        <path d="M9 16h4" />
+    </svg>
+);
+
+const IconRekeningKoran = () => (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+        <path d="M2 10h20" />
+        <path d="M6 15h4" />
+        <path d="M14 15h4" />
     </svg>
 );
 

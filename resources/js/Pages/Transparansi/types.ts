@@ -1,6 +1,6 @@
 import type { PosterData, PosterPeriode } from '@/Pages/FiturPelengkap/PosterTransparansi/types';
 
-export type BudgetVariantKey = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa';
+export type BudgetVariantKey = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa' | 'bosda';
 
 export type RkaJenis = 'awal' | 'perubahan';
 

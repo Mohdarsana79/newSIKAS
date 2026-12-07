@@ -185,14 +185,14 @@
                     Yang diperiksa,
                     <div class="signature-space"></div>
                     <span class="text-bold uppercase">{{ $report['namaBendahara'] ?? '.........................' }}</span><br>
-                    NIP. {{ $report['nipBendahara'] ?? '.........................' }}
+                    {{ $report['jenisNipBendahara'] ?? 'NIP' }}. {{ $report['nipBendahara'] ?? '.........................' }}
                 </td>
                 <td width="50%">
                     <span class="text-bold">Kec. {{ $report['kecamatan'] ?? '.............' }}, {{ $report['tanggal_cetak_format'] ?? $report['tanggalPenutupan'] }}</span><br>
                     Yang Memeriksa,
                     <div class="signature-space"></div>
                     <span class="text-bold uppercase">{{ $report['namaKepalaSekolah'] ?? '.........................' }}</span><br>
-                    NIP. {{ $report['nipKepalaSekolah'] ?? '.........................' }}
+                    {{ $report['jenisNipKepalaSekolah'] ?? 'NIP' }}. {{ $report['nipKepalaSekolah'] ?? '.........................' }}
                 </td>
             </tr>
         </table>

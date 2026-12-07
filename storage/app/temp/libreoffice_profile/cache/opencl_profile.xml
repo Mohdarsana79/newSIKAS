@@ -5,19 +5,12 @@
   <type>opencl</type>
   <name>gfx90c</name>
   <driver>3444.0 (PAL,HSAIL)</driver>
-  <time>157198</time>
-  <errors>false</errors>
- </device>
- <device>
-  <type>opencl</type>
-  <name>gfx90c</name>
-  <driver>3444.0 (PAL,HSAIL)</driver>
-  <time>215597</time>
+  <time>42288</time>
   <errors>false</errors>
  </device>
  <device>
   <type>native</type>
-  <time>2509824</time>
+  <time>2322432</time>
   <errors>false</errors>
  </device>
 </profile>

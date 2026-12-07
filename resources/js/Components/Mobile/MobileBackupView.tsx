@@ -21,18 +21,20 @@ import {
     Trash2,
     UploadCloud,
 } from 'lucide-react';
+import type { StorageEstimates } from '@/Pages/Backup/Partials/AutoBackupPanel';
 import React, { useState } from 'react';
 
 export interface MobileBackupFileItem {
     name: string;
     size: string;
+    mode?: 'database_only' | 'light' | 'full' | 'sql';
     created_at: string;
     path: string;
 }
 
 interface MobileBackupViewProps {
-    activeTab: 'manual' | 'auto';
-    onChangeTab: (tab: 'manual' | 'auto') => void;
+    activeTab: 'manual' | 'auto' | 'storage';
+    onChangeTab: (tab: 'manual' | 'auto' | 'storage') => void;
     autoBackupEnabled: boolean;
     backupFiles: MobileBackupFileItem[];
     stats: {
@@ -41,6 +43,7 @@ interface MobileBackupViewProps {
         totalBackupSize: string;
         lastBackupDate: string;
     };
+    storageEstimates?: StorageEstimates | null;
     backupName: string;
     onBackupNameChange: (val: string) => void;
     backupError?: string;
@@ -49,8 +52,10 @@ interface MobileBackupViewProps {
     isDatabaseReset: boolean;
     onConfirmReset: () => void;
     onTriggerRestore: () => void;
+    onRestoreExistingFile?: (file: MobileBackupFileItem) => void;
     onDownloadFile: (fileName: string) => void;
     onDeleteFile: (fileName: string) => void;
+    canWrite?: boolean;
     flashAlerts?: React.ReactNode;
 }
 
@@ -67,6 +72,7 @@ export default function MobileBackupView({
     autoBackupEnabled,
     backupFiles,
     stats,
+    storageEstimates = null,
     backupName,
     onBackupNameChange,
     backupError,
@@ -75,14 +81,31 @@ export default function MobileBackupView({
     isDatabaseReset,
     onConfirmReset,
     onTriggerRestore,
+    onRestoreExistingFile,
     onDownloadFile,
     onDeleteFile,
+    canWrite = true,
     flashAlerts,
 }: MobileBackupViewProps) {
     const [selectedFile, setSelectedFile] = useState<MobileBackupFileItem | null>(null);
 
     const sheetActions: MobileSheetAction[] = selectedFile
         ? [
+              ...(onRestoreExistingFile
+                  ? [
+                        {
+                            id: 'restore',
+                            label: 'Restore Cadangan Ini',
+                            icon: <UploadCloud className="h-4 w-4" />,
+                            tone: 'primary' as const,
+                            onClick: () => {
+                                const file = selectedFile;
+                                setSelectedFile(null);
+                                onRestoreExistingFile(file);
+                            },
+                        },
+                    ]
+                  : []),
               {
                   id: 'download',
                   label: 'Unduh File Cadangan (.rsv)',
@@ -94,17 +117,21 @@ export default function MobileBackupView({
                       onDownloadFile(name);
                   },
               },
-              {
-                  id: 'delete',
-                  label: 'Hapus File Backup',
-                  icon: <Trash2 className="h-4 w-4" />,
-                  tone: 'danger',
-                  onClick: () => {
-                      const name = selectedFile.name;
-                      setSelectedFile(null);
-                      onDeleteFile(name);
-                  },
-              },
+              ...(canWrite
+                  ? [
+                        {
+                            id: 'delete',
+                            label: 'Hapus File Backup',
+                            icon: <Trash2 className="h-4 w-4" />,
+                            tone: 'danger' as const,
+                            onClick: () => {
+                                const name = selectedFile.name;
+                                setSelectedFile(null);
+                                onDeleteFile(name);
+                            },
+                        },
+                    ]
+                  : []),
           ]
         : [];
 
@@ -116,22 +143,23 @@ export default function MobileBackupView({
                 variant="segmented"
                 fullWidth
                 value={activeTab}
-                onChange={(key) => onChangeTab(key as 'manual' | 'auto')}
+                onChange={(key) => onChangeTab(key as 'manual' | 'auto' | 'storage')}
                 items={[
-                    { key: 'manual', label: 'Backup Manual' },
+                    { key: 'manual', label: 'Backup' },
                     {
                         key: 'auto',
                         label: (
-                            <span className="inline-flex items-center gap-1.5">
-                                <span>Auto &amp; Cloud</span>
+                            <span className="inline-flex items-center gap-1">
+                                <span>Auto</span>
                                 {autoBackupEnabled && (
                                     <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700 dark:text-lime-300">
-                                        Aktif
+                                        On
                                     </span>
                                 )}
                             </span>
                         ),
                     },
+                    { key: 'storage', label: 'Storage' },
                 ]}
             />
 
@@ -192,88 +220,92 @@ export default function MobileBackupView({
                     </div>
 
                     {/* Inline Form Buat Backup Baru */}
-                    <div className="rounded-[24px] border border-slate-200/85 bg-white p-4 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-[#191627]">
-                        <div className="mb-3 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5">
-                                <IconTile tone="violet" size="sm">
-                                    <HardDrive className="h-4 w-4" />
-                                </IconTile>
-                                <div>
-                                    <h2 className="text-[13px] font-extrabold text-slate-900 dark:text-white">
-                                        Buat Backup Baru (.rsv)
-                                    </h2>
-                                    <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                                        Database PostgreSQL &amp; seluruh berkas unggahan
-                                    </p>
+                    {canWrite && (
+                        <>
+                            <div className="rounded-[24px] border border-slate-200/85 bg-white p-4 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.12)] dark:border-white/10 dark:bg-[#191627]">
+                                <div className="mb-3 flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2.5">
+                                        <IconTile tone="violet" size="sm">
+                                            <HardDrive className="h-4 w-4" />
+                                        </IconTile>
+                                        <div>
+                                            <h2 className="text-[13px] font-extrabold text-slate-900 dark:text-white">
+                                                Buat Backup Baru (.rsv)
+                                            </h2>
+                                            <p className="text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                                Mode Database Saja (ringan &amp; cepat)
+                                            </p>
+                                        </div>
+                                    </div>
                                 </div>
-                            </div>
-                        </div>
 
-                        <form onSubmit={onCreateBackup} className="space-y-2.5">
-                            <div>
-                                <InputLabel htmlFor="mobile_backup_name" value="Nama Backup (Opsional)" />
-                                <TextInput
-                                    id="mobile_backup_name"
-                                    type="text"
-                                    className="mt-1 block w-full"
-                                    placeholder="backup_harian"
-                                    value={backupName}
-                                    onChange={(e) => onBackupNameChange(e.target.value)}
-                                />
-                                <InputError message={backupError} className="mt-1.5" />
+                                <form onSubmit={onCreateBackup} className="space-y-2.5">
+                                    <div>
+                                        <InputLabel htmlFor="mobile_backup_name" value="Nama Backup (Opsional)" />
+                                        <TextInput
+                                            id="mobile_backup_name"
+                                            type="text"
+                                            className="mt-1 block w-full"
+                                            placeholder="backup_harian"
+                                            value={backupName}
+                                            onChange={(e) => onBackupNameChange(e.target.value)}
+                                        />
+                                        <InputError message={backupError} className="mt-1.5" />
+                                    </div>
+                                    <PrimaryButton
+                                        type="submit"
+                                        disabled={processingBackup}
+                                        className="min-h-[44px] w-full justify-center"
+                                    >
+                                        <Plus className="mr-1.5 h-4 w-4" />
+                                        {processingBackup ? 'Memproses Backup...' : 'Buat Backup Sekarang'}
+                                    </PrimaryButton>
+                                </form>
                             </div>
-                            <PrimaryButton
-                                type="submit"
-                                disabled={processingBackup}
-                                className="min-h-[44px] w-full justify-center"
-                            >
-                                <Plus className="mr-1.5 h-4 w-4" />
-                                {processingBackup ? 'Memproses Backup...' : 'Buat Backup Sekarang'}
-                            </PrimaryButton>
-                        </form>
-                    </div>
 
-                    {/* 2 Neo-Bento Quick Action Tiles: Restore & Reset */}
-                    <div className="grid grid-cols-2 gap-2.5">
-                        <motion.button
-                            type="button"
-                            whileTap={TAP_BUTTON}
-                            onClick={onTriggerRestore}
-                            className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/85 bg-white p-3 text-left shadow-sm dark:border-white/10 dark:bg-[#191627]"
-                        >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pastel-sky text-sky-700 dark:bg-sky/15 dark:text-sky-300">
-                                <UploadCloud className="h-4 w-4" />
-                            </div>
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-[12px] font-extrabold text-slate-900 dark:text-white">
-                                    Restore DB
-                                </p>
-                                <p className="truncate text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                    Upload .rsv / .sql
-                                </p>
-                            </div>
-                        </motion.button>
+                            {/* 2 Neo-Bento Quick Action Tiles: Restore & Reset */}
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <motion.button
+                                    type="button"
+                                    whileTap={TAP_BUTTON}
+                                    onClick={onTriggerRestore}
+                                    className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-slate-200/85 bg-white p-3 text-left shadow-sm dark:border-white/10 dark:bg-[#191627]"
+                                >
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-pastel-sky text-sky-700 dark:bg-sky/15 dark:text-sky-300">
+                                        <UploadCloud className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-[12px] font-extrabold text-slate-900 dark:text-white">
+                                            Restore DB
+                                        </p>
+                                        <p className="truncate text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                            Upload .rsv (&gt; 2 GB)
+                                        </p>
+                                    </div>
+                                </motion.button>
 
-                        <motion.button
-                            type="button"
-                            whileTap={TAP_BUTTON}
-                            disabled={isDatabaseReset}
-                            onClick={onConfirmReset}
-                            className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-rose-200/80 bg-rose-50/70 p-3 text-left shadow-sm disabled:opacity-50 dark:border-rose-400/20 dark:bg-rose-500/10"
-                        >
-                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500 text-white shadow-sm">
-                                <AlertTriangle className="h-4 w-4" />
+                                <motion.button
+                                    type="button"
+                                    whileTap={TAP_BUTTON}
+                                    disabled={isDatabaseReset}
+                                    onClick={onConfirmReset}
+                                    className="flex min-w-0 items-center gap-2.5 rounded-2xl border border-rose-200/80 bg-rose-50/70 p-3 text-left shadow-sm disabled:opacity-50 dark:border-rose-400/20 dark:bg-rose-500/10"
+                                >
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500 text-white shadow-sm">
+                                        <AlertTriangle className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        <p className="truncate text-[12px] font-extrabold text-rose-800 dark:text-rose-200">
+                                            {isDatabaseReset ? 'Sudah Direset' : 'Reset DB'}
+                                        </p>
+                                        <p className="truncate text-[10px] font-semibold text-rose-600/85 dark:text-rose-300/80">
+                                            Bersihkan data
+                                        </p>
+                                    </div>
+                                </motion.button>
                             </div>
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-[12px] font-extrabold text-rose-800 dark:text-rose-200">
-                                    {isDatabaseReset ? 'Sudah Direset' : 'Reset DB'}
-                                </p>
-                                <p className="truncate text-[10px] font-semibold text-rose-600/85 dark:text-rose-300/80">
-                                    Bersihkan data
-                                </p>
-                            </div>
-                        </motion.button>
-                    </div>
+                        </>
+                    )}
 
                     {/* Section Header Riwayat Backup */}
                     <div className="flex items-center justify-between px-1">
@@ -282,7 +314,7 @@ export default function MobileBackupView({
                                 Riwayat File Backup
                             </h3>
                             <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                Ketuk file untuk mengunduh atau menghapus
+                                {canWrite ? 'Ketuk file untuk mengunduh atau menghapus' : 'Ketuk file untuk mengunduh cadangan'}
                             </p>
                         </div>
                         <span className="rounded-full bg-emerald-50 px-2.5 py-1 font-mono text-[10.5px] font-extrabold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
@@ -320,6 +352,25 @@ export default function MobileBackupView({
                                         <div className="mt-1 flex flex-wrap items-center gap-2 text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                                             <span className="rounded-md bg-emerald-50 px-1.5 py-0.5 font-mono font-extrabold text-emerald-700 text-sikas-num dark:bg-emerald-500/15 dark:text-emerald-300">
                                                 {file.size}
+                                            </span>
+                                            <span
+                                                className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold ${
+                                                    file.mode === 'database_only'
+                                                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                                                        : file.mode === 'light'
+                                                          ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
+                                                          : file.mode === 'sql'
+                                                            ? 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                                                            : 'bg-violet-50 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300'
+                                                }`}
+                                            >
+                                                {file.mode === 'database_only'
+                                                    ? 'Database'
+                                                    : file.mode === 'light'
+                                                      ? 'Ringan'
+                                                      : file.mode === 'sql'
+                                                        ? 'SQL'
+                                                        : 'Penuh'}
                                             </span>
                                             <span className="truncate">{file.created_at}</span>
                                         </div>

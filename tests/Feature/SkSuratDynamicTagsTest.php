@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\BosdaBukuKasUmum;
+use App\Models\BosdaPenganggaran;
 use App\Models\BukuKasUmum;
 use App\Models\BukuKasUmumUraianDetail;
 use App\Models\KinerjaBukuKasUmum;
@@ -19,6 +21,7 @@ use App\Models\User;
 use App\Services\SkSuratService;
 use App\Services\SkSuratTagService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use PhpOffice\PhpWord\PhpWord;
 use Tests\TestCase;
@@ -253,9 +256,9 @@ class SkSuratDynamicTagsTest extends TestCase
         $this->assertCount(1, $optReg['penerimaans']);
         $this->assertCount(1, $optReg['ptks']);
 
-        // 2. Cek options varian Kinerja (isolasi 4 varian BOSP)
+        // 2. Cek options varian Kinerja (terkunci ke rute varian kinerja)
         $optKin = $this->actingAs($this->bendahara)
-            ->getJson('/sk-surat/data-sources/options?variant=kinerja')
+            ->getJson('/kinerja/sk-surat/data-sources/options?variant=reguler')
             ->assertOk()
             ->json();
 
@@ -633,5 +636,199 @@ class SkSuratDynamicTagsTest extends TestCase
         $this->assertSame('12', $resolved['text']['banyaknya']);
         $this->assertSame('Rim', $resolved['text']['satuan']);
         $this->assertSame('Rp 50.000', $resolved['text']['harga_satuan_rupiah']);
+    }
+
+    public function test_bosda_data_sources_options_and_resolve_and_autofill_fallback(): void
+    {
+        $bosdaPeng = BosdaPenganggaran::create($this->penganggaranAttributes([
+            'tahun_anggaran' => 2027,
+            'pagu_anggaran' => 75000000,
+            'kepala_sekolah' => 'Kepala BOSDA',
+        ]));
+
+        $kode = KodeKegiatan::create([
+            'tahun' => 2027,
+            'sumber_dana' => KodeKegiatan::SUMBER_BOSDA,
+            'kode' => '01.02.03',
+            'program' => 'Program Daerah',
+            'sub_program' => 'Sub Daerah',
+            'uraian' => 'Kegiatan BOSDA',
+        ]);
+
+        $rek = RekeningBelanja::create([
+            'tahun' => 2027,
+            'kode_rekening' => '5.1.02.01.01.0055',
+            'rincian_objek' => 'Belanja ATK BOSDA',
+            'kategori' => 'Barang dan Jasa',
+        ]);
+
+        $bosdaBku = BosdaBukuKasUmum::create([
+            'bosda_penganggaran_id' => $bosdaPeng->id,
+            'kode_kegiatan_id' => $kode->id,
+            'rekening_belanja_id' => $rek->id,
+            'id_transaksi' => 'BPU-BOSDA-01',
+            'tanggal_transaksi' => '2027-02-15',
+            'jenis_transaksi' => 'non-tunai',
+            'uraian' => 'Belanja Cetak Daerah',
+            'nama_toko' => 'Percetakan Daerah',
+            'anggaran' => 1200000,
+            'dibelanjakan' => 1200000,
+            'total_transaksi_kotor' => 1200000,
+            'is_bunga_record' => false,
+        ]);
+
+        // Ketika Reguler kosong, getSchoolAutoFillData fallback ke varian lain (BOSDA)
+        $autoFill = app(SkSuratService::class)->getSchoolAutoFillData();
+        $this->assertSame('Kepala BOSDA', $autoFill['kepala_sekolah']);
+        $this->assertSame('2027', $autoFill['tahun_anggaran']);
+
+        $opts = $this->actingAs($this->bendahara)
+            ->getJson('/bosda/sk-surat/data-sources/options')
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('bosda', $opts['active_variant']);
+        $this->assertContains(['value' => 'bosda', 'label' => 'BOS Daerah'], $opts['variants']);
+        $this->assertSame($bosdaPeng->id, $opts['active_penganggaran_id']);
+        $this->assertCount(1, $opts['bku_items']);
+        $this->assertSame($bosdaBku->id, $opts['bku_items'][0]['id']);
+
+        $resolved = $this->actingAs($this->bendahara)
+            ->postJson('/bosda/sk-surat/data-sources/resolve', [
+                'variant' => 'reguler', // spoofed variant harus diabaikan & tetap terkunci ke bosda
+                'penganggaran_id' => $bosdaPeng->id,
+                'bku_id' => $bosdaBku->id,
+            ])
+            ->assertOk()
+            ->json();
+
+        $this->assertSame('BOS Daerah', $resolved['text']['sumber_dana']);
+        $this->assertSame('2027', $resolved['text']['tahun_anggaran']);
+        $this->assertSame('Percetakan Daerah', $resolved['text']['nama_toko']);
+    }
+
+    public function test_sk_surat_five_variants_strictly_isolate_folders_templates_and_dokumens(): void
+    {
+        $variantRoutes = [
+            'reguler' => '/sk-surat',
+            'kinerja' => '/kinerja/sk-surat',
+            'silpa' => '/silpa/sk-surat',
+            'kinerja_silpa' => '/kinerja-silpa/sk-surat',
+            'bosda' => '/bosda/sk-surat',
+        ];
+
+        $foldersByVariant = [];
+        $templatesByVariant = [];
+        $dokumensByVariant = [];
+
+        $phpWord = new PhpWord;
+        $section = $phpWord->addSection();
+        $section->addText('${nomor_surat} - ${perihal}');
+        $tmpTemplatePath = tempnam(sys_get_temp_dir(), 'sk_variant_tpl_').'.docx';
+        $phpWord->save($tmpTemplatePath, 'Word2007');
+        $docxBytes = (string) file_get_contents($tmpTemplatePath);
+        @unlink($tmpTemplatePath);
+
+        // 1. Buat 1 folder, 1 template, 1 surat Word, dan 1 arsip scan pada masing-masing 5 varian
+        foreach ($variantRoutes as $variantKey => $prefix) {
+            $this->actingAs($this->bendahara)
+                ->post("{$prefix}/folder", [
+                    'nama_folder' => "Folder {$variantKey}",
+                    'warna' => 'indigo',
+                ])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors();
+
+            $folder = SkFolder::where('nama_folder', "Folder {$variantKey}")->firstOrFail();
+            $this->assertSame($variantKey, $folder->variant);
+            $foldersByVariant[$variantKey] = $folder;
+
+            $templatePath = "sk_surat/templates/tpl_{$variantKey}.docx";
+            Storage::disk('local')->put($templatePath, $docxBytes);
+
+            $template = SkTemplate::create([
+                'variant' => $variantKey,
+                'folder_id' => $folder->id,
+                'judul' => "Template {$variantKey}",
+                'file_path' => $templatePath,
+                'file_name_original' => "tpl_{$variantKey}.docx",
+                'detected_variables' => ['nomor_surat', 'perihal'],
+                'created_by' => $this->bendahara->id,
+            ]);
+            $templatesByVariant[$variantKey] = $template;
+
+            // Upload arsip fisik dengan mencoba spoof variant lain -> harus terkunci ke $variantKey
+            $this->actingAs($this->bendahara)
+                ->post("{$prefix}/folder/{$folder->id}/upload-arsip", [
+                    'perihal' => "Arsip Scan {$variantKey}",
+                    'variant' => 'reguler',
+                    'file' => UploadedFile::fake()->create("scan-{$variantKey}.pdf", 100, 'application/pdf'),
+                ])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors();
+
+            // Simpan surat Word dengan mencoba spoof sumber_data.variant -> harus terkunci ke $variantKey
+            $this->actingAs($this->bendahara)
+                ->post("{$prefix}/folder/{$folder->id}/dokumen", [
+                    'template_id' => $template->id,
+                    'perihal' => "Surat Word {$variantKey}",
+                    'nomor_surat' => "421/{$variantKey}/2026",
+                    'data_isian' => ['nomor_surat' => "421/{$variantKey}/2026", 'perihal' => "Surat Word {$variantKey}"],
+                    'sumber_data' => ['variant' => 'reguler'],
+                ])
+                ->assertRedirect()
+                ->assertSessionHasNoErrors();
+
+            $arsipDoc = SkDokumen::where('perihal', "Arsip Scan {$variantKey}")->firstOrFail();
+            $wordDoc = SkDokumen::where('perihal', "Surat Word {$variantKey}")->firstOrFail();
+
+            $this->assertSame($variantKey, $arsipDoc->variant);
+            $this->assertSame($variantKey, $arsipDoc->sumber_data['variant'] ?? null);
+            $this->assertSame($variantKey, $wordDoc->variant);
+            $this->assertSame($variantKey, $wordDoc->sumber_data['variant'] ?? null);
+
+            $dokumensByVariant[$variantKey] = ['arsip' => $arsipDoc, 'word' => $wordDoc];
+        }
+
+        // 2. Pastikan setiap halaman index varian HANYA menampilkan 1 folder & statistik miliknya sendiri
+        foreach ($variantRoutes as $variantKey => $prefix) {
+            $this->actingAs($this->bendahara)
+                ->get($prefix)
+                ->assertOk()
+                ->assertInertia(fn ($page) => $page
+                    ->where('variant', $variantKey)
+                    ->where('totalFolders', 1)
+                    ->where('totalDokumens', 2)
+                    ->where('totalGenerated', 1)
+                    ->where('totalUploaded', 1)
+                    ->has('folders.data', 1)
+                    ->where('folders.data.0.nama_folder', "Folder {$variantKey}")
+                );
+        }
+
+        // 3. Pastikan akses lintas varian ditolak dengan 404 (folder, template, dokumen, download)
+        $bosdaFolder = $foldersByVariant['bosda'];
+        $bosdaTemplate = $templatesByVariant['bosda'];
+        $bosdaArsip = $dokumensByVariant['bosda']['arsip'];
+        $bosdaWord = $dokumensByVariant['bosda']['word'];
+        $kinerjaFolder = $foldersByVariant['kinerja'];
+
+        // Reguler tidak boleh melihat/mengubah/menghapus folder, template, maupun dokumen BOSDA
+        $this->actingAs($this->bendahara)->get("/sk-surat/folder/{$bosdaFolder->id}")->assertNotFound();
+        $this->actingAs($this->bendahara)->put("/sk-surat/folder/{$bosdaFolder->id}", ['nama_folder' => 'Hack'])->assertNotFound();
+        $this->actingAs($this->bendahara)->delete("/sk-surat/folder/{$bosdaFolder->id}")->assertNotFound();
+        $this->actingAs($this->bendahara)->post("/sk-surat/template/{$bosdaTemplate->id}/rescan")->assertNotFound();
+        $this->actingAs($this->bendahara)->delete("/sk-surat/template/{$bosdaTemplate->id}")->assertNotFound();
+        $this->actingAs($this->bendahara)->get("/sk-surat/dokumen/{$bosdaArsip->id}/download-archive")->assertNotFound();
+        $this->actingAs($this->bendahara)->get("/sk-surat/dokumen/{$bosdaWord->id}/download-docx")->assertNotFound();
+        $this->actingAs($this->bendahara)->delete("/sk-surat/dokumen/{$bosdaWord->id}")->assertNotFound();
+
+        // Kinerja tidak boleh membuat dokumen menggunakan template milik BOSDA
+        $this->actingAs($this->bendahara)
+            ->post("/kinerja/sk-surat/folder/{$kinerjaFolder->id}/dokumen", [
+                'template_id' => $bosdaTemplate->id,
+                'perihal' => 'Percobaan Lintas Template',
+            ])
+            ->assertNotFound();
     }
 }

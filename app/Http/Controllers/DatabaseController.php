@@ -5,11 +5,16 @@ namespace App\Http\Controllers;
 use App\Models\BackupRun;
 use App\Models\BackupSetting;
 use App\Services\AutoBackupService;
+use App\Services\BackupChunkUploadService;
+use App\Services\ExternalStorageService;
 use App\Services\GoogleDriveSyncService;
 use App\Services\LocalFolderBrowserService;
+use App\Services\StorageHealthService;
 use App\Services\WindowsTaskSchedulerService;
+use App\Support\LicensedNpsnRegistry;
 use Carbon\Carbon;
 use Exception;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
@@ -24,11 +29,29 @@ use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use Symfony\Component\Process\ExecutableFinder;
 use Throwable;
 use ZipArchive;
 
 class DatabaseController extends Controller
 {
+    public const HEAVY_MEDIA_PUBLIC_EXCLUDES = [
+        'bap_dokumentasi',
+    ];
+
+    public const HEAVY_MEDIA_PRIVATE_EXCLUDES = [
+        'rekening_koran_arsip',
+        'spj_attachments',
+        'sk_surat/archives',
+    ];
+
+    public const PRECOMPRESSED_EXTENSIONS = [
+        'pdf', 'jpg', 'jpeg', 'png', 'webp', 'gif',
+        'docx', 'xlsx', 'pptx',
+        'zip', 'gz', 'bz2', '7z', 'rar',
+        'mp4', 'mov', 'avi', 'mp3',
+    ];
+
     public function index()
     {
         $backupFiles = $this->getBackupFiles();
@@ -78,12 +101,15 @@ class DatabaseController extends Controller
                     ->map(fn (BackupRun $run) => [
                         'id' => $run->id,
                         'trigger' => $run->trigger,
+                        'backup_mode' => $run->backup_mode ?: BackupSetting::MODE_DATABASE_ONLY,
                         'status' => $run->status,
                         'file_name' => $run->file_name,
                         'file_size_formatted' => $run->file_size_bytes !== null
                             ? $this->formatBytes((int) $run->file_size_bytes)
                             : '-',
                         'pruned_count' => (int) $run->pruned_count,
+                        'gdrive_pruned_count' => (int) ($run->gdrive_pruned_count ?? 0),
+                        'media_synced_count' => (int) ($run->media_synced_count ?? 0),
                         'sync_mode' => $run->sync_mode,
                         'sync_status' => $run->sync_status,
                         'sync_target' => $run->sync_target,
@@ -142,6 +168,7 @@ class DatabaseController extends Controller
                 'storagePercentage' => $storagePercentage,
                 'lastBackupDate' => count($backupFiles) > 0 ? $backupFiles[0]['created_at'] : '-',
             ],
+            'storageEstimates' => null,
             'currentNpsn' => (string) config('license.npsn_code', ''),
             'autoBackupSetting' => $autoBackupSetting,
             'backupRuns' => $backupRuns,
@@ -311,7 +338,7 @@ class DatabaseController extends Controller
     }
 
     /**
-     * Melakukan backup database PostgreSQL dan seluruh berkas fisik unggahan (storage)
+     * Melakukan backup database PostgreSQL (Database Saja — ringan & cepat)
      */
     public function backup(Request $request)
     {
@@ -321,7 +348,7 @@ class DatabaseController extends Controller
             'backup_name.not_regex' => 'Nama backup manual tidak boleh diawali "auto_backup" agar terlindungi dari retensi otomatis.',
         ]);
 
-        $result = $this->createBackupArchive($request->backup_name);
+        $result = $this->createBackupArchive($request->backup_name, BackupSetting::MODE_DATABASE_ONLY);
 
         if (! $result['success']) {
             return back()->with('error', $result['message']);
@@ -331,11 +358,11 @@ class DatabaseController extends Controller
     }
 
     /**
-     * Membuat berkas arsip backup (.rsv) secara terprogram (dipakai oleh menu Backup & Auto-Backup sebelum Pembaharuan)
+     * Membuat berkas arsip backup (.rsv) murni database secara terprogram (dipakai oleh menu Backup & Auto-Backup)
      *
-     * @return array{success: bool, file_name?: string, full_path?: string, message: string}
+     * @return array{success: bool, file_name?: string, full_path?: string, backup_mode?: string, message: string}
      */
-    public function createBackupArchive(?string $customPrefix = null): array
+    public function createBackupArchive(?string $customPrefix = null, string $mode = BackupSetting::MODE_DATABASE_ONLY): array
     {
         @ini_set('max_execution_time', '600');
         @ini_set('memory_limit', '1024M');
@@ -434,7 +461,7 @@ class DatabaseController extends Controller
                 ];
             }
 
-            // Inisialisasi ZipArchive untuk mengemas database.sql dan file storage pengguna
+            // Inisialisasi ZipArchive untuk mengemas database.sql (Database Saja — seluruh dokumen berada di Folder Eksternal)
             $zip = new ZipArchive;
             if ($zip->open($fullPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
                 return [
@@ -443,27 +470,23 @@ class DatabaseController extends Controller
                 ];
             }
 
+            $normalizedMode = BackupSetting::MODE_DATABASE_ONLY;
+
             // 1. Masukkan database.sql
             $zip->addFile($sqlTempFile, 'database.sql');
 
-            // 2. Masukkan file storage public (kop surat, logo, templates xlsx, dll)
-            $publicFilesCount = $this->addFolderToZip($zip, storage_path('app/public'), 'storage/public');
-
-            // 3. Masukkan file storage private (sk_surat: templates docx, archives doc/pdf, dll)
-            $privateFilesCount = $this->addFolderToZip($zip, storage_path('app/private'), 'storage/private', ['public']);
-
-            $totalFilesCount = $publicFilesCount + $privateFilesCount;
-
-            // 4. Masukkan manifest.json
+            // 2. Masukkan manifest.json (format database-only)
             $manifest = [
-                'version' => '1.0',
-                'format' => 'all-in-one',
+                'version' => '2.0',
+                'format' => 'database-only',
+                'backup_mode' => $normalizedMode,
+                'excluded_media_dirs' => [],
                 'app' => config('app.name', 'SIKAS'),
                 'app_npsn' => (string) config('license.npsn_code', ''),
                 'created_at' => Carbon::now()->toIso8601String(),
                 'has_database' => true,
-                'has_storage' => true,
-                'storage_files_count' => $totalFilesCount,
+                'has_storage' => false,
+                'storage_files_count' => 0,
             ];
             $zip->addFromString('manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
@@ -480,13 +503,14 @@ class DatabaseController extends Controller
                 ];
             }
 
-            Log::info("Backup successful: {$fileName} (DB + {$totalFilesCount} storage files)");
+            Log::info("Backup successful: {$fileName} (Database Saja)");
 
             return [
                 'success' => true,
                 'file_name' => $fileName,
                 'full_path' => $fullPath,
-                'message' => "Backup database & berkas berhasil dibuat: {$fileName} (Database + {$totalFilesCount} berkas unggahan)",
+                'backup_mode' => $normalizedMode,
+                'message' => "Backup (Database Saja) berhasil dibuat: {$fileName}",
             ];
         } catch (Throwable $e) {
             Log::error('Backup Exception:', ['error' => $e->getMessage()]);
@@ -529,18 +553,286 @@ class DatabaseController extends Controller
     }
 
     /**
-     * Melakukan restore database PostgreSQL dan berkas fisik (storage)
+     * Melakukan restore database PostgreSQL dan berkas fisik (storage) via form upload standar (<= 2 GB)
      */
     public function restore(Request $request)
     {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
         $request->validate([
-            // Izinkan ukuran hingga 2 GB (2097152 KB)
+            // Endpoint direct form tetap mendukung hingga 2 GB; berkas > 2 GB memakai chunked upload
             'backup_file' => 'required|file|extensions:rsv,btb,sql|max:2097152',
             'restore_id' => 'nullable|string|max:100',
         ]);
 
         $restoreId = $request->input('restore_id');
+        $file = $request->file('backup_file');
+        if (! $file || ! $file->isValid()) {
+            $this->setRestoreProgress($restoreId, 100, 'Upload file backup tidak valid.', 'error');
 
+            return back()->with('error', 'Upload file backup tidak valid.');
+        }
+
+        $uploadedPath = (string) $file->getRealPath();
+        $result = $this->executeRestoreFromFilePath($uploadedPath, is_string($restoreId) ? $restoreId : null);
+
+        if (! $result['success']) {
+            return back()->with('error', $result['message']);
+        }
+
+        return back()->with('success', $result['message']);
+    }
+
+    /**
+     * Memulai sesi chunked upload untuk file restore berukuran besar (> 2 GB hingga 10 GB).
+     */
+    public function restoreChunkInit(Request $request, BackupChunkUploadService $chunkService): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'filename' => ['required', 'string', 'max:255'],
+            'total_size' => ['required', 'integer', 'min:1'],
+            'chunk_size' => ['required', 'integer', 'min:65536'],
+            'total_chunks' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $result = $chunkService->initUpload(
+            (string) $validated['filename'],
+            (int) $validated['total_size'],
+            (int) $validated['chunk_size'],
+            (int) $validated['total_chunks'],
+        );
+
+        return response()->json($result, (int) ($result['http_status'] ?? 200));
+    }
+
+    /**
+     * Menerima satu potongan berkas restore ke sesi sementara.
+     */
+    public function restoreChunkUpload(Request $request, BackupChunkUploadService $chunkService): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'upload_id' => ['required', 'string', 'max:64'],
+            'chunk_index' => ['required', 'integer', 'min:0'],
+            'chunk' => ['required', 'file'],
+        ]);
+
+        $result = $chunkService->storeChunk(
+            (string) $validated['upload_id'],
+            (int) $validated['chunk_index'],
+            $request->file('chunk'),
+        );
+
+        return response()->json($result, (int) ($result['http_status'] ?? 200));
+    }
+
+    /**
+     * Menggabungkan seluruh potongan dan menjalankan restore database + storage.
+     */
+    public function restoreChunkFinalize(Request $request, BackupChunkUploadService $chunkService): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'upload_id' => ['required', 'string', 'max:64'],
+            'restore_id' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $uploadId = (string) $validated['upload_id'];
+        $restoreId = isset($validated['restore_id']) ? (string) $validated['restore_id'] : null;
+
+        try {
+            $this->setRestoreProgress($restoreId, 20, 'Menggabungkan potongan berkas cadangan di server...', 'processing');
+            $assembled = $chunkService->assembleToFile($uploadId);
+
+            if (! ($assembled['ok'] ?? false) || empty($assembled['file_path'])) {
+                $errMsg = (string) ($assembled['message'] ?? 'Gagal menggabungkan berkas cadangan.');
+                $this->setRestoreProgress($restoreId, 100, $errMsg, 'error');
+
+                return response()->json([
+                    'success' => false,
+                    'message' => $errMsg,
+                ], (int) ($assembled['http_status'] ?? 422));
+            }
+
+            $restoreResult = $this->executeRestoreFromFilePath((string) $assembled['file_path'], $restoreId);
+
+            return response()->json(
+                [
+                    'success' => $restoreResult['success'],
+                    'message' => $restoreResult['message'],
+                ],
+                $restoreResult['success'] ? 200 : 422,
+            );
+        } finally {
+            $chunkService->cleanupSession($uploadId);
+        }
+    }
+
+    /**
+     * Membersihkan sesi chunked upload jika pengguna membatalkan atau gagal di tengah unggahan.
+     */
+    public function restoreChunkAbort(Request $request, BackupChunkUploadService $chunkService): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'upload_id' => ['required', 'string', 'max:64'],
+        ]);
+
+        $chunkService->cleanupSession((string) $validated['upload_id']);
+
+        return response()->json(['success' => true]);
+    }
+
+    /**
+     * Memulihkan database & berkas langsung dari file backup yang sudah ada di folder `storage/app/backups`.
+     */
+    public function restoreExisting(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'file' => ['required', 'string', 'max:255'],
+            'restore_id' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $fileName = basename(trim((string) $validated['file']));
+        $ext = strtolower((string) pathinfo($fileName, PATHINFO_EXTENSION));
+        $backupsDir = @realpath(storage_path('app/backups'));
+        $targetPath = $backupsDir !== false ? $backupsDir.DIRECTORY_SEPARATOR.$fileName : '';
+
+        if (
+            $fileName === ''
+            || ! in_array($ext, BackupChunkUploadService::ALLOWED_EXTENSIONS, true)
+            || $targetPath === ''
+            || @is_link($targetPath)
+            || ! is_file($targetPath)
+        ) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Berkas cadangan tidak ditemukan di server atau formatnya tidak valid.',
+            ], 422);
+        }
+
+        $restoreId = isset($validated['restore_id']) ? (string) $validated['restore_id'] : null;
+        $result = $this->executeRestoreFromFilePath($targetPath, $restoreId);
+
+        return response()->json([
+            'success' => $result['success'],
+            'message' => $result['message'],
+        ], $result['success'] ? 200 : 422);
+    }
+
+    /**
+     * Menjelajah folder & file backup lokal (.rsv/.btb/.sql) untuk Restore Desktop tanpa upload HTTP.
+     */
+    public function browseLocalBackupFiles(Request $request, LocalFolderBrowserService $browser): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $path = $request->query('path');
+        $result = $browser->browseBackupFiles(is_string($path) ? $path : null);
+
+        return response()->json($result, $result['success'] ? 200 : 422);
+    }
+
+    /**
+     * Memulihkan database & berkas langsung dari path file backup lokal di komputer (0 upload HTTP).
+     */
+    public function restoreFromLocalPath(Request $request, LocalFolderBrowserService $browser): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'local_path' => ['required', 'string', 'max:1000'],
+            'restore_id' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $check = $browser->validateLocalBackupFile((string) $validated['local_path']);
+        if (! ($check['success'] ?? false) || empty($check['resolved_path'])) {
+            return response()->json([
+                'success' => false,
+                'message' => (string) ($check['message'] ?? 'Berkas backup lokal tidak valid.'),
+            ], 422);
+        }
+
+        $restoreId = isset($validated['restore_id']) ? (string) $validated['restore_id'] : null;
+        $result = $this->executeRestoreFromFilePath((string) $check['resolved_path'], $restoreId);
+
+        return response()->json([
+            'success' => $result['success'],
+            'message' => $result['message'],
+        ], $result['success'] ? 200 : 422);
+    }
+
+    /**
+     * Memeriksa ketersediaan ruang disk sebelum proses restore berjalan.
+     *
+     * @return array{ok: bool, required_bytes: int, free_bytes: ?int, message?: string}
+     */
+    public function checkRestoreDiskSpace(string $sourceFilePath, ?int $freeDiskBytesOverride = null): array
+    {
+        $fileSize = (int) (@filesize($sourceFilePath) ?: 0);
+        $requiredBytes = $fileSize + (100 * 1024 * 1024);
+
+        $zip = new ZipArchive;
+        if ($fileSize > 0 && $zip->open($sourceFilePath) === true) {
+            $uncompressedTotal = 0;
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $stat = $zip->statIndex($i);
+                if (is_array($stat) && isset($stat['size'])) {
+                    $uncompressedTotal += (int) $stat['size'];
+                }
+            }
+            $zip->close();
+            if ($uncompressedTotal > 0) {
+                $requiredBytes = $uncompressedTotal + (100 * 1024 * 1024);
+            } else {
+                $requiredBytes = (int) ceil($fileSize * 1.3) + (100 * 1024 * 1024);
+            }
+        }
+
+        $targetDir = storage_path('app');
+        $freeRaw = $freeDiskBytesOverride !== null ? $freeDiskBytesOverride : @disk_free_space($targetDir);
+        if (! is_int($freeRaw) && ! is_float($freeRaw)) {
+            return [
+                'ok' => true,
+                'required_bytes' => $requiredBytes,
+                'free_bytes' => null,
+            ];
+        }
+
+        $freeBytes = (int) $freeRaw;
+        if ($freeBytes < $requiredBytes) {
+            $reqFmt = $this->formatBytes($requiredBytes);
+            $freeFmt = $this->formatBytes($freeBytes);
+
+            return [
+                'ok' => false,
+                'required_bytes' => $requiredBytes,
+                'free_bytes' => $freeBytes,
+                'message' => "Ruang penyimpanan disk tidak mencukupi untuk mengekstrak cadangan ini. Tersedia: {$freeFmt}, dibutuhkan minimal: {$reqFmt}.",
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'required_bytes' => $requiredBytes,
+            'free_bytes' => $freeBytes,
+        ];
+    }
+
+    /**
+     * Mesin restore inti (mendukung berkas > 2 GB, pre-flight ruang disk, dan urutan aman DB-first sebelum storage).
+     *
+     * @return array{success: bool, message: string, files_restored?: int, is_zip?: bool}
+     */
+    protected function executeRestoreFromFilePath(string $sourceFilePath, ?string $restoreId = null): array
+    {
         // Bersihkan file progress temporer lama (> 30 menit)
         $tempAppDir = storage_path('app/temp');
         if (is_dir($tempAppDir)) {
@@ -551,9 +843,9 @@ class DatabaseController extends Controller
             }
         }
 
-        $this->setRestoreProgress($restoreId, 18, 'Memvalidasi berkas & kesiapan sistem...', 'processing');
+        $this->setRestoreProgress($restoreId, 24, 'Memvalidasi berkas & kesiapan ruang disk...', 'processing');
 
-        @ini_set('max_execution_time', '600');
+        @ini_set('max_execution_time', '1200');
         @ini_set('memory_limit', '1024M');
 
         $tempDir = storage_path('app/temp/restore_'.uniqid());
@@ -562,51 +854,54 @@ class DatabaseController extends Controller
         try {
             $dbConfig = Config::get('database.connections.pgsql');
 
-            // Step 1: Validasi File Backup & Path psql SEBELUM memodifikasi database
+            // Step 1: Validasi Path psql & file sumber SEBELUM memodifikasi database atau storage
             $psqlPath = $this->getPostgresBinaryPath('psql');
             if (! file_exists($psqlPath)) {
-                $this->setRestoreProgress($restoreId, 100, "Executable psql tidak ditemukan di server: {$psqlPath}", 'error');
+                $msg = "Executable psql tidak ditemukan di server: {$psqlPath}. Pastikan path PostgreSQL terkonfigurasi dengan benar.";
+                $this->setRestoreProgress($restoreId, 100, $msg, 'error');
 
-                return back()->with('error', "Executable psql tidak ditemukan di server: {$psqlPath}. Pastikan path PostgreSQL terkonfigurasi dengan benar.");
+                return ['success' => false, 'message' => $msg];
             }
 
-            $file = $request->file('backup_file');
-            if (! $file || ! $file->isValid()) {
-                $this->setRestoreProgress($restoreId, 100, 'Upload file backup tidak valid.', 'error');
+            if ($sourceFilePath === '' || ! is_file($sourceFilePath) || filesize($sourceFilePath) === 0) {
+                $msg = 'Berkas backup kosong atau tidak terbaca.';
+                $this->setRestoreProgress($restoreId, 100, $msg, 'error');
 
-                return back()->with('error', 'Upload file backup tidak valid.');
+                return ['success' => false, 'message' => $msg];
             }
 
-            $uploadedPath = $file->getRealPath();
-            if (! file_exists($uploadedPath) || filesize($uploadedPath) === 0) {
-                $this->setRestoreProgress($restoreId, 100, 'File backup yang diunggah kosong atau tidak terbaca.', 'error');
+            // Step 2: Pre-flight disk space check
+            $diskCheck = $this->checkRestoreDiskSpace($sourceFilePath);
+            if (! ($diskCheck['ok'] ?? true)) {
+                $msg = (string) ($diskCheck['message'] ?? 'Ruang disk tidak mencukupi untuk restore.');
+                $this->setRestoreProgress($restoreId, 100, $msg, 'error');
 
-                return back()->with('error', 'File backup yang diunggah kosong atau tidak terbaca.');
+                return ['success' => false, 'message' => $msg];
             }
 
             $totalFilesRestored = 0;
             $isZipPackage = false;
 
-            $this->setRestoreProgress($restoreId, 20, 'Memeriksa format paket cadangan (.rsv)...', 'processing');
+            $this->setRestoreProgress($restoreId, 28, 'Memeriksa format paket cadangan (.rsv)...', 'processing');
 
-            // Periksa apakah berkas berupa ZIP archive
+            // Periksa apakah berkas berupa ZIP archive & ekstrak HANYA database.sql terlebih dahulu
             $zip = new ZipArchive;
-            if ($zip->open($uploadedPath) === true) {
+            if ($zip->open($sourceFilePath) === true) {
                 $isZipPackage = true;
 
                 if (! file_exists($tempDir)) {
                     mkdir($tempDir, 0755, true);
                 }
 
-                // Cek apakah terdapat database.sql dalam arsip
                 if ($zip->locateName('database.sql') === false) {
                     $zip->close();
-                    $this->setRestoreProgress($restoreId, 100, 'Format arsip backup tidak valid: berkas database.sql tidak ditemukan di dalam paket.', 'error');
+                    $msg = 'Format arsip backup tidak valid: berkas database.sql tidak ditemukan di dalam paket.';
+                    $this->setRestoreProgress($restoreId, 100, $msg, 'error');
 
-                    return back()->with('error', 'Format arsip backup tidak valid: berkas database.sql tidak ditemukan di dalam paket.');
+                    return ['success' => false, 'message' => $msg];
                 }
 
-                $this->setRestoreProgress($restoreId, 30, 'Mengekstrak paket arsip & data basis data...', 'processing');
+                $this->setRestoreProgress($restoreId, 34, 'Mengekstrak basis data SQL dari arsip...', 'processing');
 
                 $extractedSqlPath = $tempDir.'/database.sql';
                 if (! $zip->extractTo($tempDir, ['database.sql'])) {
@@ -614,30 +909,22 @@ class DatabaseController extends Controller
                     throw new Exception('Gagal mengekstrak database.sql dari arsip backup.');
                 }
 
-                // Ekstrak berkas storage publik & privat (Merge & Overwrite)
-                $this->setRestoreProgress($restoreId, 38, 'Mengekstrak berkas fisik media (kop surat & dokumen)...', 'processing');
-                $publicRestored = $this->extractZipSubdir($zip, 'storage/public', storage_path('app/public'));
-                $privateRestored = $this->extractZipSubdir($zip, 'storage/private', storage_path('app/private'));
-                $totalFilesRestored = $publicRestored + $privateRestored;
-
                 $zip->close();
                 $sqlPathToRestore = $extractedSqlPath;
             } else {
                 // File adalah file SQL mentah format lama (backward compatibility)
-                $sqlPathToRestore = $uploadedPath;
+                $sqlPathToRestore = $sourceFilePath;
             }
 
-            // Step 2: Persiapan Database & Restore Data
+            // Step 3 (DB FIRST): Pulihkan Database terlebih dahulu sebelum menimpa berkas fisik storage!
             try {
-                $this->setRestoreProgress($restoreId, 45, 'Membersihkan & menyiapkan skema database baru...', 'processing');
+                $this->setRestoreProgress($restoreId, 42, 'Membersihkan & menyiapkan skema database baru...', 'processing');
 
-                // Bersihkan schema public untuk restore fresh
                 DB::statement('DROP SCHEMA public CASCADE');
                 DB::statement('CREATE SCHEMA public');
                 DB::statement('GRANT ALL ON SCHEMA public TO public');
 
-                // Step 3: Jalankan psql restore
-                $this->setRestoreProgress($restoreId, 55, 'Mengimpor tabel & data transaksi ke PostgreSQL...', 'processing');
+                $this->setRestoreProgress($restoreId, 52, 'Mengimpor tabel & data transaksi ke PostgreSQL...', 'processing');
                 putenv('PGPASSWORD='.$dbConfig['password']);
 
                 $command = sprintf(
@@ -661,51 +948,87 @@ class DatabaseController extends Controller
                     throw new Exception("Eksekusi psql gagal (code {$returnVar}): ".$errorSnippet);
                 }
 
-                // Reset sequences (Penting setelah restore)
-                $this->setRestoreProgress($restoreId, 80, 'Menyinkronkan urutan ID (sequence)...', 'processing');
+                $this->setRestoreProgress($restoreId, 74, 'Menyinkronkan urutan ID (sequence)...', 'processing');
                 $this->resetSequences();
 
-                // Run migrations to ensure schema is up to date with code
-                $this->setRestoreProgress($restoreId, 88, 'Memvalidasi migrasi skema database...', 'processing');
+                $this->setRestoreProgress($restoreId, 80, 'Memvalidasi migrasi skema database...', 'processing');
                 Artisan::call('migrate', ['--force' => true]);
-
-                // Pastikan symlink storage terhubung jika belum ada
-                $this->setRestoreProgress($restoreId, 95, 'Memverifikasi tautan berkas fisik media...', 'processing');
-                if (! file_exists(public_path('storage'))) {
-                    try {
-                        Artisan::call('storage:link');
-                    } catch (Throwable $linkError) {
-                        Log::warning('Storage link error: '.$linkError->getMessage());
-                    }
-                }
-
-                if ($isZipPackage) {
-                    $message = "Database dan {$totalFilesRestored} berkas fisik berhasil dipulihkan (restore).";
-                } else {
-                    $message = 'Database versi legacy berhasil dipulihkan (tanpa berkas fisik).';
-                }
-
-                $this->setRestoreProgress($restoreId, 100, $message, 'completed');
-
-                return back()->with('success', $message);
             } catch (Exception $e) {
                 Log::error('Restore execution failed: '.$e->getMessage());
 
-                // SAFEGUARD: Jika restore gagal dan tabel hilang, jalankan migrasi agar sessions & users kembali ada!
+                // SAFEGUARD: Jika restore gagal dan tabel hilang, jalankan migrasi agar sessions & users kembali ada
                 try {
                     Artisan::call('migrate', ['--force' => true]);
                 } catch (Throwable $migError) {
                     Log::error('Emergency migration failed: '.$migError->getMessage());
                 }
 
-                $this->setRestoreProgress($restoreId, 100, 'Restore gagal: '.$e->getMessage(), 'error');
+                $msg = 'Restore gagal: '.$e->getMessage();
+                $this->setRestoreProgress($restoreId, 100, $msg, 'error');
 
-                return back()->with('error', 'Restore gagal: '.$e->getMessage());
+                return ['success' => false, 'message' => $msg];
             }
-        } catch (Exception $e) {
-            $this->setRestoreProgress($restoreId, 100, 'Restore gagal: '.$e->getMessage(), 'error');
 
-            return back()->with('error', $e->getMessage());
+            // Step 4 (STORAGE COMPATIBILITY): Arsip database-only tidak memiliki storage/; arsip legacy tetap dipulihkan secara aman
+            if ($isZipPackage) {
+                $zipStorage = new ZipArchive;
+                if ($zipStorage->open($sourceFilePath) === true) {
+                    try {
+                        $manifestRaw = $zipStorage->getFromName('manifest.json');
+                        $manifest = is_string($manifestRaw) ? json_decode($manifestRaw, true) : null;
+                        $hasStorageEntries = ! is_array($manifest) || ($manifest['has_storage'] ?? true) !== false;
+
+                        if ($hasStorageEntries) {
+                            $this->setRestoreProgress($restoreId, 88, 'Memulihkan berkas fisik media dari arsip lama...', 'processing');
+                            $externalStorage = app(ExternalStorageService::class);
+                            $publicDest = storage_path('app/public');
+                            $privateDest = storage_path('app/private');
+                            if ($externalStorage->isReadyForWrite()) {
+                                $extRoot = $externalStorage->assertReadyForWrite();
+                                $publicDest = $extRoot.DIRECTORY_SEPARATOR.ExternalStorageService::VISIBILITY_PUBLIC;
+                                $privateDest = $extRoot.DIRECTORY_SEPARATOR.ExternalStorageService::VISIBILITY_PRIVATE;
+                            }
+                            $publicRestored = $this->extractZipSubdir($zipStorage, 'storage/public', $publicDest);
+                            $privateRestored = $this->extractZipSubdir($zipStorage, 'storage/private', $privateDest);
+                            $totalFilesRestored = $publicRestored + $privateRestored;
+                        }
+                    } finally {
+                        $zipStorage->close();
+                    }
+                }
+            }
+
+            // Pastikan symlink storage terhubung jika belum ada
+            $this->setRestoreProgress($restoreId, 96, 'Memverifikasi konfigurasi penyimpanan...', 'processing');
+            if (! file_exists(public_path('storage'))) {
+                try {
+                    Artisan::call('storage:link');
+                } catch (Throwable $linkError) {
+                    Log::warning('Storage link error: '.$linkError->getMessage());
+                }
+            }
+
+            if ($isZipPackage && $totalFilesRestored > 0) {
+                $message = "Database dan {$totalFilesRestored} berkas fisik berhasil dipulihkan (restore).";
+            } elseif ($isZipPackage) {
+                $message = 'Database berhasil dipulihkan (restore). Berkas dokumen tetap terhubung ke Folder Penyimpanan Eksternal lokal.';
+            } else {
+                $message = 'Database versi legacy berhasil dipulihkan (tanpa berkas fisik).';
+            }
+
+            $this->setRestoreProgress($restoreId, 100, $message, 'completed');
+
+            return [
+                'success' => true,
+                'message' => $message,
+                'files_restored' => $totalFilesRestored,
+                'is_zip' => $isZipPackage,
+            ];
+        } catch (Exception $e) {
+            $msg = 'Restore gagal: '.$e->getMessage();
+            $this->setRestoreProgress($restoreId, 100, $msg, 'error');
+
+            return ['success' => false, 'message' => $msg];
         } finally {
             if ($extractedSqlPath && file_exists($extractedSqlPath)) {
                 @unlink($extractedSqlPath);
@@ -811,6 +1134,10 @@ class DatabaseController extends Controller
                 $zip->addEmptyDir($zipEntryPath);
             } elseif ($item->isFile()) {
                 $zip->addFile($itemPath, $zipEntryPath);
+                $ext = strtolower((string) pathinfo($itemPath, PATHINFO_EXTENSION));
+                if ($ext !== '' && in_array($ext, self::PRECOMPRESSED_EXTENSIONS, true)) {
+                    $zip->setCompressionName($zipEntryPath, ZipArchive::CM_STORE);
+                }
                 $filesAdded++;
             }
         }
@@ -868,27 +1195,41 @@ class DatabaseController extends Controller
     }
 
     /**
-     * Menemukan path executable PostgreSQL (psql / pg_dump) secara dinamis
+     * Menemukan path executable PostgreSQL (psql / pg_dump) secara dinamis lintas-OS.
      */
-    protected function getPostgresBinaryPath(string $binary = 'psql'): string
+    public function getPostgresBinaryPath(string $binary = 'psql', ?string $osFamily = null): string
     {
         $dbConfig = Config::get('database.connections.pgsql');
         $configuredPath = trim((string) ($dbConfig['dump']['dump_binary_path'] ?? ''));
 
-        $ext = PHP_OS_FAMILY === 'Windows' ? '.exe' : '';
+        $family = $osFamily ?? PHP_OS_FAMILY;
+        $isWindows = $family === 'Windows';
+        $ext = $isWindows ? '.exe' : '';
         $binaryWithExt = $binary.$ext;
         $bundledDir = dirname(base_path()).DIRECTORY_SEPARATOR.'pgsql'.DIRECTORY_SEPARATOR.'bin';
 
-        $candidateDirs = [
-            $configuredPath,
-            $bundledDir,
-            'C:\\newSIKAS\\pgsql\\bin\\',
-            'C:\\laragon\\bin\\postgresql\\pgsql\\bin\\',
-            'C:\\laragon\\www\\newSIKAS2\\pgsql\\bin\\',
-            'C:\\Program Files\\PostgreSQL\\18\\bin\\',
-            'C:\\Program Files\\PostgreSQL\\17\\bin\\',
-            'C:\\Program Files\\PostgreSQL\\16\\bin\\',
-        ];
+        if ($isWindows) {
+            $candidateDirs = [
+                $configuredPath,
+                $bundledDir,
+                'C:\\newSIKAS\\pgsql\\bin\\',
+                'C:\\laragon\\bin\\postgresql\\pgsql\\bin\\',
+                'C:\\laragon\\www\\newSIKAS2\\pgsql\\bin\\',
+                'C:\\Program Files\\PostgreSQL\\18\\bin\\',
+                'C:\\Program Files\\PostgreSQL\\17\\bin\\',
+                'C:\\Program Files\\PostgreSQL\\16\\bin\\',
+            ];
+        } else {
+            $pgVersionDirs = glob('/usr/lib/postgresql/*/bin', GLOB_ONLYDIR) ?: [];
+            if (! empty($pgVersionDirs)) {
+                usort($pgVersionDirs, static fn (string $a, string $b): int => strnatcmp($b, $a));
+            }
+
+            $candidateDirs = array_merge(
+                [$configuredPath, $bundledDir, '/usr/bin', '/usr/local/bin'],
+                $pgVersionDirs
+            );
+        }
 
         foreach ($candidateDirs as $dir) {
             if (empty($dir)) {
@@ -901,18 +1242,25 @@ class DatabaseController extends Controller
             }
         }
 
-        if (PHP_OS_FAMILY === 'Windows') {
-            $whichOutput = [];
-            $whichReturn = 0;
-            @exec("where.exe {$binary} 2>NUL", $whichOutput, $whichReturn);
-            if ($whichReturn === 0 && ! empty($whichOutput[0]) && file_exists(trim($whichOutput[0]))) {
-                return trim($whichOutput[0]);
+        if ($osFamily === null) {
+            if ($isWindows) {
+                $whichOutput = [];
+                $whichReturn = 0;
+                @exec("where.exe {$binary} 2>NUL", $whichOutput, $whichReturn);
+                if ($whichReturn === 0 && ! empty($whichOutput[0]) && file_exists(trim($whichOutput[0]))) {
+                    return trim($whichOutput[0]);
+                }
+            } else {
+                $found = (new ExecutableFinder)->find($binary);
+                if (is_string($found) && $found !== '' && file_exists($found)) {
+                    return $found;
+                }
             }
         }
 
         return $configuredPath !== ''
             ? rtrim($configuredPath, '\\/').DIRECTORY_SEPARATOR.$binaryWithExt
-            : $bundledDir.DIRECTORY_SEPARATOR.$binaryWithExt;
+            : ($isWindows ? $bundledDir.DIRECTORY_SEPARATOR.$binaryWithExt : '/usr/bin/'.$binaryWithExt);
     }
 
     /**
@@ -972,6 +1320,7 @@ class DatabaseController extends Controller
                 $files[] = [
                     'name' => $fileName,
                     'size' => $this->formatBytes(filesize($file)),
+                    'mode' => $this->detectBackupArchiveMode($file),
                     'created_at' => date('d/m/Y H:i:s', filemtime($file)),
                     'path' => $file,
                 ];
@@ -984,6 +1333,162 @@ class DatabaseController extends Controller
         }
 
         return $files;
+    }
+
+    /**
+     * Mendeteksi mode paket cadangan (`light`, `full`, atau `sql`) dari manifest.json tanpa mengekstrak arsip.
+     */
+    protected function detectBackupArchiveMode(string $filePath): string
+    {
+        $ext = strtolower((string) pathinfo($filePath, PATHINFO_EXTENSION));
+        if ($ext === 'sql') {
+            return 'sql';
+        }
+
+        if (! is_file($filePath)) {
+            return BackupSetting::MODE_FULL;
+        }
+
+        $zip = new ZipArchive;
+        if ($zip->open($filePath) !== true) {
+            return BackupSetting::MODE_FULL;
+        }
+
+        try {
+            $manifestRaw = $zip->getFromName('manifest.json');
+            if (is_string($manifestRaw) && $manifestRaw !== '') {
+                $manifest = json_decode($manifestRaw, true);
+                if (is_array($manifest)) {
+                    $manifestMode = $manifest['backup_mode'] ?? null;
+                    if (
+                        $manifestMode === BackupSetting::MODE_DATABASE_ONLY
+                        || ($manifest['format'] ?? null) === 'database-only'
+                        || ($manifest['has_storage'] ?? true) === false
+                    ) {
+                        return BackupSetting::MODE_DATABASE_ONLY;
+                    }
+                    if ($manifestMode === BackupSetting::MODE_LIGHT) {
+                        return BackupSetting::MODE_LIGHT;
+                    }
+                }
+            }
+        } finally {
+            $zip->close();
+        }
+
+        return BackupSetting::MODE_FULL;
+    }
+
+    /**
+     * Menghitung estimasi ukuran arsip Mode Ringan vs Mode Penuh serta total berkas media berat.
+     *
+     * @return array{
+     *   light_estimate_bytes: int,
+     *   light_estimate_formatted: string,
+     *   full_estimate_bytes: int,
+     *   full_estimate_formatted: string,
+     *   heavy_media_bytes: int,
+     *   heavy_media_formatted: string,
+     *   heavy_media_files_count: int
+     * }
+     */
+    protected function computeStorageEstimates(int $dbSizeBytes): array
+    {
+        $publicRoot = storage_path('app/public');
+        $privateRoot = storage_path('app/private');
+
+        $essentialPublic = $this->scanDirectoryStats($publicRoot, self::HEAVY_MEDIA_PUBLIC_EXCLUDES);
+        $essentialPrivate = $this->scanDirectoryStats($privateRoot, array_merge(['public'], self::HEAVY_MEDIA_PRIVATE_EXCLUDES));
+
+        $heavyBytes = 0;
+        $heavyFiles = 0;
+        foreach (self::HEAVY_MEDIA_PUBLIC_EXCLUDES as $subDir) {
+            $stat = $this->scanDirectoryStats($publicRoot.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $subDir));
+            $heavyBytes += $stat['bytes'];
+            $heavyFiles += $stat['files'];
+        }
+        foreach (self::HEAVY_MEDIA_PRIVATE_EXCLUDES as $subDir) {
+            $stat = $this->scanDirectoryStats($privateRoot.DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $subDir));
+            $heavyBytes += $stat['bytes'];
+            $heavyFiles += $stat['files'];
+        }
+
+        $essentialStorageBytes = $essentialPublic['bytes'] + $essentialPrivate['bytes'];
+        $safeDbBytes = max(0, $dbSizeBytes);
+        $lightEstimate = $safeDbBytes + $essentialStorageBytes;
+        $fullEstimate = $lightEstimate + $heavyBytes;
+
+        return [
+            'light_estimate_bytes' => $lightEstimate,
+            'light_estimate_formatted' => $this->formatBytes($lightEstimate),
+            'full_estimate_bytes' => $fullEstimate,
+            'full_estimate_formatted' => $this->formatBytes($fullEstimate),
+            'heavy_media_bytes' => $heavyBytes,
+            'heavy_media_formatted' => $this->formatBytes($heavyBytes),
+            'heavy_media_files_count' => $heavyFiles,
+        ];
+    }
+
+    /**
+     * Menghitung total byte dan jumlah file reguler di dalam direktori secara rekursif.
+     *
+     * @param  list<string>  $excludeSubdirs
+     * @return array{bytes: int, files: int}
+     */
+    protected function scanDirectoryStats(string $sourcePath, array $excludeSubdirs = []): array
+    {
+        if (! is_dir($sourcePath)) {
+            return ['bytes' => 0, 'files' => 0];
+        }
+
+        $normalizedSource = rtrim(str_replace('\\', '/', $sourcePath), '/');
+        $normalizedExcludes = array_map(
+            static fn (string $dir): string => trim(str_replace('\\', '/', $dir), '/'),
+            $excludeSubdirs
+        );
+
+        $bytes = 0;
+        $files = 0;
+
+        try {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($sourcePath, RecursiveDirectoryIterator::SKIP_DOTS),
+                RecursiveIteratorIterator::SELF_FIRST
+            );
+
+            foreach ($iterator as $item) {
+                if ($item->isLink() || $item->isDir() || ! $item->isFile()) {
+                    continue;
+                }
+
+                $name = $item->getFilename();
+                if ($name === '.gitignore' || $name === '.DS_Store') {
+                    continue;
+                }
+
+                if ($normalizedExcludes !== []) {
+                    $itemPath = str_replace('\\', '/', $item->getPathname());
+                    $relative = substr($itemPath, strlen($normalizedSource) + 1);
+                    $excluded = false;
+                    foreach ($normalizedExcludes as $exclude) {
+                        if ($exclude !== '' && ($relative === $exclude || str_starts_with($relative, $exclude.'/'))) {
+                            $excluded = true;
+                            break;
+                        }
+                    }
+                    if ($excluded) {
+                        continue;
+                    }
+                }
+
+                $bytes += (int) ($item->getSize() ?: 0);
+                $files++;
+            }
+        } catch (Throwable) {
+            // Abaikan error izin baca folder tertentu
+        }
+
+        return ['bytes' => $bytes, 'files' => $files];
     }
 
     /**
@@ -1005,7 +1510,7 @@ class DatabaseController extends Controller
      */
     public function updateNpsn(Request $request)
     {
-        $allowedNpsns = (array) config('license.allowed_npsn', []);
+        $allowedNpsns = LicensedNpsnRegistry::allowedWithConfig();
 
         $request->validate([
             'npsn_code' => ['required', 'string', 'max:255', Rule::in($allowedNpsns)],
@@ -1055,6 +1560,11 @@ class DatabaseController extends Controller
             'scheduled_time' => ['required', 'string', 'regex:/^([01]\d|2[0-3]):([0-5]\d)$/'],
             'day_of_week' => ['required', 'integer', 'min:0', 'max:6'],
             'day_of_month' => ['required', 'integer', 'min:1', 'max:28'],
+            'backup_mode' => ['nullable', Rule::in([
+                BackupSetting::MODE_DATABASE_ONLY,
+                BackupSetting::MODE_LIGHT,
+                BackupSetting::MODE_FULL,
+            ])],
             'retention_enabled' => ['required', 'boolean'],
             'retention_max_files' => ['required', 'integer', 'min:1', 'max:365'],
             'retention_max_days' => ['nullable', 'integer', 'min:7', 'max:3650'],
@@ -1065,7 +1575,9 @@ class DatabaseController extends Controller
             ])],
             'local_sync_path' => ['nullable', 'string', 'max:500'],
             'sync_apply_retention' => ['required', 'boolean'],
+            'sync_media_incremental' => ['nullable', 'boolean'],
             'gdrive_folder_id' => ['nullable', 'string', 'max:255'],
+            'gdrive_apply_retention' => ['nullable', 'boolean'],
             'gdrive_client_id' => ['nullable', 'string', 'max:255'],
             'gdrive_client_secret' => ['nullable', 'string', 'max:2000'],
             'gdrive_refresh_token' => ['nullable', 'string', 'max:2000'],
@@ -1132,12 +1644,19 @@ class DatabaseController extends Controller
             }
         }
 
+        $resolvedBackupMode = BackupSetting::MODE_DATABASE_ONLY;
+        $resolvedSyncMediaIncremental = false;
+        $resolvedGdriveApplyRetention = array_key_exists('gdrive_apply_retention', $validated)
+            ? (bool) $validated['gdrive_apply_retention']
+            : (bool) ($setting->gdrive_apply_retention ?? true);
+
         $setting->fill([
             'is_enabled' => (bool) $validated['is_enabled'],
             'frequency' => $validated['frequency'],
             'scheduled_time' => $validated['scheduled_time'],
             'day_of_week' => (int) $validated['day_of_week'],
             'day_of_month' => (int) $validated['day_of_month'],
+            'backup_mode' => $resolvedBackupMode,
             'retention_enabled' => (bool) $validated['retention_enabled'],
             'retention_max_files' => (int) $validated['retention_max_files'],
             'retention_max_days' => ($validated['retention_max_days'] ?? null) !== null && ($validated['retention_max_days'] ?? '') !== ''
@@ -1146,7 +1665,9 @@ class DatabaseController extends Controller
             'sync_mode' => $resolvedSyncMode,
             'local_sync_path' => $localPath !== '' ? $localPath : null,
             'sync_apply_retention' => (bool) $validated['sync_apply_retention'],
+            'sync_media_incremental' => $resolvedSyncMediaIncremental,
             'gdrive_folder_id' => $gdriveFolderId !== '' ? $gdriveFolderId : null,
+            'gdrive_apply_retention' => $resolvedGdriveApplyRetention,
             'gdrive_client_id' => $gdriveClientId !== '' ? $gdriveClientId : null,
         ]);
 
@@ -1329,5 +1850,153 @@ class DatabaseController extends Controller
         $result = $scheduler->remove();
 
         return response()->json($result, $result['success'] ? 200 : 422);
+    }
+
+    /**
+     * Mengembalikan analisis kesehatan storage per kategori, potensi pembersihan temp/orphan, dan media tahunan.
+     */
+    public function storageHealth(Request $request, StorageHealthService $health): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'read'), 403);
+
+        $dbSize = 0;
+        try {
+            $dbName = config('database.connections.pgsql.database');
+            if (is_string($dbName) && $dbName !== '') {
+                $res = DB::selectOne("SELECT pg_database_size('$dbName') as size");
+                $dbSize = (int) ($res->size ?? 0);
+            }
+        } catch (Throwable) {
+            $dbSize = 0;
+        }
+
+        return response()->json($health->getStorageOverview($dbSize));
+    }
+
+    /**
+     * Membersihkan file temporer lama (> 24 jam) di temp & arkas_uploads/chunks.
+     */
+    public function cleanTempStorage(Request $request, StorageHealthService $health): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $result = $health->cleanTemporaryFiles(24);
+
+        return response()->json(array_merge(['success' => true], $result));
+    }
+
+    /**
+     * Membersihkan file media berat orphan yang tidak lagi dirujuk oleh database (> 1 jam).
+     */
+    public function cleanOrphanStorage(Request $request, StorageHealthService $health): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $result = $health->cleanOrphanMediaFiles(3600);
+
+        return response()->json(array_merge(['success' => true], $result));
+    }
+
+    /**
+     * Mengekspor seluruh berkas media fisik milik Tahun Anggaran tertentu sebagai file ZIP download.
+     */
+    public function exportYearMedia(Request $request, int $tahun, StorageHealthService $health)
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'read'), 403);
+
+        if ($tahun < 2000 || $tahun > 2100) {
+            return $request->expectsJson()
+                ? response()->json(['success' => false, 'message' => 'Tahun anggaran tidak valid.'], 422)
+                : back()->with('error', 'Tahun anggaran tidak valid.');
+        }
+
+        $result = $health->exportYearMediaArchive($tahun);
+        if (! ($result['success'] ?? false) || empty($result['zip_path']) || ! is_file($result['zip_path'])) {
+            $msg = (string) ($result['message'] ?? 'Gagal menyiapkan arsip media.');
+
+            return $request->expectsJson()
+                ? response()->json(['success' => false, 'message' => $msg], 404)
+                : back()->with('error', $msg);
+        }
+
+        return Response::download($result['zip_path'], $result['download_name'], [
+            'Content-Type' => 'application/zip',
+        ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Memangkas file media fisik milik Tahun Anggaran tertentu dengan verifikasi password akun.
+     */
+    public function pruneYearMedia(Request $request, StorageHealthService $health): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'tahun' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'password' => ['required', 'string'],
+        ]);
+
+        $user = $request->user();
+        if (! $user || ! Hash::check((string) $validated['password'], $user->password)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Password konfirmasi yang Anda masukkan salah.',
+            ], 422);
+        }
+
+        $result = $health->pruneYearMedia((int) $validated['tahun']);
+
+        return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
+    }
+
+    /**
+     * Mengambil status Folder Penyimpanan Eksternal (beserta pindai file internal lama bila diminta).
+     */
+    public function externalStorageStatus(Request $request, ExternalStorageService $externalStorage): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'read'), 403);
+
+        return response()->json(array_merge(
+            ['success' => true],
+            $externalStorage->getDetailedStatus($request->boolean('scan_legacy', false)),
+        ));
+    }
+
+    /**
+     * Memvalidasi & menyimpan path Folder Penyimpanan Eksternal lokal mesin.
+     */
+    public function updateExternalStoragePath(Request $request, ExternalStorageService $externalStorage): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'root_path' => ['required', 'string', 'max:500'],
+        ]);
+
+        $result = $externalStorage->saveRootPath((string) $validated['root_path'], $request->user()?->id);
+        if (! ($result['success'] ?? false)) {
+            return response()->json($result, 422);
+        }
+
+        return response()->json(array_merge(
+            $result,
+            ['status' => $externalStorage->getDetailedStatus(false)],
+        ));
+    }
+
+    /**
+     * Menyalin / memindahkan file upload lama dari storage internal ke Folder Eksternal dengan verifikasi SHA-256.
+     */
+    public function migrateLegacyStorage(Request $request, ExternalStorageService $externalStorage): JsonResponse
+    {
+        abort_unless($request->user()?->canAccessModule('backup', 'write'), 403);
+
+        $validated = $request->validate([
+            'delete_source' => ['nullable', 'boolean'],
+        ]);
+
+        $result = $externalStorage->migrateLegacyFiles((bool) ($validated['delete_source'] ?? false));
+
+        return response()->json($result, ($result['success'] ?? false) ? 200 : 422);
     }
 }

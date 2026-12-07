@@ -131,7 +131,7 @@
                 <p>Kepala Sekolah</p>
                 <br><br><br><br>
                 <p class="text-bold" style="text-decoration: underline;">{{ $kepala_sekolah->nama ?? '..........................' }}</p>
-                <p>NIP. {{ $kepala_sekolah->nip ?? '..........................' }}</p>
+                <p>{{ $kepala_sekolah->jenis_nip ?? 'NIP' }}. {{ $kepala_sekolah->nip ?? '..........................' }}</p>
             </td>
         </tr>
     </table>

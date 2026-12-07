@@ -1,6 +1,7 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { Head, Link, useForm, router } from '@inertiajs/react';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Modal from '@/Components/Modal';
 import InputLabel from '@/Components/InputLabel';
@@ -25,6 +26,7 @@ import EmptyState from '@/Components/ui/EmptyState';
 import KasBankTransferModal from './Partials/KasBankTransferModal';
 import DetailPembelanjaanModal from './Partials/DetailPembelanjaanModal';
 import TutupBkuModal from './Partials/TutupBkuModal';
+import LaporPajakModal, { LaporPajakInitialData } from './Partials/LaporPajakModal';
 import MobileBkuView from '@/Components/Mobile/MobileBkuView';
 
 /**
@@ -93,19 +95,33 @@ export default function Bku({
     closing_date,
     auth,
     allUsedNotes,
+    variant = 'reguler',
+    routePrefix = '',
     penganggaranFk = 'penganggaran_id'
 }: BkuProps) {
     const vroute = useVariantRoute();
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('penatausahaan');
+    const supportsArkas = variant !== 'bosda';
+    const variantLabel =
+        variant === 'kinerja'
+            ? 'BOSP Kinerja'
+            : variant === 'silpa'
+              ? 'SiLPA BOSP Reguler'
+              : variant === 'kinerja_silpa'
+                ? 'SiLPA BOSP Kinerja'
+                : variant === 'bosda'
+                  ? 'BOS Daerah'
+                  : 'BOSP Reguler';
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
     const [editingBkuId, setEditingBkuId] = useState<number | null>(null);
+    const [originalJenisTransaksi, setOriginalJenisTransaksi] = useState<string>('');
 
     const [isTarikTunaiOpen, setIsTarikTunaiOpen] = useState(false);
     const [isSetorTunaiOpen, setIsSetorTunaiOpen] = useState(false);
     const [isTutupBkuOpen, setIsTutupBkuOpen] = useState(false);
-    const [isLaporPajakOpen, setIsLaporPajakOpen] = useState(false);
-    const [selectedBkuIdForPajak, setSelectedBkuIdForPajak] = useState<number | null>(null);
-    const [isReportingTax, setIsReportingTax] = useState(false);
+    const [laporPajakTarget, setLaporPajakTarget] = useState<(LaporPajakInitialData & { id: number }) | null>(null);
     const [alamatTokoError, setAlamatTokoError] = useState('');
     const [tanggalTransaksiError, setTanggalTransaksiError] = useState('');
     const [jenisTransaksiError, setJenisTransaksiError] = useState('');
@@ -116,7 +132,7 @@ export default function Bku({
     const [searchQuery, setSearchQuery] = useState('');
 
     // Form handling for BKU (Spending) - Defined early for dependency usage
-    const { data, setData, post, put, processing, errors, reset, transform } = useForm({
+    const { data, setData, post, put, processing, errors, reset, clearErrors, transform } = useForm({
         // Common
         [penganggaranFk]: penganggaran.id,
         bulan: bulan,
@@ -136,6 +152,8 @@ export default function Bku({
         // Step 2
         nomor_nota: '', // Initialize empty to allow auto-generation
         tanggal_nota: '',
+        id_transaksi_arkas: '',
+        nomor_nota_arkas: '',
         items: [] as any[],
 
         // Step 3
@@ -152,15 +170,163 @@ export default function Bku({
         // Tutup BKU
         bunga_bank: '',
         pajak_bunga: '',
-
-        // Lapor Pajak
-        tanggal_lapor: '',
-        kode_masa_pajak: '',
-        ntpn: '',
     });
 
     // Toggle Lihat Uraian Arkas / SIKAS
     const [showArkasUraian, setShowArkasUraian] = useState(false);
+
+    // State Deteksi & Picker Belanja SIPLah dari database ARKAS
+    const [siplahArkasItems, setSiplahArkasItems] = useState<any[]>([]);
+    const [isLoadingSiplahArkas, setIsLoadingSiplahArkas] = useState(false);
+    const [siplahArkasError, setSiplahArkasError] = useState<string | null>(null);
+    const [siplahArkasChecked, setSiplahArkasChecked] = useState(false);
+    const [selectedSiplahNoBukti, setSelectedSiplahNoBukti] = useState<string | null>(null);
+    const [siplahAppliedNotice, setSiplahAppliedNotice] = useState<string | null>(null);
+    const siplahAbortRef = useRef<AbortController | null>(null);
+    const siplahTaxOverrideRef = useRef<{
+        itemsKey: string;
+        hasTax: boolean;
+        pajak: string;
+        persenPajak: string;
+        totalPajak: number;
+    } | null>(null);
+
+    const resetSiplahPickerState = () => {
+        siplahAbortRef.current?.abort();
+        siplahTaxOverrideRef.current = null;
+        setSiplahArkasItems([]);
+        setIsLoadingSiplahArkas(false);
+        setSiplahArkasError(null);
+        setSiplahArkasChecked(false);
+        setSelectedSiplahNoBukti(null);
+        setSiplahAppliedNotice(null);
+    };
+
+    const fetchArkasSiplahNotas = async () => {
+        if (!supportsArkas || !tahun || !bulan) return;
+
+        siplahAbortRef.current?.abort();
+        const controller = new AbortController();
+        siplahAbortRef.current = controller;
+
+        setIsLoadingSiplahArkas(true);
+        setSiplahArkasError(null);
+
+        try {
+            const response = await axios.get(vroute('api.bku.check-arkas-siplah'), {
+                params: { tahun, bulan },
+                signal: controller.signal,
+            });
+
+            if (controller.signal.aborted) return;
+
+            const payload = response.data;
+            setSiplahArkasChecked(true);
+            if (payload?.success) {
+                setSiplahArkasItems(Array.isArray(payload.items) ? payload.items : []);
+                if ((!payload.items || payload.items.length === 0) && payload.message) {
+                    setSiplahArkasError(payload.message);
+                }
+            } else {
+                setSiplahArkasItems([]);
+                setSiplahArkasError(payload?.message || 'Gagal mendeteksi nota SIPLah dari database ARKAS.');
+            }
+        } catch (err: any) {
+            if (axios.isCancel(err)) return;
+            setSiplahArkasChecked(true);
+            setSiplahArkasItems([]);
+            setSiplahArkasError(err?.response?.data?.message || err?.message || 'Tidak dapat terhubung ke database ARKAS. Anda tetap dapat mengisi form secara manual.');
+        } finally {
+            if (!controller.signal.aborted) {
+                setIsLoadingSiplahArkas(false);
+            }
+        }
+    };
+
+    const handleToggleSiplah = (checked: boolean) => {
+        setData((prev) => ({
+            ...prev,
+            is_siplah: checked,
+            ...(checked ? { no_entity: false } : { id_transaksi_arkas: '', nomor_nota_arkas: '' }),
+        }));
+
+        if (checked) {
+            if (supportsArkas && !siplahArkasChecked) {
+                void fetchArkasSiplahNotas();
+            }
+        } else {
+            siplahTaxOverrideRef.current = null;
+            setSelectedSiplahNoBukti(null);
+            setSiplahAppliedNotice(null);
+        }
+    };
+
+    const handleApplySiplahNota = (nota: any) => {
+        const resolvedItems = Array.isArray(nota.resolved_items) ? nota.resolved_items : [];
+        const hasTaxFromArkas = Number(nota.total_pajak || 0) > 0 && nota.pajak && nota.pajak !== 'Tanpa Pajak';
+        const resolvedPajak = hasTaxFromArkas ? String(nota.pajak) : 'PPN';
+        const resolvedPersen = hasTaxFromArkas
+            ? String(nota.persen_pajak || (nota.pajak === 'PPN' ? 11 : ''))
+            : '';
+        const resolvedTotalPajak = hasTaxFromArkas ? Number(nota.total_pajak || 0) : 0;
+
+        const appliedItemsKey = resolvedItems.map((i: any) => `${i.rkas_id}-${i.rekening_id}`).join(',');
+        siplahTaxOverrideRef.current = {
+            itemsKey: appliedItemsKey,
+            hasTax: hasTaxFromArkas,
+            pajak: resolvedPajak,
+            persenPajak: resolvedPersen,
+            totalPajak: resolvedTotalPajak,
+        };
+
+        const hasNpwp = !!(nota.npwp && String(nota.npwp).trim() !== '' && String(nota.npwp).trim() !== '-');
+
+        setData((prev) => ({
+            ...prev,
+            is_siplah: true,
+            no_entity: false,
+            tanggal_transaksi: nota.tanggal_transaksi || prev.tanggal_transaksi,
+            tanggal_nota: nota.tanggal_transaksi || prev.tanggal_nota,
+            jenis_transaksi: nota.jenis_transaksi || prev.jenis_transaksi,
+            nama_toko: nota.nama_toko || '',
+            nama_penerima_pembayaran: '',
+            alamat_toko: nota.alamat_toko || '',
+            nomor_telepon: nota.nomor_telepon || '',
+            npwp: hasNpwp ? String(nota.npwp).trim() : '',
+            no_npwp: !hasNpwp,
+            id_transaksi_arkas: nota.no_bukti || '',
+            nomor_nota_arkas: nota.no_nota || nota.no_bukti || '',
+            items: resolvedItems.length > 0 ? resolvedItems : prev.items,
+            bebas_pajak: !hasTaxFromArkas,
+            has_tax: hasTaxFromArkas,
+            pajak: resolvedPajak,
+            persen_pajak: resolvedPersen,
+            total_pajak: resolvedTotalPajak,
+        }));
+
+        if (nota.kegiatan_id) setSelectedActivityId(String(nota.kegiatan_id));
+        if (nota.rekening_id) setSelectedAccountId(String(nota.rekening_id));
+
+        clearStep1Errors();
+        setSelectedSiplahNoBukti(nota.no_bukti || nota.siplah_invoice || nota.nama_toko);
+
+        const marketLabel = nota.siplah_marketplace ? `${nota.siplah_marketplace} • ` : '';
+        if (resolvedItems.length > 0 && Number(nota.unmatched_item_count || 0) === 0) {
+            setSiplahAppliedNotice(
+                `Data SIPLah (${marketLabel}${nota.no_bukti || nota.nama_toko}) berhasil diisikan otomatis beserta ${resolvedItems.length} item RKAS & pajak ${formatCurrency(resolvedTotalPajak)}.`
+            );
+        } else {
+            setSiplahAppliedNotice(
+                `Data penyedia & pajak SIPLah (${marketLabel}${nota.no_bukti || nota.nama_toko}) berhasil diisi. Silakan lengkapi/periksa pilihan item RKAS pada Langkah 2.`
+            );
+        }
+    };
+
+    useEffect(() => {
+        return () => {
+            siplahAbortRef.current?.abort();
+        };
+    }, []);
 
     const getDisplayBkuIdTransaksi = (item: any): string => {
         if (showArkasUraian && typeof item?.id_transaksi_arkas === 'string' && item.id_transaksi_arkas.trim() !== '') {
@@ -205,6 +371,7 @@ export default function Bku({
     const [isArkasAiModalOpen, setIsArkasAiModalOpen] = useState(false);
 
     const handleOpenArkasMonthlyModal = async () => {
+        if (!canWrite) return;
         setIsArkasMonthlyModalOpen(true);
         setArkasMonthlyLoading(true);
         setArkasMonthlyData(null);
@@ -585,6 +752,12 @@ export default function Bku({
     useEffect(() => {
         if (data.items.length === 0) return;
 
+        // Pertahankan pajak eksak dari nota SIPLah ARKAS yang dipilih selama daftar item belum diubah manual
+        if (siplahTaxOverrideRef.current && siplahTaxOverrideRef.current.itemsKey === itemsKey) {
+            return;
+        }
+        siplahTaxOverrideRef.current = null;
+
         const selectedRekeningIds = [...new Set(data.items.map((i: any) => String(i.rekening_id)))];
         const selectedAccounts = fetchedAccounts.filter((acc: any) => selectedRekeningIds.includes(String(acc.id)));
 
@@ -668,6 +841,20 @@ export default function Bku({
     // Auto-calculate Tax Amount
     useEffect(() => {
         const totalTransaction = data.items.reduce((sum: number, item: any) => sum + (item.total || 0), 0);
+
+        const siplahTaxLock = siplahTaxOverrideRef.current;
+        if (
+            siplahTaxLock &&
+            siplahTaxLock.itemsKey === itemsKey &&
+            data.has_tax === siplahTaxLock.hasTax &&
+            data.pajak === siplahTaxLock.pajak &&
+            String(data.persen_pajak) === String(siplahTaxLock.persenPajak)
+        ) {
+            if (data.total_pajak !== siplahTaxLock.totalPajak) {
+                setData('total_pajak', siplahTaxLock.totalPajak);
+            }
+            return;
+        }
 
         // Main Tax
         if (data.has_tax && data.persen_pajak) {
@@ -780,10 +967,19 @@ export default function Bku({
     // Last day of the active month (day 0 of next month returns last day of previous)
     const endOfActiveMonth = new Date(yearInt, currentMonthIndex + 1, 0);
 
-    // Find the earliest date of fund reception
+    // Find the earliest date of fund reception (termasuk tanggal SiLPA / saldo awal bila ada)
     // Gunakan parseLocalDate agar tidak terjadi timezone offset (UTC → WIB)
     const earliestReceptionDate = (penerimaanDanas || [])
-        .map((p: any) => parseLocalDate(p.tanggal_terima))
+        .flatMap((p: any) => {
+            const dates: Date[] = [];
+            if (p.tanggal_terima) {
+                dates.push(parseLocalDate(p.tanggal_terima));
+            }
+            if (Number(p.saldo_awal || 0) > 0 && p.tanggal_saldo_awal) {
+                dates.push(parseLocalDate(p.tanggal_saldo_awal));
+            }
+            return dates;
+        })
         .sort((a: Date, b: Date) => a.getTime() - b.getTime())[0];
 
     const disabledWithdrawalDates = [
@@ -821,12 +1017,35 @@ export default function Bku({
         ...(effectiveEarliestWithdrawal ? [{ before: effectiveEarliestWithdrawal }] : [])
     ];
 
+    const clearStep1Errors = () => {
+        setTanggalTransaksiError('');
+        setJenisTransaksiError('');
+        setAlamatTokoError('');
+        setNpwpError('');
+        clearErrors();
+    };
+
+    const openCreateModal = () => {
+        if (!canWrite) return;
+        setIsEditMode(false);
+        setEditingBkuId(null);
+        setOriginalJenisTransaksi('');
+        resetSiplahPickerState();
+        clearStep1Errors();
+        reset();
+        setCurrentStep(1);
+        setIsModalOpen(true);
+    };
+
     const closeModal = () => {
         // Jangan tutup modal utama jika modal tarif pajak sedang terbuka
         if (showTarifModal) return;
         setIsModalOpen(false);
         setIsEditMode(false);
         setEditingBkuId(null);
+        setOriginalJenisTransaksi('');
+        resetSiplahPickerState();
+        clearStep1Errors();
         setCurrentStep(1);
         reset();
     };
@@ -962,9 +1181,29 @@ export default function Bku({
         return 'BPU-001';
     };
 
+    const hasZeroBalanceForSelectedJenis = (jenis: string): boolean => {
+        if (jenis !== 'Tunai' && jenis !== 'Nontunai') return false;
+        if (isEditMode && originalJenisTransaksi && jenis === originalJenisTransaksi) {
+            return false;
+        }
+        const availableSaldo = jenis === 'Tunai' ? Number(saldoTunai || 0) : Number(saldoNonTunai || 0);
+        return availableSaldo <= 0;
+    };
+
+    const focusJenisTransaksi = () => {
+        setTimeout(() => {
+            const element = document.getElementById('jenis_transaksi');
+            if (element) element.focus();
+        }, 0);
+    };
+
     const nextStep = () => {
         if (currentStep === 1) {
-            if (!data.tanggal_transaksi) {
+            if (data.jenis_transaksi && hasZeroBalanceForSelectedJenis(data.jenis_transaksi)) {
+                setJenisTransaksiError('Belum ada penerimaan pada jenis transaksi ini');
+                focusJenisTransaksi();
+                return;
+            } else if (!data.tanggal_transaksi) {
                 setTanggalTransaksiError('Wajib di isi');
                 setTimeout(() => {
                     const element = document.getElementById('tanggal_transaksi');
@@ -973,10 +1212,7 @@ export default function Bku({
                 return;
             } else if (!data.jenis_transaksi) {
                 setJenisTransaksiError('Wajib pilih jenis transaksi');
-                setTimeout(() => {
-                    const element = document.getElementById('jenis_transaksi');
-                    if (element) element.focus();
-                }, 0);
+                focusJenisTransaksi();
                 return;
             } else if (!data.alamat_toko) {
                 setAlamatTokoError('Wajib di isi');
@@ -1005,6 +1241,7 @@ export default function Bku({
             }
         }
 
+        setJenisTransaksiError('');
         setNpwpError('');
         setCurrentStep(prev => Math.min(prev + 1, 3));
     };
@@ -1194,17 +1431,29 @@ export default function Bku({
             };
         });
 
+        const handleSubmitError = (err: any) => {
+            if (err?.jenis_transaksi) {
+                setJenisTransaksiError(err.jenis_transaksi);
+                setCurrentStep(1);
+                focusJenisTransaksi();
+            }
+        };
+
         if (isEditMode && editingBkuId) {
             put(vroute('bku.update', editingBkuId), {
                 onSuccess: () => {
                     setIsModalOpen(false);
                     setIsEditMode(false);
                     setEditingBkuId(null);
+                    setOriginalJenisTransaksi('');
+                    resetSiplahPickerState();
+                    clearStep1Errors();
                     reset();
                     setCurrentStep(1);
                 },
                 onError: (errors: any) => {
                     console.error("Update BKU Error:", errors);
+                    handleSubmitError(errors);
                 },
                 preserveScroll: true,
             });
@@ -1212,11 +1461,15 @@ export default function Bku({
             post(vroute('bku.store'), {
                 onSuccess: () => {
                     setIsModalOpen(false);
+                    setOriginalJenisTransaksi('');
+                    resetSiplahPickerState();
+                    clearStep1Errors();
                     reset();
                     setCurrentStep(1);
                 },
                 onError: (errors: any) => {
                     console.error("Store BKU Error:", errors);
+                    handleSubmitError(errors);
                 },
                 preserveScroll: true,
             });
@@ -1224,6 +1477,7 @@ export default function Bku({
     };
 
     const handleReopenBku = () => {
+        if (!canWrite) return;
         setIsReopenModalOpen(true);
     };
 
@@ -1246,62 +1500,52 @@ export default function Bku({
 
 
     const openLaporPajakModal = (id: number, currentData: any) => {
-        setSelectedBkuIdForPajak(id);
-        setData({
-            ...data,
+        if (!canWrite) return;
+        setLaporPajakTarget({
+            id,
             tanggal_lapor: currentData.tanggal_lapor || '',
             kode_masa_pajak: currentData.kode_masa_pajak || '',
-            ntpn: currentData.ntpn || ''
+            ntpn: currentData.ntpn || '',
         });
-        setIsLaporPajakOpen(true);
     };
 
-    const submitLaporPajak = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!selectedBkuIdForPajak) return;
+    const matchesActiveMonthYear = (rawDate: string | null | undefined): boolean => {
+        if (!rawDate) return false;
+        const monthMap: { [key: string]: number } = {
+            'januari': 0, 'februari': 1, 'maret': 2, 'april': 3, 'mei': 4, 'juni': 5,
+            'juli': 6, 'agustus': 7, 'september': 8, 'oktober': 9, 'november': 10, 'desember': 11
+        };
 
-        setIsReportingTax(true);
-        router.post(vroute('bku.lapor-pajak', selectedBkuIdForPajak), {
-            tanggal_lapor: data.tanggal_lapor,
-            kode_masa_pajak: data.kode_masa_pajak,
-            ntpn: data.ntpn
-        }, {
-            onSuccess: () => {
-                setIsLaporPajakOpen(false);
-                setSelectedBkuIdForPajak(null);
-                reset('tanggal_lapor', 'kode_masa_pajak', 'ntpn');
-            },
-            onFinish: () => {
-                setIsReportingTax(false);
-            }
-        });
+        const itemDate = parseLocalDate(rawDate);
+        const itemMonth = itemDate.getMonth();
+        const itemYear = itemDate.getFullYear();
+
+        const normalizedBulan = bulan.toLowerCase();
+        const targetMonth = monthMap[normalizedBulan];
+        const targetYear = parseInt(tahun);
+
+        if (targetMonth === undefined) {
+            const formattedMonth = format(itemDate, 'MMMM', { locale: id }).toLowerCase();
+            return formattedMonth === normalizedBulan && String(itemYear) === String(tahun);
+        }
+
+        return itemMonth === targetMonth && itemYear === targetYear;
     };
 
     // Combine and Sort Transactions for Display
     const combinedTransactions = [
+        // Dana SiLPA / Saldo Awal Tahun Sebelumnya
+        ...(penerimaanDanas || []).filter((item: any) => {
+            return Number(item.saldo_awal || 0) > 0 && matchesActiveMonthYear(item.tanggal_saldo_awal);
+        }).map((item: any) => ({
+            ...item,
+            type: 'saldo_awal',
+            silpa_tahun: Math.max(2000, (parseInt(String(tahun), 10) || new Date().getFullYear()) - 1),
+        })),
+
         // Penerimaan Dana
         ...(penerimaanDanas || []).filter((item: any) => {
-            if (!item.tanggal_terima) return false;
-
-            const monthMap: { [key: string]: number } = {
-                'januari': 0, 'februari': 1, 'maret': 2, 'april': 3, 'mei': 4, 'juni': 5,
-                'juli': 6, 'agustus': 7, 'september': 8, 'oktober': 9, 'november': 10, 'desember': 11
-            };
-
-            const itemDate = new Date(item.tanggal_terima);
-            const itemMonth = itemDate.getMonth();
-            const itemYear = itemDate.getFullYear();
-
-            const normalizedBulan = bulan.toLowerCase();
-            const targetMonth = monthMap[normalizedBulan];
-            const targetYear = parseInt(tahun);
-
-            if (targetMonth === undefined) {
-                const formattedMonth = format(itemDate, 'MMMM', { locale: id }).toLowerCase();
-                return formattedMonth === normalizedBulan && String(itemYear) === String(tahun);
-            }
-
-            return itemMonth === targetMonth && itemYear === targetYear;
+            return matchesActiveMonthYear(item.tanggal_terima);
         }).map((item: any) => ({ ...item, type: 'penerimaan' })),
 
         // Penarikan Tunai
@@ -1357,9 +1601,16 @@ export default function Bku({
         // BKU Regular
         ...(bkuData || []).map((item: any) => ({ ...item, type: 'bku' }))
     ].sort((a: any, b: any) => {
-        const dateA = new Date(a.tanggal_terima || a.tanggal_transaksi || a.tanggal_penarikan || a.tanggal_setor).getTime();
-        const dateB = new Date(b.tanggal_terima || b.tanggal_transaksi || b.tanggal_penarikan || b.tanggal_setor).getTime();
-        return dateA - dateB;
+        const resolveSortRawDate = (row: any) =>
+            row.type === 'saldo_awal'
+                ? row.tanggal_saldo_awal
+                : row.tanggal_terima || row.tanggal_transaksi || row.tanggal_penarikan || row.tanggal_setor;
+        const dateA = parseLocalDate(resolveSortRawDate(a)).getTime();
+        const dateB = parseLocalDate(resolveSortRawDate(b)).getTime();
+        if (dateA !== dateB) return dateA - dateB;
+        if (a.type === 'saldo_awal' && b.type !== 'saldo_awal') return -1;
+        if (b.type === 'saldo_awal' && a.type !== 'saldo_awal') return 1;
+        return 0;
     });
 
     // Filter Transactions based on Search
@@ -1369,10 +1620,17 @@ export default function Bku({
 
         const safeString = (val: any) => String(val || '').toLowerCase();
 
+        if (item.type === 'saldo_awal') {
+            return safeString('dana silpa').includes(lowerQuery) ||
+                safeString('saldo awal').includes(lowerQuery) ||
+                safeString(item.silpa_tahun).includes(lowerQuery) ||
+                safeString(item.saldo_awal).includes(lowerQuery) ||
+                safeString(format(parseLocalDate(item.tanggal_saldo_awal), 'd MMM yyyy', { locale: id })).includes(lowerQuery);
+        }
         if (item.type === 'penerimaan') {
             return safeString('Penerimaan Dana').includes(lowerQuery) ||
                 safeString(item.jumlah_dana).includes(lowerQuery) ||
-                safeString(format(new Date(item.tanggal_terima), 'd MMM yyyy', { locale: id })).includes(lowerQuery);
+                safeString(format(parseLocalDate(item.tanggal_terima), 'd MMM yyyy', { locale: id })).includes(lowerQuery);
         }
         if (item.type === 'penarikan') {
             return safeString('Tarik Tunai').includes(lowerQuery) ||
@@ -1405,8 +1663,14 @@ export default function Bku({
     });
 
     const handleEditClick = (item: any) => {
+        if (!canWrite) return;
+        const normalizedJenis = item.jenis_transaksi
+            ? (item.jenis_transaksi.toLowerCase() === 'tunai' ? 'Tunai' : 'Nontunai')
+            : '';
         setIsEditMode(true);
         setEditingBkuId(item.id);
+        setOriginalJenisTransaksi(normalizedJenis);
+        clearStep1Errors();
         const details = item.uraian_details || item.uraianDetails || [];
         const kegId = item.kode_kegiatan_id || item.kode_kegiatan?.id || details[0]?.kode_kegiatan_id || '';
         const rekId = item.rekening_belanja_id || item.rekening_belanja?.id || details[0]?.rekening_belanja_id || details[0]?.rekening_id || '';
@@ -1415,7 +1679,7 @@ export default function Bku({
         setDetailUraian(item.uraian_opsional || '');
 
         const mappedItems = details.map((d: any) => ({
-            rkas_id: Number(d.rkas_id || d.rkas_perubahan_id || d.kinerja_rkas_id || d.kinerja_rkas_perubahan_id || d.silpa_rkas_id || d.kinerja_silpa_rkas_id || 0) || 0,
+            rkas_id: Number(d.rkas_id || d.rkas_perubahan_id || d.kinerja_rkas_id || d.kinerja_rkas_perubahan_id || d.silpa_rkas_id || d.kinerja_silpa_rkas_id || d.bosda_rkas_id || d.bosda_rkas_perubahan_id || 0) || 0,
             uraian: d.uraian,
             uraian_arkas: d.uraian_arkas || '',
             volume: Number(d.volume || 0),
@@ -1432,9 +1696,9 @@ export default function Bku({
         setData({
             [penganggaranFk]: penganggaran.id,
             bulan: bulan,
-            is_siplah: false,
+            is_siplah: Boolean(item.is_siplah || item.ntpn === '-'),
             tanggal_transaksi: item.tanggal_transaksi ? String(item.tanggal_transaksi).split(' ')[0] : '',
-            jenis_transaksi: item.jenis_transaksi ? (item.jenis_transaksi.toLowerCase() === 'tunai' ? 'Tunai' : 'Nontunai') : '',
+            jenis_transaksi: normalizedJenis,
             no_entity: isNoEntity,
             nama_toko: item.nama_toko || '',
             nama_penerima_pembayaran: item.nama_penerima_pembayaran || '',
@@ -1444,6 +1708,8 @@ export default function Bku({
             no_npwp: !item.npwp || item.npwp === '-' || item.npwp === '',
             nomor_nota: item.id_transaksi || '',
             tanggal_nota: item.tanggal_transaksi ? String(item.tanggal_transaksi).split(' ')[0] : '',
+            id_transaksi_arkas: item.id_transaksi_arkas || '',
+            nomor_nota_arkas: item.nomor_nota_arkas || '',
             items: mappedItems,
             bebas_pajak: !item.total_pajak && !item.total_pajak_daerah,
             has_tax: !!(item.pajak && Number(item.total_pajak) > 0),
@@ -1456,9 +1722,6 @@ export default function Bku({
             total_pajak_daerah: Number(item.total_pajak_daerah || 0),
             bunga_bank: '',
             pajak_bunga: '',
-            tanggal_lapor: '',
-            kode_masa_pajak: '',
-            ntpn: ''
         });
 
         setCurrentStep(1);
@@ -1466,6 +1729,7 @@ export default function Bku({
     };
 
     const handleDeleteClick = (id: number, type: 'penarikan' | 'setor' | 'bku' | 'penerimaan') => {
+        if (!canWrite) return;
         if (type === 'penerimaan') {
             // Check if there are any Penarikan Tunai in the same month
             const hasWithdrawals = combinedTransactions.some((t: any) => t.type === 'penarikan');
@@ -1558,6 +1822,128 @@ export default function Bku({
 
     const renderStep1 = () => (
         <div className="space-y-4">
+            {/* Panel 0: Belanja SIPLah + Deteksi Otomatis Nota SIPLah dari ARKAS */}
+            <div className={`rounded-2xl border p-4 transition-colors ${data.is_siplah ? 'border-emerald-300/80 bg-pastel-mint/45 dark:border-emerald-400/25 dark:bg-emerald-500/[0.08]' : 'border-slate-100 bg-slate-50/60 dark:border-white/5 dark:bg-white/[0.02]'}`}>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <label className="inline-flex cursor-pointer items-start gap-2.5">
+                        <input
+                            type="checkbox"
+                            checked={data.is_siplah}
+                            onChange={(e) => handleToggleSiplah(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-emerald-600 shadow-sm focus:ring-emerald-200/60 dark:border-white/20 dark:bg-white/5"
+                        />
+                        <div>
+                            <span className="block text-[12px] font-extrabold text-slate-800 dark:text-white">
+                                Centang pembelanjaan ini jika belanja di SIPLah
+                            </span>
+                            <span className="mt-0.5 block text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                Pajak belanja SIPLah dipotong &amp; disetorkan langsung oleh mitra SIPLah (otomatis lunas dengan No. Bukti &quot;-&quot;).
+                            </span>
+                        </div>
+                    </label>
+
+                    {data.is_siplah && supportsArkas && (
+                        <button
+                            type="button"
+                            onClick={() => void fetchArkasSiplahNotas()}
+                            disabled={isLoadingSiplahArkas}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/25 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-emerald-500 dark:hover:bg-emerald-400"
+                        >
+                            {isLoadingSiplahArkas ? (
+                                <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                </svg>
+                            ) : (
+                                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.2-5.2M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                                </svg>
+                            )}
+                            {isLoadingSiplahArkas ? 'Mendeteksi...' : 'Deteksi SIPLah dari ARKAS'}
+                        </button>
+                    )}
+                </div>
+
+                {data.is_siplah && supportsArkas && (
+                    <div className="mt-3 space-y-2.5 border-t border-emerald-200/70 pt-3 dark:border-emerald-400/15">
+                        {siplahAppliedNotice && (
+                            <div className="rounded-xl border border-emerald-200 bg-white/90 px-3 py-2 text-[11px] font-semibold text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-500/15 dark:text-emerald-200">
+                                {siplahAppliedNotice}
+                            </div>
+                        )}
+
+                        {isLoadingSiplahArkas ? (
+                            <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                Membaca nota belanja SIPLah bulan {bulan} {tahun} dari database ARKAS...
+                            </p>
+                        ) : siplahArkasItems.length > 0 ? (
+                            <div className="space-y-2">
+                                <p className="text-[10.5px] font-extrabold uppercase tracking-[0.1em] text-emerald-700 dark:text-emerald-300">
+                                    Terdeteksi {siplahArkasItems.length} Nota SIPLah di ARKAS ({bulan} {tahun}) — Klik untuk isi otomatis:
+                                </p>
+                                <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                                    {siplahArkasItems.map((nota: any, idx: number) => {
+                                        const isPicked = selectedSiplahNoBukti && selectedSiplahNoBukti === (nota.no_bukti || nota.siplah_invoice || nota.nama_toko);
+                                        return (
+                                            <button
+                                                key={`${nota.no_bukti || idx}-${idx}`}
+                                                type="button"
+                                                onClick={() => handleApplySiplahNota(nota)}
+                                                className={`flex w-full items-start justify-between gap-3 rounded-xl border px-3 py-2.5 text-left transition ${
+                                                    isPicked
+                                                        ? 'border-emerald-500 bg-emerald-50/90 ring-2 ring-emerald-500/20 dark:border-emerald-400 dark:bg-emerald-500/15'
+                                                        : 'border-slate-200/90 bg-white hover:border-emerald-300 hover:bg-emerald-50/40 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-emerald-400/30'
+                                                }`}
+                                            >
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="text-[11.5px] font-extrabold text-slate-900 dark:text-white">
+                                                            {nota.nama_toko || 'Penyedia SIPLah'}
+                                                        </span>
+                                                        {nota.siplah_marketplace && (
+                                                            <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
+                                                                {nota.siplah_marketplace}
+                                                            </span>
+                                                        )}
+                                                        {nota.no_bukti && (
+                                                            <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                                                                {nota.no_bukti}
+                                                            </span>
+                                                        )}
+                                                        {nota.already_recorded && (
+                                                            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                                                Sudah Tercatat
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <p className="mt-0.5 truncate text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                                        {nota.tanggal_transaksi} • {nota.item_count} item • {nota.uraian || nota.siplah_invoice || '-'}
+                                                    </p>
+                                                </div>
+                                                <div className="shrink-0 text-right">
+                                                    <div className="text-sikas-num text-[11.5px] font-extrabold text-slate-900 dark:text-white">
+                                                        {formatCurrency(nota.total_transaksi_kotor || 0)}
+                                                    </div>
+                                                    <div className="text-sikas-num text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                                                        {Number(nota.total_pajak || 0) > 0
+                                                            ? `${nota.pajak}: ${formatCurrency(nota.total_pajak)}`
+                                                            : 'Tanpa Pajak'}
+                                                    </div>
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ) : siplahArkasError ? (
+                            <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                {siplahArkasError} Anda tetap dapat mengisi form pembelanjaan SIPLah secara manual di bawah.
+                            </p>
+                        ) : null}
+                    </div>
+                )}
+            </div>
+
             {/* Panel 1: Waktu & Metode Transaksi */}
             <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 dark:border-white/5 dark:bg-white/[0.02]">
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1595,15 +1981,16 @@ export default function Bku({
                             value={data.jenis_transaksi}
                             onChange={(e) => {
                                 setData('jenis_transaksi', e.target.value);
-                                if (e.target.value) setJenisTransaksiError('');
+                                setJenisTransaksiError('');
+                                clearErrors('jenis_transaksi');
                             }}
-                            className={`mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10 ${jenisTransaksiError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-200/60' : ''}`}
+                            className={`mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-slate-900 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10 ${(jenisTransaksiError || errors.jenis_transaksi) ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-200/60' : ''}`}
                         >
                             <option value=''>Pilih Jenis Transaksi</option>
                             <option value="Tunai">Tunai ({formatCurrency(saldoTunai)})</option>
                             <option value="Nontunai">Nontunai ({formatCurrency(saldoNonTunai)})</option>
                         </select>
-                        <InputError message={jenisTransaksiError} className="mt-1.5" />
+                        <InputError message={jenisTransaksiError || errors.jenis_transaksi} className="mt-1.5" />
                     </div>
                 </div>
             </div>
@@ -2267,6 +2654,7 @@ export default function Bku({
                                 <select
                                     value={data.pajak}
                                     onChange={(e) => {
+                                        siplahTaxOverrideRef.current = null;
                                         setData('pajak', e.target.value);
                                         // Reset status pegawai jika bukan PPh 21
                                         if (e.target.value !== 'PPh 21') {
@@ -2291,7 +2679,10 @@ export default function Bku({
                                     max="100"
                                     step="0.01"
                                     value={data.persen_pajak}
-                                    onChange={(e) => setData('persen_pajak', e.target.value)}
+                                    onChange={(e) => {
+                                        siplahTaxOverrideRef.current = null;
+                                        setData('persen_pajak', e.target.value);
+                                    }}
                                     className="mt-1 text-sikas-num font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                     placeholder="Isi persen pajak"
                                 />
@@ -2305,6 +2696,17 @@ export default function Bku({
                                 />
                             </div>
                         </div>
+
+                        {data.is_siplah && Number(data.total_pajak || 0) > 0 && (
+                            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-pastel-mint/55 px-3.5 py-2.5 dark:border-emerald-400/25 dark:bg-emerald-500/10">
+                                <svg className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <p className="text-[11px] font-semibold leading-relaxed text-emerald-800 dark:text-emerald-200">
+                                    Belanja SIPLah aktif — Pajak <strong>{formatCurrency(data.total_pajak)}</strong> akan otomatis ditandai sudah disetor (<span className="font-mono">No. Bukti: -</span>) pada tanggal transaksi saat disimpan.
+                                </p>
+                            </div>
+                        )}
 
                         {/* PPh 21 Specific: ASN / Non-ASN */}
                         {data.pajak === 'PPh 21' && detectedTaxes.is_pph21 && (
@@ -2498,11 +2900,11 @@ export default function Bku({
                         </Link>
                     }
                     title={`BKU ${bulan} ${tahun}`}
-                    badge={<StatusBadge tone="violet" dot={false}>BOSP REGULER {tahun}</StatusBadge>}
+                    badge={<StatusBadge tone="violet" dot={false}>{variantLabel.toUpperCase()} {tahun}</StatusBadge>}
                     subtitle="Buku Kas Umum per transaksi pada periode ini."
                     actions={
                         <div className="flex flex-wrap items-center justify-end gap-2">
-                            {!is_closed && (
+                            {canWrite && !is_closed && (
                                 <button
                                     onClick={() => setIsDeleteAllBkuModalOpen(true)}
                                     className="inline-flex items-center gap-1.5 rounded-xl px-2 py-1 text-[10.5px] font-bold text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-500 dark:text-slate-500 dark:hover:text-rose-300"
@@ -2513,21 +2915,23 @@ export default function Bku({
                                     Hapus BKU
                                 </button>
                             )}
-                            <button
-                                type="button"
-                                onClick={() => setShowArkasUraian((prev) => !prev)}
-                                className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-[11.5px] font-bold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${
-                                    showArkasUraian
-                                        ? 'border-lime-400 bg-lime-400 text-slate-950 shadow-lime'
-                                        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
-                                }`}
-                            >
-                                <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                                </svg>
-                                {showArkasUraian ? 'Lihat Uraian SIKAS' : 'Lihat Uraian Arkas'}
-                            </button>
-                            {!is_closed && (
+                            {supportsArkas && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowArkasUraian((prev) => !prev)}
+                                    className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-[11.5px] font-bold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${
+                                        showArkasUraian
+                                            ? 'border-lime-400 bg-lime-400 text-slate-950 shadow-lime'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
+                                    }`}
+                                >
+                                    <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
+                                    </svg>
+                                    {showArkasUraian ? 'Lihat Uraian SIKAS' : 'Lihat Uraian Arkas'}
+                                </button>
+                            )}
+                            {canWrite && supportsArkas && !is_closed && (
                                 <button
                                     onClick={handleOpenArkasMonthlyModal}
                                     className="inline-flex items-center gap-2 rounded-2xl bg-mint px-4 py-2.5 text-[11.5px] font-extrabold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-emerald-600"
@@ -2538,14 +2942,9 @@ export default function Bku({
                                     Tarik dari ARKAS
                                 </button>
                             )}
-                            {!is_closed && (
+                            {canWrite && !is_closed && (
                                 <button
-                                    onClick={() => {
-                                        setIsEditMode(false);
-                                        setEditingBkuId(null);
-                                        reset();
-                                        setIsModalOpen(true);
-                                    }}
+                                    onClick={openCreateModal}
                                     className="inline-flex items-center gap-2 rounded-2xl bg-lime-400 px-4 py-2.5 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition-all duration-200 hover:-translate-y-0.5 hover:bg-lime-300"
                                 >
                                     <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2603,15 +3002,17 @@ export default function Bku({
                                 </svg>
                                 Cetak
                             </Link>
-                            <button
-                                onClick={is_closed ? handleReopenBku : () => setIsTutupBkuOpen(true)}
-                                className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-[11.5px] font-extrabold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${is_closed
-                                        ? 'bg-mint text-white hover:bg-emerald-600'
-                                        : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
-                                    }`}
-                            >
-                                {is_closed ? 'Aktifkan Kembali' : 'Tutup BKU'}
-                            </button>
+                            {canWrite && (
+                                <button
+                                    onClick={is_closed ? handleReopenBku : () => setIsTutupBkuOpen(true)}
+                                    className={`inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-[11.5px] font-extrabold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${is_closed
+                                            ? 'bg-mint text-white hover:bg-emerald-600'
+                                            : 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100'
+                                        }`}
+                                >
+                                    {is_closed ? 'Aktifkan Kembali' : 'Tutup BKU'}
+                                </button>
+                            )}
                         </div>
                     }
                 />
@@ -2620,6 +3021,9 @@ export default function Bku({
                 <MobileBkuView
                     bulan={bulan}
                     tahun={tahun}
+                    variantLabel={variantLabel}
+                    supportsArkas={supportsArkas}
+                    canWrite={canWrite}
                     isClosed={is_closed}
                     closingDate={closing_date}
                     totalDanaTersedia={totalDanaTersedia}
@@ -2643,12 +3047,7 @@ export default function Bku({
                     getDisplayBkuUraian={getDisplayBkuUraian}
                     onOpenTarikTunai={() => setIsTarikTunaiOpen(true)}
                     onOpenSetorTunai={() => setIsSetorTunaiOpen(true)}
-                    onOpenTambahBelanja={() => {
-                        setIsEditMode(false);
-                        setEditingBkuId(null);
-                        reset();
-                        setIsModalOpen(true);
-                    }}
+                    onOpenTambahBelanja={openCreateModal}
                     onOpenArkasPull={handleOpenArkasMonthlyModal}
                     onOpenDeleteAllBku={() => setIsDeleteAllBkuModalOpen(true)}
                     onToggleCloseBku={is_closed ? handleReopenBku : () => setIsTutupBkuOpen(true)}
@@ -2708,20 +3107,22 @@ export default function Bku({
                         <div className="animate-rise relative overflow-hidden rounded-[22px] sm:rounded-[26px] border border-sky/10 bg-pastel-sky/40 p-4 sm:p-5 dark:border-sky/20 dark:bg-sky/[0.06]">
                             <div className="flex flex-wrap items-start justify-between gap-2 mb-1.5">
                                 <h3 className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">TOTAL DANA TERSEDIA</h3>
-                                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold text-sky-700 dark:text-sky-300">
-                                    <button
-                                        onClick={() => setIsTarikTunaiOpen(true)}
-                                        className="rounded-xl bg-white/70 px-2.5 py-1 shadow-sm transition hover:bg-white dark:bg-white/10 dark:hover:bg-white/15"
-                                    >
-                                        Tarik Tunai
-                                    </button>
-                                    <button
-                                        onClick={() => setIsSetorTunaiOpen(true)}
-                                        className="rounded-xl bg-white/70 px-2.5 py-1 shadow-sm transition hover:bg-white dark:bg-white/10 dark:hover:bg-white/15"
-                                    >
-                                        Setor Tunai
-                                    </button>
-                                </div>
+                                {canWrite && (
+                                    <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold text-sky-700 dark:text-sky-300">
+                                        <button
+                                            onClick={() => setIsTarikTunaiOpen(true)}
+                                            className="rounded-xl bg-white/70 px-2.5 py-1 shadow-sm transition hover:bg-white dark:bg-white/10 dark:hover:bg-white/15"
+                                        >
+                                            Tarik Tunai
+                                        </button>
+                                        <button
+                                            onClick={() => setIsSetorTunaiOpen(true)}
+                                            className="rounded-xl bg-white/70 px-2.5 py-1 shadow-sm transition hover:bg-white dark:bg-white/10 dark:hover:bg-white/15"
+                                        >
+                                            Setor Tunai
+                                        </button>
+                                    </div>
+                                )}
                             </div>
                             <div className="mb-4 text-sikas-num text-xl sm:text-[22px] font-extrabold tracking-tight text-slate-900 dark:text-white">{formatCurrency(totalDanaTersedia - totalDibelanjakanBulanIni)}</div>
 
@@ -2805,6 +3206,23 @@ export default function Bku({
                             <tbody className="divide-y divide-slate-200 dark:divide-white/5">
                                 {filteredTransactions && filteredTransactions.length > 0 ? (
                                     filteredTransactions.map((item: any, index: number) => {
+                                        if (item.type === 'saldo_awal') {
+                                            return (
+                                                <tr key={`saldo-awal-${item.id}`} className="bg-pastel-sky/50 dark:bg-sky/[0.06]">
+                                                    <td colSpan={8} className="px-6 py-4">
+                                                        <div className="flex items-center text-slate-700 dark:text-slate-300">
+                                                            <svg className="w-5 h-5 mr-3 text-slate-400 rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+                                                            </svg>
+                                                            <span>
+                                                                Anda telah mencatatkan <span className="font-bold">dana SiLPA {item.silpa_tahun} {formatCurrency(item.saldo_awal)}</span> pada {format(parseLocalDate(item.tanggal_saldo_awal), 'd MMM yyyy', { locale: id })}
+                                                            </span>
+                                                        </div>
+                                                    </td>
+                                                    <td className="px-6 py-4 text-right" />
+                                                </tr>
+                                            );
+                                        }
                                         if (item.type === 'penerimaan') {
                                             return (
                                                 <tr key={`penerimaan-${item.id}`} className="bg-pastel-sky/50 dark:bg-sky/[0.06]">
@@ -2814,31 +3232,33 @@ export default function Bku({
                                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
                                                             </svg>
                                                             <span>
-                                                                Anda telah mencatatkan <span className="font-bold">penerimaan dana {formatCurrency(item.jumlah_dana)}</span> pada {format(new Date(item.tanggal_terima), 'd MMM yyyy')}
+                                                                Anda telah mencatatkan <span className="font-bold">penerimaan dana {formatCurrency(item.jumlah_dana)}</span> pada {format(parseLocalDate(item.tanggal_terima), 'd MMM yyyy', { locale: id })}
                                                             </span>
                                                         </div>
                                                     </td>
                                                     <td className="px-6 py-4 text-right">
-                                                        <Dropdown>
-                                                            <Dropdown.Trigger>
-                                                                <button className="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors p-1 rounded-full hover:bg-slate-100 dark:hover:bg-white/10">
-                                                                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                                                        <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                                                                    </svg>
-                                                                </button>
-                                                            </Dropdown.Trigger>
-                                                            <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
-                                                                <button
-                                                                    className="w-full text-left px-4 py-2 text-[10pt] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center"
-                                                                    onClick={() => handleDeleteClick(item.id, 'penerimaan')}
-                                                                >
-                                                                    <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                                    </svg>
-                                                                    Hapus
-                                                                </button>
-                                                            </Dropdown.Content>
-                                                        </Dropdown>
+                                                        {canWrite && (
+                                                            <Dropdown>
+                                                                <Dropdown.Trigger>
+                                                                    <button className="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors p-1 rounded-full hover:bg-slate-100 dark:hover:bg-white/10">
+                                                                        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                                                            <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
+                                                                        </svg>
+                                                                    </button>
+                                                                </Dropdown.Trigger>
+                                                                <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
+                                                                    <button
+                                                                        className="w-full text-left px-4 py-2 text-[10pt] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center"
+                                                                        onClick={() => handleDeleteClick(item.id, 'penerimaan')}
+                                                                    >
+                                                                        <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                                        </svg>
+                                                                        Hapus
+                                                                    </button>
+                                                                </Dropdown.Content>
+                                                            </Dropdown>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             );
@@ -2856,26 +3276,28 @@ export default function Bku({
                                                         </div>
                                                     </td>
                                                     <td className="px-6 py-4 text-right">
-                                                        <Dropdown>
-                                                            <Dropdown.Trigger>
-                                                                <button className="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors p-1 rounded-full hover:bg-slate-100 dark:hover:bg-white/10">
-                                                                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                                                        <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                                                                    </svg>
-                                                                </button>
-                                                            </Dropdown.Trigger>
-                                                            <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
-                                                                <button
-                                                                    className="w-full text-left px-4 py-2 text-[10pt] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center"
-                                                                    onClick={() => handleDeleteClick(item.id, 'penarikan')}
-                                                                >
-                                                                    <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                                    </svg>
-                                                                    Hapus
-                                                                </button>
-                                                            </Dropdown.Content>
-                                                        </Dropdown>
+                                                        {canWrite && (
+                                                            <Dropdown>
+                                                                <Dropdown.Trigger>
+                                                                    <button className="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors p-1 rounded-full hover:bg-slate-100 dark:hover:bg-white/10">
+                                                                        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                                                            <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
+                                                                        </svg>
+                                                                    </button>
+                                                                </Dropdown.Trigger>
+                                                                <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
+                                                                    <button
+                                                                        className="w-full text-left px-4 py-2 text-[10pt] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center"
+                                                                        onClick={() => handleDeleteClick(item.id, 'penarikan')}
+                                                                    >
+                                                                        <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                                        </svg>
+                                                                        Hapus
+                                                                    </button>
+                                                                </Dropdown.Content>
+                                                            </Dropdown>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             );
@@ -2893,26 +3315,28 @@ export default function Bku({
                                                         </div>
                                                     </td>
                                                     <td className="px-6 py-4 text-right">
-                                                        <Dropdown>
-                                                            <Dropdown.Trigger>
-                                                                <button className="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors p-1 rounded-full hover:bg-slate-100 dark:hover:bg-white/10">
-                                                                    <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                                                                        <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
-                                                                    </svg>
-                                                                </button>
-                                                            </Dropdown.Trigger>
-                                                            <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
-                                                                <button
-                                                                    className="w-full text-left px-4 py-2 text-[10pt] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center"
-                                                                    onClick={() => handleDeleteClick(item.id, 'setor')}
-                                                                >
-                                                                    <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                                                                    </svg>
-                                                                    Hapus
-                                                                </button>
-                                                            </Dropdown.Content>
-                                                        </Dropdown>
+                                                        {canWrite && (
+                                                            <Dropdown>
+                                                                <Dropdown.Trigger>
+                                                                    <button className="text-slate-400 hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300 transition-colors p-1 rounded-full hover:bg-slate-100 dark:hover:bg-white/10">
+                                                                        <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
+                                                                            <path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z" />
+                                                                        </svg>
+                                                                    </button>
+                                                                </Dropdown.Trigger>
+                                                                <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
+                                                                    <button
+                                                                        className="w-full text-left px-4 py-2 text-[10pt] text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center"
+                                                                        onClick={() => handleDeleteClick(item.id, 'setor')}
+                                                                    >
+                                                                        <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                                                                        </svg>
+                                                                        Hapus
+                                                                    </button>
+                                                                </Dropdown.Content>
+                                                            </Dropdown>
+                                                        )}
                                                     </td>
                                                 </tr>
                                             );
@@ -2931,11 +3355,34 @@ export default function Bku({
                                                         {formatCurrency(item.total_transaksi_kotor)}
                                                     </td>
                                                     <td className="px-6 py-4">
-                                                        {item.total_pajak > 0 ? (
-                                                            <span className={`inline-flex items-center rounded-lg px-2 py-1 text-[10pt] font-bold text-sikas-num ${item.ntpn ? 'bg-pastel-mint text-mint dark:bg-mint/10 dark:text-mint' : 'bg-pastel-rose text-rose-600 dark:bg-rose-500/10 dark:text-rose-300'}`}>
-                                                                {formatCurrency(item.total_pajak)}
-                                                            </span>
-                                                        ) : '0'}
+                                                        {(() => {
+                                                            const isSiplahTx = Boolean(item.is_siplah || item.ntpn === '-');
+                                                            const hasTax = Number(item.total_pajak || 0) > 0;
+
+                                                            if (!hasTax && !isSiplahTx) {
+                                                                return '0';
+                                                            }
+
+                                                            return (
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    {hasTax ? (
+                                                                        <span className={`inline-flex items-center rounded-lg px-2 py-1 text-[10pt] font-bold text-sikas-num ${item.ntpn ? 'bg-pastel-mint text-mint dark:bg-mint/10 dark:text-mint' : 'bg-pastel-rose text-rose-600 dark:bg-rose-500/10 dark:text-rose-300'}`}>
+                                                                            {formatCurrency(item.total_pajak)}
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-sikas-num">0</span>
+                                                                    )}
+                                                                    {isSiplahTx && (
+                                                                        <span
+                                                                            title="Belanja melalui SIPLah (pajak dipotong & disetorkan langsung oleh mitra SIPLah)"
+                                                                            className="inline-flex items-center gap-1 rounded-full border border-sky-200/90 bg-sky-50 px-2 py-0.5 text-[9.5px] font-extrabold uppercase tracking-wider text-sky-700 dark:border-sky-400/25 dark:bg-sky-500/15 dark:text-sky-300"
+                                                                        >
+                                                                            SIPLah
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            );
+                                                        })()}
                                                     </td>
                                                     <td className="px-6 py-4">
                                                         <Dropdown>
@@ -2948,7 +3395,7 @@ export default function Bku({
                                                             </Dropdown.Trigger>
                                                             <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
 
-                                                                {item.total_pajak > 0 && (
+                                                                {canWrite && item.total_pajak > 0 && (
                                                                     <button
                                                                         className="w-full text-left px-4 py-2 text-[10pt] text-sky-600 dark:text-sky-300 hover:bg-sky/10 dark:hover:bg-sky/10 flex items-center"
                                                                         onClick={() => openLaporPajakModal(item.id, item)}
@@ -2959,7 +3406,7 @@ export default function Bku({
                                                                         Lapor Pajak
                                                                     </button>
                                                                 )}
-                                                                {!is_closed && (
+                                                                {canWrite && !is_closed && (
                                                                     <>
                                                                         <button
                                                                             className="w-full text-left px-4 py-2 text-[10pt] text-brand-600 dark:text-brand-300 hover:bg-brand-500/10 dark:hover:bg-brand-500/10 flex items-center"
@@ -3415,58 +3862,13 @@ export default function Bku({
                 </div>
             </Modal >
             {/* Modal Lapor Pajak */}
-            <Modal show={isLaporPajakOpen} onClose={() => setIsLaporPajakOpen(false)} maxWidth="md">
-                <div className="p-6">
-                    <h2 className="mb-4 text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">Lapor Pajak</h2>
-                    <form onSubmit={submitLaporPajak}>
-                        <div className="space-y-4">
-                            <div>
-                                <InputLabel value="Tanggal Lapor" className="!text-[10pt]" />
-                                <div className="relative">
-                                    <DatePicker
-                                        value={data.tanggal_lapor}
-                                        onChange={(date) => setData('tanggal_lapor', date ? format(date, 'yyyy-MM-dd') : '')}
-                                        className="mt-1 block w-full text-slate-900 !text-[10pt] dark:!bg-white/5 dark:text-white"
-                                        placeholder="Pilih tanggal"
-                                        startMonth={startOfActiveMonth}
-                                        disabled={[
-                                            { before: startOfActiveMonth }
-                                        ]}
-                                    />
-                                </div>
-                            </div>
-                            <div>
-                                <InputLabel value="Kode Masa Pajak" className="!text-[10pt]" />
-                                <TextInput
-                                    className="mt-1 block w-full text-slate-900 !text-[10pt] dark:!bg-white/5 dark:text-white"
-                                    value={data.kode_masa_pajak}
-                                    onChange={(e) => setData('kode_masa_pajak', e.target.value)}
-                                    required
-                                    placeholder="Contoh: 122023"
-                                />
-                            </div>
-                            <div>
-                                <InputLabel value="NTPN" className="!text-[10pt]" />
-                                <TextInput
-                                    className="mt-1 block w-full text-slate-900 !text-[10pt] dark:!bg-white/5 dark:text-white"
-                                    value={data.ntpn}
-                                    onChange={(e) => setData('ntpn', e.target.value.toUpperCase().slice(0, 16))}
-                                    required
-                                    maxLength={16}
-                                    placeholder="Nomor Transaksi Penerimaan Negara"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="mt-6 flex justify-end gap-3">
-                            <SecondaryButton onClick={() => setIsLaporPajakOpen(false)}>Batal</SecondaryButton>
-                            <PrimaryButton disabled={isReportingTax} className="">
-                                {isReportingTax ? 'Menyimpan...' : 'Simpan'}
-                            </PrimaryButton>
-                        </div>
-                    </form>
-                </div>
-            </Modal>
+            <LaporPajakModal
+                show={laporPajakTarget !== null}
+                onClose={() => setLaporPajakTarget(null)}
+                bkuId={laporPajakTarget?.id ?? null}
+                initialData={laporPajakTarget}
+                startOfActiveMonth={startOfActiveMonth}
+            />
             {/* Modal Detail Pembelanjaan */}
             <DetailPembelanjaanModal
                 show={isDetailModalOpen}

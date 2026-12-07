@@ -26,6 +26,7 @@ import { resolveCanManageSpjTemplates, useSpjCustomTemplates } from '@/Component
 import { format } from 'date-fns';
 import Select from 'react-select';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 
 // Check if route is defined globally (Ziggy)
 declare const route: (name: string, params?: any, absolute?: boolean) => string;
@@ -67,6 +68,8 @@ interface YearData {
 
 export default function TabReguler() {
     const vroute = useVariantRoute();
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('tanda_terima');
     const pageProps = usePage<any>().props;
     const canManageTemplates = resolveCanManageSpjTemplates(pageProps, 'tanda_terima');
     const {
@@ -226,6 +229,7 @@ export default function TabReguler() {
     // --- Modal Handlers ---
 
     const startGenerateBatch = () => {
+        if (!canWrite) return;
         const initialYear = filters.tahun || (availableYears.length > 0 ? availableYears[0].id.toString() : '');
         setGenerateYear(initialYear);
         setGenerateResult(null);
@@ -237,6 +241,7 @@ export default function TabReguler() {
     const [progressStatus, setProgressStatus] = useState('');
 
     const processGenerateBatch = async () => {
+        if (!canWrite) return;
         setProcessing(true);
         setProgress(0);
         setProgressStatus('Memulai proses...');
@@ -316,12 +321,14 @@ export default function TabReguler() {
     };
 
     const startDeleteAll = () => {
+        if (!canWrite) return;
         setDeleteError('');
         setConfirmingDeleteAll(true);
     };
 
     const processDeleteAll = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
 
         setProcessing(true);
         try {
@@ -477,6 +484,7 @@ export default function TabReguler() {
                 onOpenTemplates={canManageTemplates || customTemplates.length > 0 ? () => setShowTemplateModal(true) : undefined}
                 onOpenDownloadAll={startDownloadAll}
                 onOpenDeleteAll={startDeleteAll}
+                canWrite={canWrite}
                 buildItemActions={(item) => {
                     const acts: any[] = [
                         {
@@ -539,18 +547,20 @@ export default function TabReguler() {
                                 canManage={canManageTemplates}
                                 libreOfficeAvailable={libreOfficeAvailable}
                             />
-                            <button
-                                onClick={startGenerateBatch}
-                                disabled={stats.available === 0}
-                                className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-[11.5px] font-extrabold transition-all duration-200 ${
-                                    stats.available === 0
-                                        ? 'cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-500'
-                                        : 'bg-lime-400 text-slate-950 shadow-lime hover:-translate-y-0.5 hover:bg-lime-300'
-                                }`}
-                            >
-                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
-                                Generate Otomatis
-                            </button>
+                            {canWrite && (
+                                <button
+                                    onClick={startGenerateBatch}
+                                    disabled={stats.available === 0}
+                                    className={`inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-[11.5px] font-extrabold transition-all duration-200 ${
+                                        stats.available === 0
+                                            ? 'cursor-not-allowed bg-slate-100 text-slate-400 dark:bg-white/5 dark:text-slate-500'
+                                            : 'bg-lime-400 text-slate-950 shadow-lime hover:-translate-y-0.5 hover:bg-lime-300'
+                                    }`}
+                                >
+                                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19.428 15.428a2 2 0 00-1.022-.547l-2.384-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z"></path></svg>
+                                    Generate Otomatis
+                                </button>
+                            )}
                             <button
                                 onClick={startDownloadAll}
                                 className="inline-flex items-center gap-2 rounded-2xl border border-slate-200/90 bg-white px-4 py-2.5 text-[11.5px] font-bold text-slate-700 shadow-pill transition-all duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
@@ -558,13 +568,15 @@ export default function TabReguler() {
                                 <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                                 Download All
                             </button>
-                            <button
-                                onClick={startDeleteAll}
-                                className="inline-flex items-center gap-2 rounded-2xl border border-rose-200/80 bg-rose-50 px-4 py-2.5 text-[11.5px] font-bold text-rose-600 shadow-pill transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-100 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15"
-                            >
-                                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
-                                Hapus Semua
-                            </button>
+                            {canWrite && (
+                                <button
+                                    onClick={startDeleteAll}
+                                    className="inline-flex items-center gap-2 rounded-2xl border border-rose-200/80 bg-rose-50 px-4 py-2.5 text-[11.5px] font-bold text-rose-600 shadow-pill transition-all duration-200 hover:-translate-y-0.5 hover:border-rose-300 hover:bg-rose-100 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/15"
+                                >
+                                    <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                                    Hapus Semua
+                                </button>
+                            )}
                         </div>
                     </div>
                 </Surface>
@@ -855,6 +867,7 @@ export default function TabReguler() {
             </div>
 
             {/* Modal Generate Batch */}
+            {canWrite && (
             <Modal show={confirmingBatchGenerate} onClose={closeModal} panelClassName="!overflow-visible">
                 <div className="flex max-h-[90vh] flex-col overflow-visible">
                     <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-5 dark:border-white/5">
@@ -970,6 +983,7 @@ export default function TabReguler() {
                     </div>
                 </div>
             </Modal>
+            )}
 
             {/* Modal Download All */}
             <Modal show={confirmingDownload} onClose={closeModal}>
@@ -1116,6 +1130,7 @@ export default function TabReguler() {
             </Modal>
 
             {/* Modal Delete All */}
+            {canWrite && (
             <Modal show={confirmingDeleteAll} onClose={closeModal}>
                 <form onSubmit={processDeleteAll} className="flex max-h-[90vh] flex-col overflow-hidden">
                     <div className="flex shrink-0 items-start justify-between gap-3 border-b border-slate-100 px-6 py-5 dark:border-white/5">
@@ -1162,6 +1177,7 @@ export default function TabReguler() {
                     </div>
                 </form>
             </Modal>
+            )}
 
             {/* Print Settings Modal */}
             <PrintSettingsModal

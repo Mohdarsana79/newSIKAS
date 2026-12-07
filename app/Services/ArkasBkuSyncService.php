@@ -471,11 +471,23 @@ class ArkasBkuSyncService
                     : null);
             $uraianArkas = $rekeningNama ?: (! empty($tx['uraian']) ? trim((string) $tx['uraian']) : null);
 
-            $matchedBku->update([
+            $updatePayload = [
                 'id_transaksi_arkas' => $idTransaksiArkas,
                 'nomor_nota_arkas' => $nomorNotaArkas,
                 'uraian_arkas' => $uraianArkas,
-            ]);
+                'is_siplah' => ! empty($tx['is_siplah']),
+            ];
+
+            // Sinkronkan pelaporan/penyetoran pajak (termasuk auto-setor pajak belanja SIPLah) jika di SIKAS belum terisi
+            $taxSettlement = $this->resolveArkasTaxSettlement($tx);
+            if (empty($matchedBku->ntpn) && $taxSettlement['ntpn'] !== null) {
+                $updatePayload['ntpn'] = $taxSettlement['ntpn'];
+                if (empty($matchedBku->tanggal_lapor) && $taxSettlement['tanggal_lapor'] !== null) {
+                    $updatePayload['tanggal_lapor'] = $taxSettlement['tanggal_lapor'];
+                }
+            }
+
+            $matchedBku->update($updatePayload);
 
             $txItems = $tx['items'] ?? [];
             foreach ($matchedBku->uraianDetails as $detail) {
@@ -585,7 +597,7 @@ class ArkasBkuSyncService
     /**
      * Mode 2: Import transaksi BKU pada bulan yang masih kosong di SIKAS dengan:
      * - Format id_transaksi SIKAS berurutan + id_transaksi_arkas asli ARKAS
-     * - Format uraian "Lunas Bayar ..." & uraian_opsional "Lunas bayar belanja ..." + uraian_arkas asli ARKAS
+     * - Format uraian nama rekening belanja ({rincian_objek}) & uraian_opsional null (kosong) + uraian_arkas asli ARKAS
      * - Auto-Split FIFO item belanja terhadap baris RKAS / RKAS Perubahan SIKAS.
      */
     protected function importEmptyMonthBkus(
@@ -709,21 +721,14 @@ class ArkasBkuSyncService
                 $rekId = $firstMatchedRkas->kode_rekening_id;
             }
 
-            // Format uraian header SIKAS ("Lunas Bayar {rincian_objek}") & uraian_opsional ("Lunas bayar belanja {item}")
+            // Format uraian header SIKAS ({rincian_objek}); uraian_opsional dibiarkan kosong (null) agar khusus input opsional SIKAS
             $rekeningObj = $rekId ? ($rekeningObjById[$rekId] ?? null) : null;
+            $txUraianClean = trim((string) preg_replace('/^lunas\s+bayar\s+/i', '', trim((string) ($tx['uraian'] ?? ''))));
             $sikasHeaderUraian = $rekeningObj && ! empty($rekeningObj->rincian_objek)
-                ? 'Lunas Bayar '.$rekeningObj->rincian_objek
-                : (! empty($tx['uraian']) ? 'Lunas Bayar '.$tx['uraian'] : 'Lunas Bayar Belanja');
+                ? trim((string) $rekeningObj->rincian_objek)
+                : ($txUraianClean !== '' ? $txUraianClean : 'Belanja');
 
-            $firstDetailSikasUraian = ! empty($preparedDetailRows[0]['uraian'])
-                ? trim((string) $preparedDetailRows[0]['uraian'])
-                : trim((string) ($tx['uraian'] ?? ''));
-
-            $sikasUraianOpsional = $firstDetailSikasUraian !== ''
-                ? (stripos($firstDetailSikasUraian, 'lunas bayar') === 0
-                    ? $firstDetailSikasUraian
-                    : 'Lunas bayar belanja '.lcfirst($firstDetailSikasUraian))
-                : null;
+            $sikasUraianOpsional = null;
 
             // Hitung anggaran bulan ini untuk rekening belanja tersebut
             $totalAnggaran = 0;
@@ -742,6 +747,8 @@ class ArkasBkuSyncService
                 ? trim((string) $rekeningObj->rincian_objek)
                 : (! empty($tx['uraian']) ? trim((string) $tx['uraian']) : null);
 
+            $taxSettlement = $this->resolveArkasTaxSettlement($tx);
+
             $bku = $bkuClass::create([
                 $penganggaranFk => $penganggaran->id,
                 'id_transaksi' => $sikasIdTransaksi,
@@ -759,14 +766,15 @@ class ArkasBkuSyncService
                 'pajak' => ($tx['pajak'] !== 'Tanpa Pajak') ? $tx['pajak'] : null,
                 'persen_pajak' => $tx['persen_pajak'] ?: null,
                 'total_pajak' => $tx['total_pajak'] ?: 0,
-                'ntpn' => ! empty($tx['ntpn']) ? $tx['ntpn'] : null,
-                'tanggal_lapor' => ! empty($tx['tanggal_lapor']) ? $tx['tanggal_lapor'] : null,
+                'ntpn' => $taxSettlement['ntpn'],
+                'tanggal_lapor' => $taxSettlement['tanggal_lapor'],
                 'nama_toko' => $tx['nama_toko'] ?: null,
                 'alamat_toko' => $tx['alamat_toko'] ?: null,
                 'npwp' => $tx['npwp'] ?: null,
                 'nomor_nota' => $sikasNomorNota,
                 'nomor_nota_arkas' => $nomorNotaArkas,
                 'is_bunga_record' => false,
+                'is_siplah' => ! empty($tx['is_siplah']),
             ]);
 
             foreach ($preparedDetailRows as $detailRow) {
@@ -1000,5 +1008,50 @@ class ArkasBkuSyncService
         $tahapRoman = $isTahap2 ? 'II' : 'I';
 
         return $numStr.'/'.$sequenceState['prefix'].$tahapRoman.$sequenceState['suffix'];
+    }
+
+    /**
+     * Tentukan status penyetoran pajak (ntpn & tanggal_lapor) dari payload transaksi ARKAS.
+     * Transaksi belanja SIPLah (is_siplah = true) dipotong dan disetorkan langsung oleh mitra SIPLah
+     * tanpa NTPN di kas_umum_nota_pajak, sehingga otomatis ditandai setor dengan ntpn '-' pada tanggal setor/transaksi.
+     *
+     * @return array{ntpn: ?string, tanggal_lapor: ?string}
+     */
+    protected function resolveArkasTaxSettlement(array $tx): array
+    {
+        $rawNtpn = trim((string) ($tx['ntpn'] ?? ''));
+        $rawTanggalLapor = trim((string) ($tx['tanggal_lapor'] ?? ''));
+        $tanggalSetorPajak = trim((string) ($tx['tanggal_setor_pajak'] ?? ''));
+        $tanggalTransaksi = trim((string) ($tx['tanggal_transaksi'] ?? ''));
+
+        if ($rawNtpn !== '') {
+            $resolvedDate = $rawTanggalLapor !== ''
+                ? $rawTanggalLapor
+                : ($tanggalSetorPajak !== '' ? $tanggalSetorPajak : ($tanggalTransaksi !== '' ? $tanggalTransaksi : null));
+
+            return [
+                'ntpn' => $rawNtpn,
+                'tanggal_lapor' => $resolvedDate,
+            ];
+        }
+
+        $isSiplah = ! empty($tx['is_siplah']);
+        $totalPajak = (float) ($tx['total_pajak'] ?? 0);
+
+        if ($isSiplah && $totalPajak > 0) {
+            $resolvedDate = $tanggalSetorPajak !== ''
+                ? $tanggalSetorPajak
+                : ($tanggalTransaksi !== '' ? $tanggalTransaksi : null);
+
+            return [
+                'ntpn' => '-',
+                'tanggal_lapor' => $resolvedDate,
+            ];
+        }
+
+        return [
+            'ntpn' => null,
+            'tanggal_lapor' => $rawTanggalLapor !== '' ? $rawTanggalLapor : null,
+        ];
     }
 }

@@ -26,6 +26,9 @@ export type FeatureIconKey =
     | 'tanda_terima'
     | 'bast'
     | 'surat_pesanan'
+    | 'bap'
+    | 'spk'
+    | 'rekening_koran'
     | 'dokumen'
     | 'sk_surat'
     | 'laporan'
@@ -92,8 +95,8 @@ export function canAccessFeatureModule(
 }
 
 interface VariantDef {
-    key: 'kinerja' | 'silpa' | 'kinerja_silpa';
-    prefix: 'kinerja-' | 'silpa-' | 'kinerja-silpa-';
+    key: 'kinerja' | 'silpa' | 'kinerja_silpa' | 'bosda';
+    prefix: 'kinerja-' | 'silpa-' | 'kinerja-silpa-' | 'bosda-';
     badge: string;
     keywords: string[];
 }
@@ -116,6 +119,12 @@ const NON_REGULER_VARIANTS: VariantDef[] = [
         prefix: 'kinerja-silpa-',
         badge: 'SiLPA BOSP Kinerja',
         keywords: ['silpa kinerja', 'kinerja silpa', 'silpa bosp kinerja', 'silpa', 'kinerja'],
+    },
+    {
+        key: 'bosda',
+        prefix: 'bosda-',
+        badge: 'BOS Daerah',
+        keywords: ['bosda', 'bos daerah', 'bantuan operasional sekolah daerah', 'apbd', 'daerah'],
     },
 ];
 
@@ -190,6 +199,36 @@ const VARIANT_MODULE_TEMPLATES: VariantModuleTemplate[] = [
         tone: 'amber',
         moduleKey: 'surat_pesanan',
         keywords: ['surat pesanan', 'sp', 'pemesanan', 'belanja', 'spj'],
+    },
+    {
+        idPrefix: 'bap',
+        baseTitle: 'BAP (Berita Acara Pembayaran)',
+        descriptionPrefix: 'Buat BAP, unggah foto dokumentasi pembayaran, dan cetak PDF/Word',
+        routeSuffix: 'bap.index',
+        iconKey: 'bap',
+        tone: 'rose',
+        moduleKey: 'bap',
+        keywords: ['bap', 'berita acara pembayaran', 'foto dokumentasi', 'pembayaran', 'spj'],
+    },
+    {
+        idPrefix: 'spk',
+        baseTitle: 'SPK (Surat Perintah Kerja)',
+        descriptionPrefix: 'Buat Surat Perintah Kerja, rincian pekerjaan, pajak PMK 131/2024, dan cetak PDF/Word',
+        routeSuffix: 'spk.index',
+        iconKey: 'spk',
+        tone: 'sky',
+        moduleKey: 'spk',
+        keywords: ['spk', 'surat perintah kerja', 'rincian pekerjaan', 'ppn 12', 'dpp pph', 'spj'],
+    },
+    {
+        idPrefix: 'rekening_koran',
+        baseTitle: 'Rekening Koran',
+        descriptionPrefix: 'Catat mutasi rekening koran, kustom Word, dan simpan arsip PDF atau gambar',
+        routeSuffix: 'rekening-koran.index',
+        iconKey: 'rekening_koran',
+        tone: 'mint',
+        moduleKey: 'rekening_koran',
+        keywords: ['rekening koran', 'mutasi bank', 'saldo akhir', 'arsip pdf', 'arsip gambar'],
     },
     {
         idPrefix: 'dokumen',
@@ -315,6 +354,17 @@ export const FEATURE_SEARCH_ITEMS: FeatureSearchItem[] = [
         action: { type: 'route', routeName: 'sts.index' },
     },
     {
+        id: 'pbd-arkas',
+        title: 'PBD ARKAS (RKJP & Rancangan)',
+        description: 'Upload Excel Rapor Pendidikan, analisis AI, susun RKJP/RKT, dan Lembar Kerja ARKAS.',
+        category: 'Menu Utama',
+        iconKey: 'arkas',
+        tone: 'violet',
+        keywords: ['pbd', 'rapor pendidikan', 'rkjp', 'rkt', 'lembar kerja arkas', 'perencanaan', 'ai'],
+        moduleKey: 'pbd_arkas',
+        action: { type: 'route', routeName: 'pbd-arkas.index' },
+    },
+    {
         id: 'arkas-tools',
         title: 'Arkas Tools',
         description: 'Pencarian katalog barang/rekening ARKAS, sinkronisasi referensi, dan diagnostik.',
@@ -427,6 +477,39 @@ export const FEATURE_SEARCH_ITEMS: FeatureSearchItem[] = [
         keywords: ['surat pesanan', 'sp', 'pesanan', 'toko', 'penyedia', 'spj'],
         moduleKey: 'surat_pesanan',
         action: { type: 'route', routeName: 'surat-pesanan.index' },
+    },
+    {
+        id: 'bap',
+        title: 'BAP (Berita Acara Pembayaran)',
+        description: 'Buat Berita Acara Pembayaran, upload foto dokumentasi pembayaran, dan cetak PDF/Word.',
+        category: 'Fitur Pelengkap',
+        iconKey: 'bap',
+        tone: 'rose',
+        keywords: ['bap', 'berita acara pembayaran', 'foto dokumentasi', 'pembayaran', 'spj'],
+        moduleKey: 'bap',
+        action: { type: 'route', routeName: 'bap.index' },
+    },
+    {
+        id: 'spk',
+        title: 'SPK (Surat Perintah Kerja)',
+        description: 'Buat Surat Perintah Kerja, rincian pekerjaan & spesifikasi, pajak PMK 131/2024, dan cetak PDF/Word.',
+        category: 'Fitur Pelengkap',
+        iconKey: 'spk',
+        tone: 'sky',
+        keywords: ['spk', 'surat perintah kerja', 'rincian pekerjaan', 'ppn 12', 'dpp', 'spj'],
+        moduleKey: 'spk',
+        action: { type: 'route', routeName: 'spk.index' },
+    },
+    {
+        id: 'rekening_koran',
+        title: 'Rekening Koran',
+        description: 'Catat mutasi rekening koran format bank (PDF/Word) serta simpan arsip scan PDF & gambar.',
+        category: 'Fitur Pelengkap',
+        iconKey: 'rekening_koran',
+        tone: 'mint',
+        keywords: ['rekening koran', 'mutasi bank', 'arsip bank', 'pdf', 'gambar', 'saldo'],
+        moduleKey: 'rekening_koran',
+        action: { type: 'route', routeName: 'rekening-koran.index' },
     },
     {
         id: 'dokumen',

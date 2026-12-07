@@ -5,6 +5,7 @@ use App\Http\Controllers\AiCopilotController;
 use App\Http\Controllers\ArkasAiDiagnosticController;
 use App\Http\Controllers\ArkasSettingController;
 use App\Http\Controllers\ArkasToolController;
+use App\Http\Controllers\BapController;
 use App\Http\Controllers\BastController;
 use App\Http\Controllers\BeritaAcaraPenutupanController;
 use App\Http\Controllers\BhmController;
@@ -22,6 +23,7 @@ use App\Http\Controllers\DokumenController;
 use App\Http\Controllers\IntegrasiController;
 use App\Http\Controllers\KodeKegiatanController;
 use App\Http\Controllers\KwitansiController;
+use App\Http\Controllers\LaporanPenutupanKasController;
 use App\Http\Controllers\LphController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PenatausahaanController;
@@ -32,20 +34,25 @@ use App\Http\Controllers\PosterTransparansiController;
 use App\Http\Controllers\ReferensiKodeController;
 use App\Http\Controllers\RegistrasiPenutupanKasController;
 use App\Http\Controllers\RekapitulasiController;
+use App\Http\Controllers\RekapitulasiCustomTemplateController;
 use App\Http\Controllers\RekapitulasiRealisasiController;
 use App\Http\Controllers\RekeningBelanjaController;
+use App\Http\Controllers\RekeningKoranController;
 use App\Http\Controllers\RkasAiReviewController;
 use App\Http\Controllers\RkasController;
 use App\Http\Controllers\RkasPergeseranController;
 use App\Http\Controllers\RkasPerubahanController;
 use App\Http\Controllers\RkasReviewController;
 use App\Http\Controllers\SekolahProfileController;
+use App\Http\Controllers\SkSuratController;
 use App\Http\Controllers\Sp2bController;
+use App\Http\Controllers\SpkController;
 use App\Http\Controllers\SpmthController;
 use App\Http\Controllers\SptjController;
 use App\Http\Controllers\StsController;
 use App\Http\Controllers\SuratPesananController;
 use App\Http\Controllers\TandaTerimaController;
+use App\Models\SpjTemplate;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -178,7 +185,9 @@ Route::resource('sts', StsController::class);
 
 // Data Master
 Route::post('sekolah-profile/{id}/upload-kop', [SekolahProfileController::class, 'uploadKop'])->name('sekolah-profile.upload-kop');
+Route::post('sekolah-profile/{id}/kop-border-upload', [SekolahProfileController::class, 'updateKopBorderUpload'])->name('sekolah-profile.update-kop-border-upload');
 Route::post('sekolah-profile/{id}/save-builder-kop', [SekolahProfileController::class, 'saveBuilderKop'])->name('sekolah-profile.save-builder-kop');
+Route::post('sekolah-profile/{id}/kop-jenis', [SekolahProfileController::class, 'updateKopJenis'])->name('sekolah-profile.update-kop-jenis');
 Route::post('sekolah-profile/{id}/kop-dokumen', [SekolahProfileController::class, 'updateKopDokumen'])->name('sekolah-profile.update-kop-dokumen');
 Route::delete('sekolah-profile/{id}/delete-kop', [SekolahProfileController::class, 'destroyKop'])->name('sekolah-profile.delete-kop');
 Route::resource('sekolah-profile', SekolahProfileController::class);
@@ -256,6 +265,13 @@ Route::middleware(['role:bendahara'])->prefix('backup')->name('backup.')->group(
     Route::get('/', [DatabaseController::class, 'index'])->name('index');
     Route::post('/create', [DatabaseController::class, 'backup'])->name('create');
     Route::post('/restore', [DatabaseController::class, 'restore'])->name('restore');
+    Route::post('/restore-chunk/init', [DatabaseController::class, 'restoreChunkInit'])->name('restore-chunk.init');
+    Route::post('/restore-chunk/upload', [DatabaseController::class, 'restoreChunkUpload'])->name('restore-chunk.upload');
+    Route::post('/restore-chunk/finalize', [DatabaseController::class, 'restoreChunkFinalize'])->name('restore-chunk.finalize');
+    Route::post('/restore-chunk/abort', [DatabaseController::class, 'restoreChunkAbort'])->name('restore-chunk.abort');
+    Route::post('/restore-existing', [DatabaseController::class, 'restoreExisting'])->name('restore-existing');
+    Route::get('/browse-restore-files', [DatabaseController::class, 'browseLocalBackupFiles'])->name('browse-restore-files');
+    Route::post('/restore-local-path', [DatabaseController::class, 'restoreFromLocalPath'])->name('restore-local-path');
     Route::get('/download', [DatabaseController::class, 'download'])->name('download');
     Route::delete('/delete', [DatabaseController::class, 'delete'])->name('delete');
     Route::post('/validate-password', [DatabaseController::class, 'validatePassword'])->name('validate-password');
@@ -272,6 +288,14 @@ Route::middleware(['role:bendahara'])->prefix('backup')->name('backup.')->group(
     Route::post('/create-folder', [DatabaseController::class, 'createLocalFolder'])->name('create-folder');
     Route::post('/auto-scheduler/install', [DatabaseController::class, 'installWindowsScheduler'])->name('auto-scheduler.install');
     Route::post('/auto-scheduler/remove', [DatabaseController::class, 'removeWindowsScheduler'])->name('auto-scheduler.remove');
+    Route::get('/storage-health', [DatabaseController::class, 'storageHealth'])->name('storage-health');
+    Route::post('/storage/clean-temp', [DatabaseController::class, 'cleanTempStorage'])->name('storage.clean-temp');
+    Route::post('/storage/clean-orphans', [DatabaseController::class, 'cleanOrphanStorage'])->name('storage.clean-orphans');
+    Route::get('/storage/export-year-media/{tahun}', [DatabaseController::class, 'exportYearMedia'])->whereNumber('tahun')->name('storage.export-year-media');
+    Route::post('/storage/prune-year-media', [DatabaseController::class, 'pruneYearMedia'])->name('storage.prune-year-media');
+    Route::get('/external-storage', [DatabaseController::class, 'externalStorageStatus'])->name('external-storage.status');
+    Route::post('/external-storage', [DatabaseController::class, 'updateExternalStoragePath'])->name('external-storage.update');
+    Route::post('/external-storage/migrate', [DatabaseController::class, 'migrateLegacyStorage'])->name('external-storage.migrate');
 });
 
 // Integrasi
@@ -305,6 +329,7 @@ Route::get('/api/bku/uraian', [BukuKasUmumController::class, 'getUraianItems'])-
 Route::get('/api/bku/trk-saldo-awal/{tahun}', [BukuKasUmumController::class, 'getTrkSaldoAwal'])->name('api.bku.trk-saldo-awal.get');
 Route::post('/api/bku/trk-saldo-awal/save', [BukuKasUmumController::class, 'storeTrkSaldoAwal'])->name('api.bku.trk-saldo-awal.save');
 Route::get('/api/bku/kegiatan-rekening', [BukuKasUmumController::class, 'getKegiatanRekening'])->name('api.bku.kegiatan-rekening');
+Route::get('/api/bku/check-arkas-siplah', [BukuKasUmumController::class, 'checkArkasSiplah'])->name('api.bku.check-arkas-siplah');
 Route::get('/api/bku/search-toko', [BukuKasUmumController::class, 'searchToko'])->name('api.bku.search-toko');
 Route::get('/api/bku/search-penerima', [BukuKasUmumController::class, 'searchPenerima'])->name('api.bku.search-penerima');
 Route::post('/api/bku/ai-generate-uraian', [BukuKasUmumController::class, 'generateAiUraian'])->name('api.bku.ai-generate-uraian');
@@ -358,6 +383,8 @@ Route::get('/api/bast/bku-available', [BastController::class, 'getAvailableBku']
 Route::get('/api/kwitansi/check-available', [KwitansiController::class, 'checkAvailableData'])->name('api.kwitansi.check-available');
 Route::get('/api/kwitansi/debug-count', [KwitansiController::class, 'debugDataCount'])->name('api.kwitansi.debug-count');
 Route::get('/api/kwitansi/search', [KwitansiController::class, 'search'])->name('api.kwitansi.search'); // Main data fetch
+Route::get('/api/kwitansi/print-settings', [KwitansiController::class, 'getPrintSettings'])->name('api.kwitansi.print-settings.get');
+Route::post('/api/kwitansi/print-settings', [KwitansiController::class, 'savePrintSettings'])->name('api.kwitansi.print-settings.save');
 
 // Kwitansi Actions
 Route::post('/api/kwitansi/generate-batch', [KwitansiController::class, 'generateBatch'])->name('kwitansi.generate-batch');
@@ -403,6 +430,46 @@ Route::get('/surat-pesanan/{id}/custom/{template}/docx', [SuratPesananController
 Route::get('/api/surat-pesanan/tahun', [SuratPesananController::class, 'getTahunAnggaran'])->name('api.surat-pesanan.tahun');
 Route::get('/api/surat-pesanan/bku-available', [SuratPesananController::class, 'getAvailableBku'])->name('api.surat-pesanan.bku-available');
 Route::resource('surat-pesanan', SuratPesananController::class);
+
+// BAP (Berita Acara Pembayaran) API & Routes
+Route::get('/api/bap/tahun', [BapController::class, 'getTahunAnggaran'])->name('api.bap.tahun');
+Route::get('/api/bap/bku-available', [BapController::class, 'getAvailableBku'])->name('api.bap.bku-available');
+Route::get('/api/bap/search', [BapController::class, 'search'])->name('api.bap.search');
+Route::get('/bap/{id}/preview', [BapController::class, 'previewPdf'])->name('bap.preview');
+Route::get('/bap/{id}/pdf', [BapController::class, 'generatePdf'])->name('bap.pdf');
+Route::get('/bap/{id}/custom/{template}/preview', [BapController::class, 'previewCustomPdf'])->whereNumber(['id', 'template'])->name('bap.custom.preview');
+Route::get('/bap/{id}/custom/{template}/pdf', [BapController::class, 'generateCustomPdf'])->whereNumber(['id', 'template'])->name('bap.custom.pdf');
+Route::get('/bap/{id}/custom/{template}/docx', [BapController::class, 'generateCustomDocx'])->whereNumber(['id', 'template'])->name('bap.custom.docx');
+Route::resource('bap', BapController::class)->except(['create', 'edit', 'show']);
+
+// SPK (Surat Perintah Kerja) API & Routes
+Route::get('/api/spk/tahun', [SpkController::class, 'getTahunAnggaran'])->name('api.spk.tahun');
+Route::get('/api/spk/bku-available', [SpkController::class, 'getAvailableBku'])->name('api.spk.bku-available');
+Route::get('/api/spk/search', [SpkController::class, 'search'])->name('api.spk.search');
+Route::get('/spk/{id}/preview', [SpkController::class, 'previewPdf'])->name('spk.preview');
+Route::get('/spk/{id}/pdf', [SpkController::class, 'generatePdf'])->name('spk.pdf');
+Route::get('/spk/{id}/custom/{template}/preview', [SpkController::class, 'previewCustomPdf'])->whereNumber(['id', 'template'])->name('spk.custom.preview');
+Route::get('/spk/{id}/custom/{template}/pdf', [SpkController::class, 'generateCustomPdf'])->whereNumber(['id', 'template'])->name('spk.custom.pdf');
+Route::get('/spk/{id}/custom/{template}/docx', [SpkController::class, 'generateCustomDocx'])->whereNumber(['id', 'template'])->name('spk.custom.docx');
+Route::resource('spk', SpkController::class)->except(['create', 'edit', 'show']);
+
+// Rekening Koran (Catatan Mutasi & Arsip PDF/Gambar) API & Routes
+Route::get('/api/rekening-koran/tahun', [RekeningKoranController::class, 'getTahunAnggaran'])->name('api.rekening-koran.tahun');
+Route::get('/api/rekening-koran/defaults', [RekeningKoranController::class, 'getDefaults'])->name('api.rekening-koran.defaults');
+Route::get('/api/rekening-koran/search', [RekeningKoranController::class, 'search'])->name('api.rekening-koran.search');
+Route::get('/api/rekening-koran/arsip', [RekeningKoranController::class, 'arsipIndex'])->name('api.rekening-koran.arsip.index');
+Route::post('/api/rekening-koran/arsip', [RekeningKoranController::class, 'arsipStore'])->name('api.rekening-koran.arsip.store');
+Route::delete('/api/rekening-koran/arsip/{id}', [RekeningKoranController::class, 'arsipDestroy'])->whereNumber('id')->name('api.rekening-koran.arsip.destroy');
+Route::get('/rekening-koran/arsip/{id}/file', [RekeningKoranController::class, 'arsipFile'])->whereNumber('id')->name('rekening-koran.arsip.file');
+Route::get('/rekening-koran/arsip/{id}/pdf', [RekeningKoranController::class, 'arsipPdf'])->whereNumber('id')->name('rekening-koran.arsip.pdf');
+Route::get('/rekening-koran/{id}/preview', [RekeningKoranController::class, 'previewPdf'])->whereNumber('id')->name('rekening-koran.preview');
+Route::get('/rekening-koran/{id}/pdf', [RekeningKoranController::class, 'generatePdf'])->whereNumber('id')->name('rekening-koran.pdf');
+Route::get('/rekening-koran/{id}/custom/{template}/preview', [RekeningKoranController::class, 'previewCustomPdf'])->whereNumber(['id', 'template'])->name('rekening-koran.custom.preview');
+Route::get('/rekening-koran/{id}/custom/{template}/pdf', [RekeningKoranController::class, 'generateCustomPdf'])->whereNumber(['id', 'template'])->name('rekening-koran.custom.pdf');
+Route::get('/rekening-koran/{id}/custom/{template}/docx', [RekeningKoranController::class, 'generateCustomDocx'])->whereNumber(['id', 'template'])->name('rekening-koran.custom.docx');
+Route::resource('rekening-koran', RekeningKoranController::class)
+    ->parameters(['rekening-koran' => 'id'])
+    ->except(['create', 'edit', 'show']);
 
 // Tanda Terima API & Routes
 Route::get('/api/tanda-terima/tahun', [TandaTerimaController::class, 'getTahunAnggaran'])->name('api.tanda-terima.tahun');
@@ -455,6 +522,8 @@ Route::get('/laporan/lph/{id}/custom/{template}/docx', [LphController::class, 'g
 // Route::get('/tanda-terima/pdf', [TandaTerimaController::class, 'generatePdf'])->name('tanda_terima.pdf'); // Replaced by {id}/pdf above to be more standard
 
 // API Routes for Rekapitulasi
+Route::get('/api/rekapitulasi/pajak-settings', [RekapitulasiController::class, 'getPajakSettings'])->name('api.rekapitulasi.pajak-settings.get');
+Route::post('/api/rekapitulasi/pajak-settings', [RekapitulasiController::class, 'savePajakSettings'])->name('api.rekapitulasi.pajak-settings.save');
 Route::get('/api/bkp-bank/data', [BukuBankController::class, 'getBkpBankData'])->name('api.bkp-bank.data');
 Route::get('/api/bkp-pembantu/data', [BukuKasPembantuTunaiController::class, 'getBkpPembantuData'])->name('api.bkp-pembantu.data');
 Route::get('/api/bkp-umum/data', [BukuKasUmumController::class, 'getRekapanBkuAjax'])->name('api.bkp-umum.data');
@@ -462,6 +531,8 @@ Route::get('/api/bkp-pajak/data', [BukuPajakController::class, 'getBkpPajakData'
 Route::get('/api/bkp-rob/data', [BukuRobController::class, 'getBkpRobData'])->name('api.bkp-rob.data');
 Route::get('/api/bkp-reg/data', [RegistrasiPenutupanKasController::class, 'getBkpRegData'])->name('api.bkp-reg.data');
 Route::get('/api/ba/data', [BeritaAcaraPenutupanController::class, 'getBeritaAcaraData'])->name('api.ba.data');
+Route::get('/api/lpkb/data', [LaporanPenutupanKasController::class, 'getData'])->name('api.lpkb.data');
+Route::post('/api/lpkb/nomor', [LaporanPenutupanKasController::class, 'saveNomorSurat'])->name('api.lpkb.save-nomor');
 Route::get('/api/realisasi/data', [RekapitulasiRealisasiController::class, 'getRealisasiData'])->name('api.realisasi.data');
 Route::get('/api/realisasi/rekening', [RekapitulasiRealisasiController::class, 'getRekapRealisasiPerRekeningData'])->name('api.realisasi.rekening');
 Route::get('/api/bhp/data', [BhpController::class, 'getData'])->name('api.bhp.data');
@@ -479,10 +550,21 @@ Route::get('/bkp-pajak/excel', [BukuPajakController::class, 'generateBkpPajakExc
 Route::get('/bkp-rob/cetak', [BukuRobController::class, 'generateBkpRobPdf'])->name('bkp-rob.cetak');
 Route::get('/bkp-reg/cetak', [RegistrasiPenutupanKasController::class, 'generateBkpRegPdf'])->name('bkp-reg.cetak');
 Route::get('/ba/cetak', [BeritaAcaraPenutupanController::class, 'generateBeritaAcaraPdf'])->name('ba.cetak');
+Route::get('/lpkb/cetak', [LaporanPenutupanKasController::class, 'generatePdf'])->name('lpkb.cetak');
 Route::get('/realisasi/cetak', [RekapitulasiRealisasiController::class, 'generatePdf'])->name('realisasi.cetak');
 Route::get('/rek-realisasi/cetak', [RekapitulasiRealisasiController::class, 'generateRekapRealisasiPerRekeningPdf'])->name('rek-realisasi.cetak');
 Route::get('/bhp/cetak', [BhpController::class, 'generatePdf'])->name('bhp.cetak');
 Route::get('/bhm/cetak', [BhmController::class, 'generatePdf'])->name('bhm.cetak');
+
+// Custom Word (.docx) Template Print/Download Routes for 12 Rekapitulasi Documents
+Route::get('/rekapitulasi/custom/{type}/{template}/pdf', [RekapitulasiCustomTemplateController::class, 'pdf'])
+    ->whereIn('type', SpjTemplate::REKAPITULASI_TYPES)
+    ->whereNumber('template')
+    ->name('rekapitulasi.custom.pdf');
+Route::get('/rekapitulasi/custom/{type}/{template}/docx', [RekapitulasiCustomTemplateController::class, 'docx'])
+    ->whereIn('type', SpjTemplate::REKAPITULASI_TYPES)
+    ->whereNumber('template')
+    ->name('rekapitulasi.custom.docx');
 
 // AI Pra-Audit Routes
 Route::get('/api/bku-audit/status', [BkuAuditController::class, 'getStatus'])->name('api.bku-audit.status');
@@ -493,3 +575,26 @@ Route::get('/bku-audit/pdf/{id}', [BkuAuditController::class, 'exportPdf'])->nam
 Route::post('/api/ai/copilot/chat', [AiCopilotController::class, 'chat'])->name('api.ai.copilot.chat');
 Route::post('/api/ai/copilot/commit', [AiCopilotController::class, 'commitTransaction'])->name('api.ai.copilot.commit');
 Route::get('/api/ai/copilot/context', [AiCopilotController::class, 'getQuickContext'])->name('api.ai.copilot.context');
+
+// SK & Surat (5 Varian Terisolasi)
+Route::prefix('sk-surat')->name('sk-surat.')->group(function () {
+    Route::get('/', [SkSuratController::class, 'index'])->name('index');
+    Route::get('/tag-catalog', [SkSuratController::class, 'tagCatalog'])->name('tag-catalog');
+    Route::get('/data-sources/options', [SkSuratController::class, 'dataSourceOptions'])->name('data-sources.options');
+    Route::post('/data-sources/resolve', [SkSuratController::class, 'resolveDataSourceTags'])->name('data-sources.resolve');
+    Route::post('/folder', [SkSuratController::class, 'storeFolder'])->name('folder.store');
+    Route::put('/folder/{folder}', [SkSuratController::class, 'updateFolder'])->name('folder.update');
+    Route::delete('/folder/{folder}', [SkSuratController::class, 'destroyFolder'])->name('folder.destroy');
+    Route::get('/folder/{folder}', [SkSuratController::class, 'show'])->name('show');
+    Route::post('/folder/{folder}/template', [SkSuratController::class, 'storeTemplate'])->name('template.store');
+    Route::post('/template/{template}/rescan', [SkSuratController::class, 'rescanTemplate'])->name('template.rescan');
+    Route::put('/template/{template}/tag-mapping', [SkSuratController::class, 'updateTemplateTagMapping'])->name('template.tag-mapping');
+    Route::delete('/template/{template}', [SkSuratController::class, 'destroyTemplate'])->name('template.destroy');
+    Route::post('/folder/{folder}/dokumen', [SkSuratController::class, 'storeDokumen'])->name('dokumen.store');
+    Route::put('/dokumen/{dokumen}', [SkSuratController::class, 'updateDokumen'])->name('dokumen.update');
+    Route::post('/folder/{folder}/upload-arsip', [SkSuratController::class, 'uploadArsip'])->name('dokumen.upload-arsip');
+    Route::delete('/dokumen/{dokumen}', [SkSuratController::class, 'destroyDokumen'])->name('dokumen.destroy');
+    Route::get('/dokumen/{dokumen}/download-docx', [SkSuratController::class, 'downloadDocx'])->name('dokumen.download-docx');
+    Route::get('/dokumen/{dokumen}/export-pdf', [SkSuratController::class, 'exportPdf'])->name('dokumen.export-pdf');
+    Route::get('/dokumen/{dokumen}/download-archive', [SkSuratController::class, 'downloadArchive'])->name('dokumen.download-archive');
+});

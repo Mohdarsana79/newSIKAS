@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Imports\RekeningBelanjaImport;
 use App\Models\RekeningBelanja;
+use App\Services\ExternalStorageService;
 use App\Services\ReferensiKodeService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -152,8 +153,12 @@ class RekeningBelanjaController extends Controller
     public function downloadTemplate()
     {
         $path = 'templates/template_rekening_belanja.xlsx';
-        if (Storage::disk('public')->exists($path)) {
-            return response()->download(storage_path('app/public/'.$path));
+        $resolved = app(ExternalStorageService::class)->resolveReadPath(
+            ExternalStorageService::VISIBILITY_PUBLIC,
+            $path,
+        );
+        if ($resolved !== null) {
+            return response()->download($resolved);
         }
 
         return redirect()->back()->with('error', 'File template tidak ditemukan.');

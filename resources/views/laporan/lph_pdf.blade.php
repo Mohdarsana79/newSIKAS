@@ -249,12 +249,12 @@
                 Kepala Satdik
                 <br><br><br><br><br>
                 <div style="font-weight: bold;">{{ $kepala_sekolah->nama ?? '.....................................' }}</div>
-                <div style="border-top: 1px solid black; display: inline-block; padding-top: 2px;">NIP. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
+                <div style="border-top: 1px solid black; display: inline-block; padding-top: 2px;">{{ $kepala_sekolah->jenis_nip ?? 'NIP' }}. {{ $kepala_sekolah->nip ?? '.....................................' }}</div>
             </td>
         </tr>
     </table>
     
-    <div class="page-number">Laporan Penggunaan Hibah Dana BOSP Semester {{ $lph->semester }} Tahun {{ $lph->penganggaran->tahun_anggaran }}</div>
+    <div class="page-number">Laporan Penggunaan Hibah Dana {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS Daerah' : 'BOSP' }} Semester {{ $lph->semester }} Tahun {{ $lph->penganggaran->tahun_anggaran }}</div>
     <div class="pagination-info">Halaman 1 dari 1</div>
 
 </body>

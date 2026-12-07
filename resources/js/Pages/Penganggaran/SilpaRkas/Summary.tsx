@@ -17,6 +17,7 @@ import TabAlurKas from './Partials/TabAlurKas';
 import TabRincianPencairan from '../Rkas/Partials/TabRincianPencairan';
 import MobileRkasSummaryView from '@/Components/Mobile/MobileRkasSummaryView';
 import RkasDateModal from '@/Components/Rkas/RkasDateModal';
+import usePermission from '@/Hooks/usePermission';
 
 interface SummaryProps extends Record<string, unknown> {
     anggaran: {
@@ -137,6 +138,8 @@ interface SummaryProps extends Record<string, unknown> {
 }
 
 export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaBulananData, rekapData, perTahapData, lembarData, rincianData, grafikData }: PageProps<SummaryProps>) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('penganggaran');
     const [activeTab, setActiveTab] = useState('Rka Tahapan');
     const [selectedMonth, setSelectedMonth] = useState('Januari');
     const [isLoading, setIsLoading] = useState(false);
@@ -417,7 +420,8 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
                 onMonthChange={handleMonthChange}
                 dateLabel="Tanggal Cetak"
                 dateFormatted={formatDateSafe(anggaran.tanggal_cetak)}
-                onOpenDateModal={() => setShowDateModal(true)}
+                canEditDate={canWrite}
+                onOpenDateModal={() => { if (canWrite) setShowDateModal(true); }}
                 onOpenPrintModal={(target) => {
                     setPrintTarget(target as any);
                     setShowPrintModal(true);
@@ -443,15 +447,17 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
                         <p className="text-[11.5px] font-medium text-slate-500 dark:text-slate-400">Rekap Rencana Kegiatan dan Anggaran Sekolah</p>
                     </div>
                     <div className="flex items-center gap-2">
-                        <button
-                            onClick={() => setShowDateModal(true)}
-                            className="flex items-center gap-2 rounded-2xl bg-lime-400 px-4 py-2 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300"
-                        >
-                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                            </svg>
-                            Tanggal Cetak
-                        </button>
+                        {canWrite && (
+                            <button
+                                onClick={() => setShowDateModal(true)}
+                                className="flex items-center gap-2 rounded-2xl bg-lime-400 px-4 py-2 text-[11.5px] font-extrabold text-slate-950 shadow-lime transition hover:-translate-y-0.5 hover:bg-lime-300"
+                            >
+                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                </svg>
+                                Tanggal Cetak
+                            </button>
+                        )}
                         <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                             Tanggal Cetak: {formatDateSafe(anggaran.tanggal_cetak)}
                         </span>
@@ -510,7 +516,7 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
                             <TabGrafik grafikData={grafikData} isDarkMode={isDarkMode} />
                         )}
                         {activeTab === 'Rincian Pencairan' && (
-                            <TabRincianPencairan anggaran={anggaran} tahapanData={tahapanData} variant='silpa_rkas' onPrint={(target, params) => { if (params?.tahap) setRpTahap(params.tahap); setPrintTarget(target as any); setShowPrintModal(true); }} onExportExcel={(target, params) => { if (params?.tahap) setRpTahap(params.tahap); handleExportExcel(target); }} />
+                            <TabRincianPencairan anggaran={anggaran} tahapanData={tahapanData} variant='silpa_rkas' canWrite={canWrite} onPrint={(target, params) => { if (params?.tahap) setRpTahap(params.tahap); setPrintTarget(target as any); setShowPrintModal(true); }} onExportExcel={(target, params) => { if (params?.tahap) setRpTahap(params.tahap); handleExportExcel(target); }} />
                         )}
                         {activeTab === 'Alur Kas' && (
                             <TabAlurKas anggaran={anggaran} tahapanData={tahapanData} months={months} onPrint={(target) => { setPrintTarget(target as any); setShowPrintModal(true); }} />
@@ -521,7 +527,7 @@ export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaB
             </div >
             {/* Modal Tanggal Cetak (Neo-Bento Desktop & Bottom Sheet Android) */}
             <RkasDateModal
-                show={showDateModal}
+                show={canWrite && showDateModal}
                 onClose={() => setShowDateModal(false)}
                 onSubmit={handleSaveTanggalCetak}
                 value={dateData.tanggal_cetak}

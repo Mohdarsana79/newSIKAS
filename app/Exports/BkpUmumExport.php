@@ -11,15 +11,19 @@ class BkpUmumExport implements FromView, ShouldAutoSize, WithTitle
 {
     protected $reportData;
 
-    public function __construct($reportData)
+    protected string $sumberDana;
+
+    public function __construct($reportData, string $sumberDana = 'BOSP Reguler')
     {
         $this->reportData = $reportData;
+        $this->sumberDana = $sumberDana;
     }
 
     public function view(): View
     {
         return view('laporan.bkp_umum_excel', [
             'reportData' => $this->reportData,
+            'sumberDana' => $this->sumberDana,
         ]);
     }
 

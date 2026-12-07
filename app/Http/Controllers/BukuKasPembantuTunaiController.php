@@ -7,6 +7,8 @@ use App\Exports\BkpPembantuTunaiExport;
 use App\Models\Penganggaran;
 use App\Services\BkuArkasDisplayService;
 use App\Services\BukuKasService;
+use App\Services\RekapPajakSettingService;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -198,6 +200,7 @@ class BukuKasPembantuTunaiController extends Controller
                 'paperSize' => $paperSize,
                 'orientation' => $orientation,
                 'fontSize' => $fontSize,
+                'sumberDana' => VariantConfig::title($this->variant),
             ]);
 
             $pdf->setPaper(
@@ -269,7 +272,7 @@ class BukuKasPembantuTunaiController extends Controller
                 return response('Data tidak ditemukan', 404);
             }
 
-            return Excel::download(new BkpPembantuTunaiExport($reportData), "BKP_Pembantu_Tunai_{$bulan}_{$tahun}.xlsx");
+            return Excel::download(new BkpPembantuTunaiExport($reportData, VariantConfig::title($this->variant)), "BKP_Pembantu_Tunai_{$bulan}_{$tahun}.xlsx");
 
         } catch (\Exception $e) {
             Log::error('Error generating BKP Pembantu Tunai Excel: '.$e->getMessage());
@@ -316,15 +319,21 @@ class BukuKasPembantuTunaiController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $bkuPajakDisetorTunai = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-            ->with(['rekeningBelanja'])
-            ->whereMonth('tanggal_lapor', $bulanAngka)
-            ->whereYear('tanggal_lapor', $tahun)
-            ->whereNotNull('ntpn')
-            ->where('is_bunga_record', false)
-            ->where('jenis_transaksi', 'tunai')
-            ->orderBy('tanggal_lapor', 'asc')
-            ->get();
+        $pajakSetting = app(RekapPajakSettingService::class);
+        $hidePajakTunai = $pajakSetting->isHidePajakBkpTunai();
+        $setorDateCol = $pajakSetting->setorPajakDateColumn();
+
+        $bkuPajakDisetorTunai = $hidePajakTunai
+            ? collect()
+            : ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                ->with(['rekeningBelanja'])
+                ->whereMonth($setorDateCol, $bulanAngka)
+                ->whereYear($setorDateCol, $tahun)
+                ->whereNotNull('ntpn')
+                ->where('is_bunga_record', false)
+                ->where('jenis_transaksi', 'tunai')
+                ->orderBy($setorDateCol, 'asc')
+                ->get();
 
         $saldoAwalTunai = $this->bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $bulanAngka);
         $totalPenerimaan = $saldoAwalTunai + $penarikanTunais->sum('jumlah_penarikan');
@@ -334,21 +343,23 @@ class BukuKasPembantuTunaiController extends Controller
         $pajakDaerahPenerimaan = 0;
         $pajakDaerahPengeluaran = 0;
 
-        foreach ($bkuDataTunai as $transaksi) {
-            if ($transaksi->total_pajak > 0) {
-                $pajakPenerimaan += $transaksi->total_pajak;
+        if (! $hidePajakTunai) {
+            foreach ($bkuDataTunai as $transaksi) {
+                if ($transaksi->total_pajak > 0) {
+                    $pajakPenerimaan += $transaksi->total_pajak;
+                }
+                if ($transaksi->total_pajak_daerah > 0) {
+                    $pajakDaerahPenerimaan += $transaksi->total_pajak_daerah;
+                }
             }
-            if ($transaksi->total_pajak_daerah > 0) {
-                $pajakDaerahPenerimaan += $transaksi->total_pajak_daerah;
-            }
-        }
 
-        foreach ($bkuPajakDisetorTunai as $transaksi) {
-            if ($transaksi->total_pajak > 0) {
-                $pajakPengeluaran += $transaksi->total_pajak;
-            }
-            if ($transaksi->total_pajak_daerah > 0) {
-                $pajakDaerahPengeluaran += $transaksi->total_pajak_daerah;
+            foreach ($bkuPajakDisetorTunai as $transaksi) {
+                if ($transaksi->total_pajak > 0) {
+                    $pajakPengeluaran += $transaksi->total_pajak;
+                }
+                if ($transaksi->total_pajak_daerah > 0) {
+                    $pajakDaerahPengeluaran += $transaksi->total_pajak_daerah;
+                }
             }
         }
 
@@ -428,29 +439,31 @@ class BukuKasPembantuTunaiController extends Controller
                 ];
             }
 
-            if ($bku->total_pajak > 0) {
-                $items[] = [
-                    'tanggal' => $bku->tanggal_transaksi,
-                    'uraian' => trim('Terima Pajak '.$bku->pajak.' '.((float) $bku->persen_pajak).'% '.$uraianBelanja),
-                    'no_bukti' => $bku->kode_masa_pajak ?? ($isArkasMode ? $noBukti : null),
-                    'kode_rekening' => '-',
-                    'penerimaan' => $bku->total_pajak,
-                    'pengeluaran' => 0,
-                    'sort_order' => 11,
-                    'group_id' => $blockCounter,
-                ];
-            }
-            if ($bku->total_pajak_daerah > 0) {
-                $items[] = [
-                    'tanggal' => $bku->tanggal_transaksi,
-                    'uraian' => trim('Terima Pajak '.$bku->pajak_daerah.' '.((float) $bku->persen_pajak_daerah).'% '.$uraianBelanja),
-                    'no_bukti' => '-',
-                    'kode_rekening' => '-',
-                    'penerimaan' => $bku->total_pajak_daerah,
-                    'pengeluaran' => 0,
-                    'sort_order' => 11,
-                    'group_id' => $blockCounter,
-                ];
+            if (! $hidePajakTunai) {
+                if ($bku->total_pajak > 0) {
+                    $items[] = [
+                        'tanggal' => $bku->tanggal_transaksi,
+                        'uraian' => trim('Terima Pajak '.$bku->pajak.' '.((float) $bku->persen_pajak).'% '.$uraianBelanja),
+                        'no_bukti' => $bku->kode_masa_pajak ?? ($isArkasMode ? $noBukti : null),
+                        'kode_rekening' => '-',
+                        'penerimaan' => $bku->total_pajak,
+                        'pengeluaran' => 0,
+                        'sort_order' => 11,
+                        'group_id' => $blockCounter,
+                    ];
+                }
+                if ($bku->total_pajak_daerah > 0) {
+                    $items[] = [
+                        'tanggal' => $bku->tanggal_transaksi,
+                        'uraian' => trim('Terima Pajak '.$bku->pajak_daerah.' '.((float) $bku->persen_pajak_daerah).'% '.$uraianBelanja),
+                        'no_bukti' => '-',
+                        'kode_rekening' => '-',
+                        'penerimaan' => $bku->total_pajak_daerah,
+                        'pengeluaran' => 0,
+                        'sort_order' => 11,
+                        'group_id' => $blockCounter,
+                    ];
+                }
             }
         }
 
@@ -464,7 +477,7 @@ class BukuKasPembantuTunaiController extends Controller
             $uraianBelanja = $displayService->resolveHeaderUraian($bku, $isArkasMode);
             if ($bku->total_pajak > 0) {
                 $items[] = [
-                    'tanggal' => $bku->tanggal_lapor,
+                    'tanggal' => $bku->{$setorDateCol},
                     'uraian' => trim('Setor Pajak '.$bku->pajak.' '.((float) $bku->persen_pajak).'%'.' '.$uraianBelanja),
                     'no_bukti' => $bku->ntpn,
                     'kode_rekening' => '-',
@@ -476,7 +489,7 @@ class BukuKasPembantuTunaiController extends Controller
             }
             if ($bku->total_pajak_daerah > 0) {
                 $items[] = [
-                    'tanggal' => $bku->tanggal_lapor,
+                    'tanggal' => $bku->{$setorDateCol},
                     'uraian' => trim('Setor Pajak '.$bku->pajak_daerah.' '.((float) $bku->persen_pajak_daerah).'%'.' '.$uraianBelanja),
                     'no_bukti' => '-',
                     'kode_rekening' => '-',
@@ -502,10 +515,14 @@ class BukuKasPembantuTunaiController extends Controller
             return ($a['sort_order'] ?? 99) - ($b['sort_order'] ?? 99);
         });
 
+        $uraianSaldoAwalTunai = $this->buildUraianSaldoAwalTunai($tahun, $bulanAngka);
+
         return [
             'items' => $items,
             'data' => [
                 'saldoAwalTunai' => $saldoAwalTunai,
+                'uraianSaldoAwalTunai' => $uraianSaldoAwalTunai,
+                'uraian_saldo_awal_tunai' => $uraianSaldoAwalTunai,
                 'totalPenerimaan' => $totalPenerimaan,
                 'totalPengeluaran' => $totalPengeluaran,
                 'currentSaldo' => $currentSaldo,
@@ -522,15 +539,36 @@ class BukuKasPembantuTunaiController extends Controller
             'kepala_sekolah' => [
                 'nama' => $penganggaran->kepala_sekolah ?? $penganggaran->sekolah->nama_kepala_sekolah,
                 'nip' => $penganggaran->nip_kepala_sekolah ?? $penganggaran->sekolah->nip_kepala_sekolah,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_kepala_sekolah ?? null),
             ],
             'bendahara' => [
                 'nama' => $penganggaran->bendahara ?? $penganggaran->sekolah->nama_bendahara,
                 'nip' => $penganggaran->nip_bendahara ?? $penganggaran->sekolah->nip_bendahara,
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
+                'jenis_nip' => OfficialIdLabel::normalize($penganggaran->jenis_nip_bendahara ?? null),
             ],
         ];
     }
 
     // Helper methods
+    private function buildUraianSaldoAwalTunai(int|string $tahun, int $bulanAngka): string
+    {
+        $bulanList = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+
+        if ($bulanAngka <= 1) {
+            $suffix = 'Desember '.((int) $tahun - 1);
+        } else {
+            $suffix = ($bulanList[$bulanAngka - 1] ?? 'Desember').' '.$tahun;
+        }
+
+        return 'Saldo Tunai Bulan '.$suffix;
+    }
+
     private function convertBulanToNumber($bulan)
     {
         $bulanList = [

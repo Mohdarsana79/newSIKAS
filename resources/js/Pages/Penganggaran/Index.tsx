@@ -5,6 +5,7 @@ import { PageProps } from '@/types';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePage } from '@inertiajs/react';
 import useVariantRoute from '@/Hooks/useVariantRoute';
+import usePermission from '@/Hooks/usePermission';
 import Modal from '@/Components/Modal';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
@@ -38,6 +39,13 @@ interface PenganggaranItem {
     tahun: string;
 }
 
+type JenisNipOption = 'NIP' | 'NIY' | 'NUPTK';
+const JENIS_NIP_OPTIONS: JenisNipOption[] = ['NIP', 'NIY', 'NUPTK'];
+const normalizeJenisNip = (val?: string | null): JenisNipOption => {
+    const upper = String(val ?? '').trim().toUpperCase();
+    return upper === 'NIY' || upper === 'NUPTK' ? upper : 'NIP';
+};
+
 interface Anggaran {
     id: number;
     pagu_anggaran: number;
@@ -45,17 +53,19 @@ interface Anggaran {
     komite: string;
     kepala_sekolah: string;
     nip_kepala_sekolah: string;
+    jenis_nip_kepala_sekolah?: JenisNipOption;
     sk_kepala_sekolah: string;
     tanggal_sk_kepala_sekolah: string;
     bendahara: string;
     nip_bendahara: string;
+    jenis_nip_bendahara?: JenisNipOption;
     sk_bendahara: string;
     tanggal_sk_bendahara: string;
     created_at: string;
     updated_at: string;
 }
 
-type BudgetVariant = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa';
+type BudgetVariant = 'reguler' | 'kinerja' | 'silpa' | 'kinerja_silpa' | 'bosda';
 
 interface OfficialHistoryItem {
     tahun_anggaran: string;
@@ -64,10 +74,12 @@ interface OfficialHistoryItem {
     komite: string;
     kepala_sekolah: string;
     nip_kepala_sekolah: string;
+    jenis_nip_kepala_sekolah?: JenisNipOption;
     sk_kepala_sekolah: string;
     tanggal_sk_kepala_sekolah: string;
     bendahara: string;
     nip_bendahara: string;
+    jenis_nip_bendahara?: JenisNipOption;
     sk_bendahara: string;
     tanggal_sk_bendahara: string;
 }
@@ -123,10 +135,12 @@ function buildEffectiveOfficialHistory(
         komite: String(item.komite ?? ''),
         kepala_sekolah: String(item.kepala_sekolah ?? ''),
         nip_kepala_sekolah: String(item.nip_kepala_sekolah ?? ''),
+        jenis_nip_kepala_sekolah: normalizeJenisNip(item.jenis_nip_kepala_sekolah),
         sk_kepala_sekolah: String(item.sk_kepala_sekolah ?? ''),
         tanggal_sk_kepala_sekolah: normalizeDateOnly(item.tanggal_sk_kepala_sekolah),
         bendahara: String(item.bendahara ?? ''),
         nip_bendahara: String(item.nip_bendahara ?? ''),
+        jenis_nip_bendahara: normalizeJenisNip(item.jenis_nip_bendahara),
         sk_bendahara: String(item.sk_bendahara ?? ''),
         tanggal_sk_bendahara: normalizeDateOnly(item.tanggal_sk_bendahara),
     }));
@@ -206,6 +220,7 @@ export default function Index({
     variant = 'reguler',
     can_create = false,
     referensi_stats_per_year = {},
+    supports_arkas = true,
 }: PageProps<{
     items: PenganggaranItem[];
     anggarans: Anggaran[];
@@ -213,8 +228,12 @@ export default function Index({
     variant?: BudgetVariant;
     can_create: boolean;
     referensi_stats_per_year?: Record<string, { kegiatan: number; rekening: number }>;
+    supports_arkas?: boolean;
 }>) {
-    const isKepalaSekolah = Boolean(auth?.user?.is_kepala_sekolah || auth?.user?.role === 'kepala_sekolah');
+    const { canWrite: canWriteModule, canAbility } = usePermission();
+    const canWrite = canWriteModule('penganggaran');
+    const canReviewRkas = canAbility('rkas_review');
+    const canApproveRkas = canAbility('rkas_approve');
     const vroute = useVariantRoute();
     const routePrefix = usePage<any>().props.routePrefix || '';
     
@@ -222,8 +241,9 @@ export default function Index({
     if (routePrefix === 'silpa-') activeTab = 'SiLPA BOSP Reguler';
     else if (routePrefix === 'kinerja-') activeTab = 'BOSP Kinerja';
     else if (routePrefix === 'kinerja-silpa-') activeTab = 'SiLPA BOSP Kinerja';
+    else if (routePrefix === 'bosda-') activeTab = 'BOS Daerah';
 
-    const tabs = ['BOSP Reguler', 'SiLPA BOSP Reguler', 'BOSP Kinerja', 'SiLPA BOSP Kinerja', 'Lainnya'];
+    const tabs = ['BOSP Reguler', 'SiLPA BOSP Reguler', 'BOSP Kinerja', 'SiLPA BOSP Kinerja', 'BOS Daerah'];
     
     const [isRestrictionModalOpen, setIsRestrictionModalOpen] = useState(false);
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -248,6 +268,7 @@ export default function Index({
     const [selectedPenganggaranId, setSelectedPenganggaranId] = useState<number | null>(null);
 
     const handleCheckArkasPerubahan = async (id: number, tahun: string) => {
+        if (!canWrite) return;
         setIsCheckingArkas(true);
         setActiveCheckingId(id);
         setSelectedPenganggaranId(id);
@@ -281,7 +302,7 @@ export default function Index({
     };
 
     const confirmPullArkas = () => {
-        if (!selectedPenganggaranId) return;
+        if (!canWrite || !selectedPenganggaranId) return;
         if (arkasPreviewData?.current_rkas_count > 0 && !confirmOverwrite) {
             setAlertMessage('Harap centang persetujuan penimpaan (overwrite) untuk melanjutkan penarikan data.');
             setIsAlertModalOpen(true);
@@ -328,10 +349,12 @@ export default function Index({
         komite: '',
         kepala_sekolah: '',
         nip_kepala_sekolah: '',
+        jenis_nip_kepala_sekolah: 'NIP' as JenisNipOption,
         sk_kepala_sekolah: '',
         tanggal_sk_kepala_sekolah: '',
         bendahara: '',
         nip_bendahara: '',
+        jenis_nip_bendahara: 'NIP' as JenisNipOption,
         sk_bendahara: '',
         tanggal_sk_bendahara: '',
     });
@@ -539,10 +562,12 @@ export default function Index({
             komite: previousOfficialSource.komite,
             kepala_sekolah: previousOfficialSource.kepala_sekolah,
             nip_kepala_sekolah: previousOfficialSource.nip_kepala_sekolah,
+            jenis_nip_kepala_sekolah: normalizeJenisNip(previousOfficialSource.jenis_nip_kepala_sekolah),
             sk_kepala_sekolah: previousOfficialSource.sk_kepala_sekolah,
             tanggal_sk_kepala_sekolah: previousOfficialSource.tanggal_sk_kepala_sekolah,
             bendahara: previousOfficialSource.bendahara,
             nip_bendahara: previousOfficialSource.nip_bendahara,
+            jenis_nip_bendahara: normalizeJenisNip(previousOfficialSource.jenis_nip_bendahara),
             sk_bendahara: previousOfficialSource.sk_bendahara,
             tanggal_sk_bendahara: previousOfficialSource.tanggal_sk_bendahara,
         }));
@@ -554,6 +579,7 @@ export default function Index({
 
     const submit = (e: React.FormEvent) => {
         e.preventDefault();
+        if (!canWrite) return;
 
         if (editMode && editId) {
             put(vroute('penganggaran.update', editId), {
@@ -585,6 +611,7 @@ export default function Index({
     };
 
     const handleCreate = () => {
+        if (!canWrite) return;
         if (!can_create) {
             setIsRestrictionModalOpen(true);
             return;
@@ -599,6 +626,7 @@ export default function Index({
     };
 
     const handleEdit = (id: number) => {
+        if (!canWrite) return;
         const item = anggarans.find(a => a.id === id);
         if (item) {
             resetModalHelpers();
@@ -612,10 +640,12 @@ export default function Index({
                 komite: item.komite,
                 kepala_sekolah: item.kepala_sekolah,
                 nip_kepala_sekolah: item.nip_kepala_sekolah,
+                jenis_nip_kepala_sekolah: normalizeJenisNip(item.jenis_nip_kepala_sekolah),
                 sk_kepala_sekolah: item.sk_kepala_sekolah,
                 tanggal_sk_kepala_sekolah: item.tanggal_sk_kepala_sekolah,
                 bendahara: item.bendahara,
                 nip_bendahara: item.nip_bendahara,
+                jenis_nip_bendahara: normalizeJenisNip(item.jenis_nip_bendahara),
                 sk_bendahara: item.sk_bendahara,
                 tanggal_sk_bendahara: item.tanggal_sk_bendahara,
             });
@@ -625,6 +655,7 @@ export default function Index({
     };
 
     const handleDelete = (id: number, status: 'regular' | 'perubahan') => {
+        if (!canWrite) return;
         const item = items.find(i => i.id === id && i.status === status);
         if (!item) return;
 
@@ -706,7 +737,7 @@ export default function Index({
                     }
                     subtitle="Kelola Rencana Kegiatan dan Anggaran Sekolah (RKAS) Anda di sini."
                     actions={
-                        !isKepalaSekolah ? (
+                        canWrite ? (
                             <PrimaryButton onClick={handleCreate}>
                                 <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
@@ -731,7 +762,7 @@ export default function Index({
                         progressLeftLabel={`${jumlahAwal} RKAS Awal`}
                         progressRightLabel={`${jumlahPerubahan} RKAS Perubahan`}
                     />
-                    {!isKepalaSekolah && (
+                    {canWrite && (
                         <StickyMobileActionBar>
                             <button
                                 type="button"
@@ -851,6 +882,8 @@ export default function Index({
                                     router.visit(route('kinerja-penganggaran.index'));
                                 } else if (key === 'SiLPA BOSP Kinerja') {
                                     router.visit(route('kinerja-silpa-penganggaran.index'));
+                                } else if (key === 'BOS Daerah') {
+                                    router.visit(route('bosda-penganggaran.index'));
                                 }
                             }}
                             items={tabs.map((tab) => ({ key: tab, label: tab }))}
@@ -900,14 +933,14 @@ export default function Index({
                     {items.length === 0 ? (
                         <EmptyState
                             title="Tidak ada data anggaran"
-                            description="Mulailah dengan membuat anggaran baru."
+                            description={canWrite ? 'Mulailah dengan membuat anggaran baru.' : 'Belum ada data anggaran untuk varian ini.'}
                             icon={
                                 <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2h-1" />
                                 </svg>
                             }
                             action={
-                                !isKepalaSekolah ? (
+                                canWrite ? (
                                     <PrimaryButton onClick={handleCreate}>
                                         <svg className="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                                             <path fillRule="evenodd" d="M10 3a1 1 0 011 1v5h5a1 1 0 110 2h-5v5a1 1 0 11-2 0v-5H4a1 1 0 110-2h5V4a1 1 0 011-1z" clipRule="evenodd" />
@@ -999,7 +1032,7 @@ export default function Index({
 
                                     <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-slate-100 pt-3 dark:border-white/5">
                                         {/* Edit Button - Conditional */}
-                                        {!isKepalaSekolah && item.status === 'regular' && (
+                                        {canWrite && item.status === 'regular' && (
                                             <button
                                                 onClick={() => handleEdit(item.id)}
                                                 className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-900 dark:text-slate-500 dark:hover:bg-white/5 dark:hover:text-white"
@@ -1020,14 +1053,14 @@ export default function Index({
                                                     : 'bg-lime-200 text-slate-900 ring-lime-300/70 hover:bg-lime-300 dark:bg-lime-400/15 dark:text-lime-300 dark:ring-lime-400/25 dark:hover:bg-lime-400/20'
                                             }`}
                                         >
-                                            {isKepalaSekolah ? 'Telaah & Sahkan RKAS' : 'Detail RKAS'}
+                                            {(canReviewRkas || canApproveRkas) ? 'Telaah & Sahkan RKAS' : 'Detail RKAS'}
                                             <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round">
                                                 <path d="m9 18 6-6-6-6" />
                                             </svg>
                                         </Link>
 
                                         {/* Tarik ARKAS Button for Perubahan */}
-                                        {!isKepalaSekolah && item.status === 'perubahan' && (
+                                        {supports_arkas && canWrite && item.status === 'perubahan' && (
                                             <button
                                                 onClick={() => handleCheckArkasPerubahan(item.id, item.tahun)}
                                                 disabled={isCheckingArkas && activeCheckingId === item.id}
@@ -1060,7 +1093,7 @@ export default function Index({
                                         </Link>
 
                                         {/* Delete Button */}
-                                        {!isKepalaSekolah && (
+                                        {canWrite && (
                                             <button
                                                 onClick={() => handleDelete(item.id, item.status)}
                                                 className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:text-slate-500 dark:hover:bg-white/5 dark:hover:text-rose-300"
@@ -1159,24 +1192,26 @@ export default function Index({
                                                     required
                                                 />
                                             </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => void handleCheckArkasBudget()}
-                                                disabled={isCheckingArkasBudget}
-                                                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-brand-500/25 bg-brand-600 px-3.5 py-2.5 text-[11.5px] font-extrabold text-white shadow-sm transition hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-brand-500 dark:hover:bg-brand-400"
-                                            >
-                                                {isCheckingArkasBudget ? (
-                                                    <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
-                                                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                                                    </svg>
-                                                ) : (
-                                                    <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
-                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.2-5.2M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
-                                                    </svg>
-                                                )}
-                                                {isCheckingArkasBudget ? 'Mengecek ARKAS...' : 'Cek Anggaran'}
-                                            </button>
+                                            {supports_arkas && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => void handleCheckArkasBudget()}
+                                                    disabled={isCheckingArkasBudget}
+                                                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl border border-brand-500/25 bg-brand-600 px-3.5 py-2.5 text-[11.5px] font-extrabold text-white shadow-sm transition hover:bg-brand-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400/60 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-brand-500 dark:hover:bg-brand-400"
+                                                >
+                                                    {isCheckingArkasBudget ? (
+                                                        <svg className="h-3.5 w-3.5 animate-spin" viewBox="0 0 24 24" fill="none">
+                                                            <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                                            <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                                        </svg>
+                                                    ) : (
+                                                        <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                                                            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-5.2-5.2M10.5 18a7.5 7.5 0 100-15 7.5 7.5 0 000 15z" />
+                                                        </svg>
+                                                    )}
+                                                    {isCheckingArkasBudget ? 'Mengecek ARKAS...' : 'Cek Anggaran'}
+                                                </button>
+                                            )}
                                         </div>
                                         {editMode && isPerubahanLocked && (
                                             <p className="mt-1 text-[10px] font-semibold text-amber-600 dark:text-amber-400">
@@ -1337,7 +1372,9 @@ export default function Index({
                                 <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
                                     <div className="min-w-0">
                                         <p className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
-                                            Penanggung Jawab Tidak Sesuai dengan ARKAS?
+                                            {supports_arkas
+                                                ? 'Penanggung Jawab Tidak Sesuai dengan ARKAS?'
+                                                : 'Salin Data Penanggung Jawab Sebelumnya?'}
                                         </p>
                                         <p className="mt-0.5 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
                                             {previousOfficialSource
@@ -1391,14 +1428,36 @@ export default function Index({
                                         <InputError message={errors.kepala_sekolah} className="mt-2" />
                                     </div>
                                     <div>
-                                        <InputLabel value="NIP" />
+                                        <div className="mb-1 flex items-center justify-between gap-2">
+                                            <InputLabel value={data.jenis_nip_kepala_sekolah} className="mb-0" />
+                                            <div className="inline-flex rounded-lg border border-brand-200/80 bg-white/90 p-0.5 dark:border-white/10 dark:bg-white/5">
+                                                {JENIS_NIP_OPTIONS.map((opt) => (
+                                                    <button
+                                                        key={opt}
+                                                        type="button"
+                                                        onClick={() => setData('jenis_nip_kepala_sekolah', opt)}
+                                                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                                            data.jenis_nip_kepala_sekolah === opt
+                                                                ? 'bg-brand-600 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                                                        }`}
+                                                    >
+                                                        {opt}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
                                         <TextInput
                                             value={data.nip_kepala_sekolah}
                                             onChange={(e) => setData('nip_kepala_sekolah', e.target.value)}
                                             className="text-sikas-num"
+                                            placeholder={`Masukkan nomor ${data.jenis_nip_kepala_sekolah}`}
                                             required
                                         />
-                                        <InputError message={errors.nip_kepala_sekolah} className="mt-2" />
+                                        <p className="mt-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                            Cetak dokumen: <span className="font-bold text-brand-700 dark:text-brand-300">{data.jenis_nip_kepala_sekolah}. {data.nip_kepala_sekolah || '...'}</span>
+                                        </p>
+                                        <InputError message={errors.nip_kepala_sekolah || errors.jenis_nip_kepala_sekolah} className="mt-1" />
                                     </div>
                                     <div>
                                         <InputLabel value="Nomor SK" />
@@ -1444,14 +1503,36 @@ export default function Index({
                                         <InputError message={errors.bendahara} className="mt-2" />
                                     </div>
                                     <div>
-                                        <InputLabel value="NIP" />
+                                        <div className="mb-1 flex items-center justify-between gap-2">
+                                            <InputLabel value={data.jenis_nip_bendahara} className="mb-0" />
+                                            <div className="inline-flex rounded-lg border border-orange-200/80 bg-white/90 p-0.5 dark:border-white/10 dark:bg-white/5">
+                                                {JENIS_NIP_OPTIONS.map((opt) => (
+                                                    <button
+                                                        key={opt}
+                                                        type="button"
+                                                        onClick={() => setData('jenis_nip_bendahara', opt)}
+                                                        className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                                            data.jenis_nip_bendahara === opt
+                                                                ? 'bg-orange-600 text-white shadow-sm dark:bg-lime-400 dark:text-slate-950'
+                                                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                                                        }`}
+                                                    >
+                                                        {opt}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
                                         <TextInput
                                             value={data.nip_bendahara}
                                             onChange={(e) => setData('nip_bendahara', e.target.value)}
                                             className="text-sikas-num"
+                                            placeholder={`Masukkan nomor ${data.jenis_nip_bendahara}`}
                                             required
                                         />
-                                        <InputError message={errors.nip_bendahara} className="mt-2" />
+                                        <p className="mt-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                                            Cetak dokumen: <span className="font-bold text-orange-700 dark:text-orange-300">{data.jenis_nip_bendahara}. {data.nip_bendahara || '...'}</span>
+                                        </p>
+                                        <InputError message={errors.nip_bendahara || errors.jenis_nip_bendahara} className="mt-1" />
                                     </div>
                                     <div>
                                         <InputLabel value="Nomor SK" />

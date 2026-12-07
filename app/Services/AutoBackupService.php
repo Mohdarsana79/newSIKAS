@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 use Throwable;
 
 class AutoBackupService
@@ -439,6 +441,158 @@ class AutoBackupService
     }
 
     /**
+     * Menyalin folder arsip media berat secara inkremental (hanya file baru atau berubah ukuran/mtime)
+     * ke subfolder `media_archive/` di folder sinkronisasi lokal.
+     *
+     * @return array{success: bool, copied: int, skipped: int, target?: string, message: string}
+     */
+    public function syncMediaIncrementalToLocalFolder(
+        ?string $targetRootDir,
+        ?string $publicRootOverride = null,
+        ?string $privateRootOverride = null,
+    ): array {
+        $check = $this->validateLocalSyncFolder($targetRootDir);
+        if (! $check['success']) {
+            return [
+                'success' => false,
+                'copied' => 0,
+                'skipped' => 0,
+                'message' => $check['message'],
+            ];
+        }
+
+        $targetBase = $check['resolved_path'];
+        $mediaArchiveRoot = $targetBase.DIRECTORY_SEPARATOR.'media_archive';
+
+        $publicRoot = $publicRootOverride !== null ? rtrim($publicRootOverride, '\\/') : rtrim(storage_path('app/public'), '\\/');
+        $privateRoot = $privateRootOverride !== null ? rtrim($privateRootOverride, '\\/') : rtrim(storage_path('app/private'), '\\/');
+
+        $rootsToMirror = [
+            ['base' => $publicRoot, 'destPrefix' => 'public', 'subdirs' => DatabaseController::HEAVY_MEDIA_PUBLIC_EXCLUDES],
+            ['base' => $privateRoot, 'destPrefix' => 'private', 'subdirs' => DatabaseController::HEAVY_MEDIA_PRIVATE_EXCLUDES],
+        ];
+
+        $copied = 0;
+        $skipped = 0;
+
+        try {
+            foreach ($rootsToMirror as $group) {
+                foreach ($group['subdirs'] as $subDir) {
+                    $normalizedSubDir = trim(str_replace('\\', '/', $subDir), '/');
+                    $srcDir = $group['base'].DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $normalizedSubDir);
+
+                    if (! is_dir($srcDir)) {
+                        continue;
+                    }
+
+                    $iterator = new RecursiveIteratorIterator(
+                        new RecursiveDirectoryIterator($srcDir, RecursiveDirectoryIterator::SKIP_DOTS),
+                        RecursiveIteratorIterator::SELF_FIRST
+                    );
+
+                    foreach ($iterator as $item) {
+                        if ($item->isLink() || $item->isDir() || ! $item->isFile()) {
+                            continue;
+                        }
+
+                        $baseName = $item->getFilename();
+                        if ($baseName === '.gitignore' || $baseName === '.DS_Store') {
+                            continue;
+                        }
+
+                        $srcPath = $item->getPathname();
+                        $normSrcDir = rtrim(str_replace('\\', '/', $srcDir), '/');
+                        $normSrcPath = str_replace('\\', '/', $srcPath);
+                        $relInsideSub = ltrim(substr($normSrcPath, strlen($normSrcDir)), '/');
+
+                        if ($relInsideSub === '' || str_contains($relInsideSub, '..')) {
+                            continue;
+                        }
+
+                        $destPath = $mediaArchiveRoot
+                            .DIRECTORY_SEPARATOR.$group['destPrefix']
+                            .DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $normalizedSubDir)
+                            .DIRECTORY_SEPARATOR.str_replace('/', DIRECTORY_SEPARATOR, $relInsideSub);
+
+                        $srcSize = (int) (@filesize($srcPath) ?: 0);
+                        $srcMtime = (int) (@filemtime($srcPath) ?: 0);
+
+                        if (! @is_link($destPath) && is_file($destPath)) {
+                            $destSize = (int) (@filesize($destPath) ?: -1);
+                            $destMtime = (int) (@filemtime($destPath) ?: 0);
+                            if ($destSize === $srcSize && ($srcMtime === 0 || abs($destMtime - $srcMtime) <= 2)) {
+                                $skipped++;
+
+                                continue;
+                            }
+                        }
+
+                        $destParent = dirname($destPath);
+                        if (! is_dir($destParent) && ! @mkdir($destParent, 0755, true) && ! is_dir($destParent)) {
+                            return [
+                                'success' => false,
+                                'copied' => $copied,
+                                'skipped' => $skipped,
+                                'target' => $mediaArchiveRoot,
+                                'message' => "Gagal membuat folder tujuan sinkronisasi media: {$destParent}",
+                            ];
+                        }
+
+                        $tmpDest = $destPath.'.'.uniqid('tmp_', true);
+                        if (! @copy($srcPath, $tmpDest)) {
+                            @unlink($tmpDest);
+
+                            return [
+                                'success' => false,
+                                'copied' => $copied,
+                                'skipped' => $skipped,
+                                'target' => $mediaArchiveRoot,
+                                'message' => "Gagal menyalin berkas media ke folder sinkronisasi: {$baseName}",
+                            ];
+                        }
+
+                        if (! @rename($tmpDest, $destPath)) {
+                            @unlink($tmpDest);
+
+                            return [
+                                'success' => false,
+                                'copied' => $copied,
+                                'skipped' => $skipped,
+                                'target' => $mediaArchiveRoot,
+                                'message' => "Gagal menyelesaikan penulisan berkas media: {$baseName}",
+                            ];
+                        }
+
+                        if ($srcMtime > 0) {
+                            @touch($destPath, $srcMtime);
+                        }
+
+                        $copied++;
+                    }
+                }
+            }
+
+            return [
+                'success' => true,
+                'copied' => $copied,
+                'skipped' => $skipped,
+                'target' => $mediaArchiveRoot,
+                'message' => $copied > 0
+                    ? "Sinkronisasi media inkremental: {$copied} berkas baru/diperbarui disalin ke media_archive ({$skipped} berkas tidak berubah dilewati)."
+                    : "Media arsip sudah sinkron ({$skipped} berkas tidak berubah).",
+            ];
+        } catch (Throwable $e) {
+            return [
+                'success' => false,
+                'copied' => $copied,
+                'skipped' => $skipped,
+                'target' => $mediaArchiveRoot,
+                'message' => 'Gagal menyinkronkan media inkremental: '.$e->getMessage(),
+            ];
+        }
+    }
+
+    /**
      * Menjalankan proses Auto-Backup -> Retensi -> Sinkronisasi Opsional secara atomik & tercatat.
      *
      * @param  (callable(string): array{success: bool, file_name?: string, full_path?: string, message: string})|null  $archiveFactory
@@ -477,14 +631,17 @@ class AutoBackupService
                 $setting->save();
             }
 
+            $backupMode = BackupSetting::MODE_DATABASE_ONLY;
+
             $archiveResult = $archiveFactory !== null
-                ? $archiveFactory(self::AUTO_BACKUP_PREFIX)
-                : app(DatabaseController::class)->createBackupArchive(self::AUTO_BACKUP_PREFIX);
+                ? $archiveFactory(self::AUTO_BACKUP_PREFIX, $backupMode)
+                : app(DatabaseController::class)->createBackupArchive(self::AUTO_BACKUP_PREFIX, $backupMode);
 
             if (! ($archiveResult['success'] ?? false)) {
                 $errorMsg = (string) ($archiveResult['message'] ?? 'Gagal membuat arsip backup.');
                 $run = $this->recordRun($setting, [
                     'trigger' => $trigger,
+                    'backup_mode' => $backupMode,
                     'status' => BackupRun::STATUS_FAILED,
                     'sync_mode' => $setting->sync_mode ?: BackupSetting::SYNC_NONE,
                     'sync_status' => 'skipped',
@@ -509,6 +666,8 @@ class AutoBackupService
 
             // 1. Jalankan retensi lokal (khusus auto_backup_*.rsv; lindungi berkas baru & berkas tertunda cloud)
             $prunedCount = 0;
+            $gdrivePrunedCount = 0;
+            $mediaSyncedCount = 0;
             if ($setting->retention_enabled) {
                 $backupDir = $fullPath !== '' ? dirname($fullPath) : storage_path('app/backups');
                 $protectedFiles = array_values(array_filter([$fileName, $setting->pending_cloud_file]));
@@ -526,6 +685,7 @@ class AutoBackupService
             $syncTarget = null;
             $syncMessage = '';
             $localCopyMessage = '';
+            $mediaSyncMessage = '';
             $localCopyFailed = false;
             $cloudUploadFailed = false;
 
@@ -584,6 +744,22 @@ class AutoBackupService
                         $syncStatus = $driveRes['success'] ? 'success' : 'failed';
                         $cloudUploadFailed = ! $driveRes['success'];
                         $syncMessage = $driveRes['message'];
+
+                        if ($driveRes['success'] && ($setting->gdrive_apply_retention ?? true) && $setting->retention_enabled) {
+                            $drivePruneRes = $this->googleDrive->pruneOldAutoBackups(
+                                $clientId,
+                                $clientSecret,
+                                $refreshToken,
+                                $folderId,
+                                (int) ($setting->retention_max_files ?: 14),
+                                $setting->retention_max_days,
+                                [$fileName],
+                            );
+                            $gdrivePrunedCount = (int) ($drivePruneRes['pruned'] ?? 0);
+                            if ($gdrivePrunedCount > 0) {
+                                $syncMessage .= " {$gdrivePrunedCount} auto-backup lama di Google Drive dibersihkan.";
+                            }
+                        }
                     }
                 }
             }
@@ -592,12 +768,15 @@ class AutoBackupService
                 ? BackupRun::STATUS_PARTIAL
                 : BackupRun::STATUS_SUCCESS;
 
-            $parts = ["Auto-backup {$fileName} berhasil dibuat."];
+            $parts = ["Auto-backup (Database Saja) {$fileName} berhasil dibuat."];
             if ($prunedCount > 0) {
                 $parts[] = "{$prunedCount} auto-backup lama dibersihkan.";
             }
             if ($localCopyMessage !== '') {
                 $parts[] = $localCopyMessage;
+            }
+            if ($mediaSyncMessage !== '') {
+                $parts[] = $mediaSyncMessage;
             }
             if ($syncMessage !== '') {
                 $parts[] = $syncMessage;
@@ -609,10 +788,13 @@ class AutoBackupService
 
             $run = $this->recordRun($setting, [
                 'trigger' => $trigger,
+                'backup_mode' => $backupMode,
                 'status' => $overallStatus,
                 'file_name' => Str::limit($fileName, 255, ''),
                 'file_size_bytes' => $fileSize,
                 'pruned_count' => $prunedCount,
+                'gdrive_pruned_count' => $gdrivePrunedCount,
+                'media_synced_count' => $mediaSyncedCount,
                 'sync_mode' => $syncMode,
                 'sync_status' => $syncStatus,
                 'sync_target' => $syncTarget !== null ? Str::limit($syncTarget, 512, '') : null,
@@ -814,8 +996,25 @@ class AutoBackupService
                 ];
             }
 
+            $gdrivePrunedCount = 0;
+            if (($setting->gdrive_apply_retention ?? true) && $setting->retention_enabled) {
+                $drivePruneRes = $this->googleDrive->pruneOldAutoBackups(
+                    $clientId,
+                    $clientSecret,
+                    $refreshToken,
+                    $folderId,
+                    (int) ($setting->retention_max_files ?: 14),
+                    $setting->retention_max_days,
+                    [$fileName],
+                );
+                $gdrivePrunedCount = (int) ($drivePruneRes['pruned'] ?? 0);
+            }
+
             $runId = $setting->pending_cloud_run_id;
             $successMsg = "Berkas {$fileName} berhasil diunggah ulang ke Google Drive saat koneksi kembali aktif.";
+            if ($gdrivePrunedCount > 0) {
+                $successMsg .= " {$gdrivePrunedCount} auto-backup lama di Google Drive dibersihkan.";
+            }
 
             if ($runId !== null) {
                 $run = BackupRun::query()->find($runId);
@@ -823,6 +1022,7 @@ class AutoBackupService
                     $run->forceFill([
                         'status' => BackupRun::STATUS_SUCCESS,
                         'sync_status' => 'success',
+                        'gdrive_pruned_count' => $gdrivePrunedCount,
                         'message' => $successMsg,
                     ])->save();
                 }

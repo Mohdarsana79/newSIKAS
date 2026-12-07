@@ -2,7 +2,7 @@
 <html>
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-    <title>REKAPITULASI REALISASI BELANJA DANA BOSP (BARANG HABIS PAKAI)</title>
+    <title>REKAPITULASI REALISASI BELANJA DANA {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS DAERAH' : 'BOSP' }} (BARANG HABIS PAKAI)</title>
     <style>
         @page {
             size: {{ $printSettings['paperSize'] ?? 'Legal' }} {{ $printSettings['orientation'] ?? 'landscape' }};
@@ -67,7 +67,7 @@
     @include('partials.doc_kop_surat', ['docKey' => 'bku_bhp', 'sekolah' => $sekolah ?? null])
     <div style="position: absolute; top: 0; right: 0; border: 1px solid black; padding: 5px 15px; font-weight: bold; font-size: 14pt;">BHP</div>
     <div class="header">
-        <span style="font-size: 1.1em;">REKAPITULASI REALISASI BELANJA DANA BOSP ( BARANG HABIS PAKAI)</span><br>
+        <span style="font-size: 1.1em;">REKAPITULASI REALISASI BELANJA DANA {{ ($sumberDana ?? '') === 'BOS Daerah' ? 'BOS DAERAH' : 'BOSP' }} ( BARANG HABIS PAKAI)</span><br>
         <span style="font-size: 0.9em; font-weight: normal; margin-top: 5px; display: inline-block;">
             PERIODE TANGGAL: {{ $periodeInfo['periode_awal'] }} s/d {{ $periodeInfo['periode_akhir'] }}<br>
             {{ $periodeInfo['label'] ?? '' }} TAHUN {{ $tahun }}
@@ -160,14 +160,14 @@
                     Kepala Sekolah
                     <div class="signature-space"></div>
                     <strong><u>{{ $penganggaran->kepala_sekolah ?? '.........................' }}</u></strong><br>
-                    NIP. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}
+                    {{ $penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $penganggaran->nip_kepala_sekolah ?? '.........................' }}
                 </td>
                 <td width="50%">
                     Kec. {{ $sekolah->kecamatan ?? '................' }}, {{ $tanggal_cetak }}<br>
                     Bendahara
                     <div class="signature-space"></div>
                     <strong><u>{{ $penganggaran->bendahara ?? '.........................' }}</u></strong><br>
-                    NIP. {{ $penganggaran->nip_bendahara ?? '.........................' }}
+                    {{ $penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $penganggaran->nip_bendahara ?? '.........................' }}
                 </td>
             </tr>
         </table>

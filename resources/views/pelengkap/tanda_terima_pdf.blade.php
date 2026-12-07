@@ -225,7 +225,7 @@
                 <tr>
                     <td>Uraian</td>
                     <td>:</td>
-                    <td colspan="2">{{ $tandaTerima->bukuKasUmum->uraian_opsional ?? '-' }}</td>
+                    <td colspan="2">{{ ($tandaTerima->bukuKasUmum?->uraian_opsional ?: $tandaTerima->bukuKasUmum?->uraian) ?? '-' }}</td>
                     <td></td>
                 </tr>
                 <tr>
@@ -258,7 +258,9 @@
                 <!-- Row 1 - Data utama -->
                 <tr>
                     <td class="text-center">1</td>
-                    <td>{{ $tandaTerima->bukuKasUmum->nama_penerima_pembayaran ?? '-' }}</td>
+                    <td>@include('pelengkap.partials.tanda_terima_nama_cell', [
+                        'bku' => $tandaTerima->bukuKasUmum ?? null,
+                    ])</td>
                     <td class="text-center">{{ $tandaTerima->bukuKasUmum->uraianDetails->first()->volume ?? '-' }}</td>
                     <td class="text-center">{{ $tandaTerima->bukuKasUmum->uraianDetails->first()->satuan ?? '-' }}</td>
                     <td class="currency" style="text-align: right;">Rp {{
@@ -290,7 +292,7 @@
                         {{ $tandaTerima->penganggaran->kepala_sekolah ?? '-' }}
                     </div>
                     <div class="signature-nip">
-                        NIP. {{ $tandaTerima->penganggaran->nip_kepala_sekolah ?? '-' }}
+                        {{ $tandaTerima->penganggaran->jenis_nip_kepala_sekolah ?? 'NIP' }}. {{ $tandaTerima->penganggaran->nip_kepala_sekolah ?? '-' }}
                     </div>
                 </td>
                 <td>
@@ -300,7 +302,7 @@
                         {{ $tandaTerima->penganggaran->bendahara ?? '-' }}
                     </div>
                     <div class="signature-nip">
-                        NIP. {{ $tandaTerima->penganggaran->nip_bendahara ?? '-' }}
+                        {{ $tandaTerima->penganggaran->jenis_nip_bendahara ?? 'NIP' }}. {{ $tandaTerima->penganggaran->nip_bendahara ?? '-' }}
                     </div>
                 </td>
             </tr>

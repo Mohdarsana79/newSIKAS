@@ -10,6 +10,7 @@ import Surface from '@/Components/ui/Surface';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import MobileSystemUpdateView from '@/Components/Mobile/MobileSystemUpdateView';
+import usePermission from '@/Hooks/usePermission';
 import { extractAxiosErrorData, extractAxiosErrorMessage } from '@/lib/axiosError';
 
 interface ReleaseAsset {
@@ -30,6 +31,9 @@ export interface UpdateInfo {
     changelog: string;
     published_at: string;
     has_update: boolean;
+    platform?: 'windows' | 'linux';
+    update_mode?: 'exe' | 'cli';
+    cli_command?: string;
     asset: ReleaseAsset | null;
     checked_at: string | null;
 }
@@ -51,6 +55,8 @@ type UpdatePhase = 'idle' | 'confirm' | 'backing_up' | 'downloading' | 'verifyin
 const MAX_INSTALL_WAIT_TICKS = 300; // 300 x 2 detik = 10 menit batas tunggu ekstraksi installer & restart layanan server
 
 export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backupSummary }: PageProps) {
+    const { canWrite: canWriteModule } = usePermission();
+    const canWrite = canWriteModule('system_update');
     const [info, setInfo] = useState<UpdateInfo>(initialUpdateInfo);
     const [isChecking, setIsChecking] = useState(false);
     const [checkFeedback, setCheckFeedback] = useState<{ type: 'success' | 'info' | 'error'; text: string } | null>(null);
@@ -90,7 +96,22 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
         return () => stopPolling();
     }, []);
 
+    const isCliMode = info.update_mode === 'cli';
+    const cliCommand = info.cli_command || 'sudo newsikas-update';
+    const [cliCopied, setCliCopied] = useState(false);
+
+    const handleCopyCliCommand = async () => {
+        try {
+            await navigator.clipboard.writeText(cliCommand);
+            setCliCopied(true);
+            setTimeout(() => setCliCopied(false), 2000);
+        } catch {
+            // Abaikan jika clipboard API diblokir
+        }
+    };
+
     const handleCheckUpdate = async () => {
+        if (!canWrite) return;
         setIsChecking(true);
         setCheckFeedback(null);
         try {
@@ -135,10 +156,12 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
     };
 
     const openOnlineUpdateConfirm = () => {
+        if (!canWrite) return;
         resetModalState('online');
     };
 
     const handleManualFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (!canWrite) return;
         const selected = e.target.files?.[0];
         if (!selected) return;
         e.target.value = '';
@@ -500,7 +523,10 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                 checkFeedback={checkFeedback}
                 onCheckUpdate={handleCheckUpdate}
                 onOpenOnlineUpdate={openOnlineUpdateConfirm}
-                onTriggerManualFile={() => fileInputRef.current?.click()}
+                onTriggerManualFile={() => {
+                    if (canWrite) fileInputRef.current?.click();
+                }}
+                canWrite={canWrite}
             />
 
             <div className="hidden space-y-4 md:block">
@@ -525,22 +551,24 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                     }
                     subtitle="Periksa ketersediaan rilis terbaru dari server resmi, tinjau catatan perubahan (changelog), dan perbarui aplikasi secara otomatis tanpa kehilangan data sekolah."
                     actions={
-                        <PrimaryButton onClick={handleCheckUpdate} disabled={isChecking || isBusy}>
-                            <svg
-                                className={`mr-2 h-4 w-4 ${isChecking ? 'animate-spin' : ''}`}
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={2.2}
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    d="M21 12a9 9 0 00-9-9 9.75 9.75 0 00-6.74 2.74L3 8m0-5v5h5M3 12a9 9 0 009 9 9.75 9.75 0 006.74-2.74L21 16m-5 0h5v5"
-                                />
-                            </svg>
-                            {isChecking ? 'Memeriksa...' : 'Cek Pembaharuan Sekarang'}
-                        </PrimaryButton>
+                        canWrite ? (
+                            <PrimaryButton onClick={handleCheckUpdate} disabled={isChecking || isBusy}>
+                                <svg
+                                    className={`mr-2 h-4 w-4 ${isChecking ? 'animate-spin' : ''}`}
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                    strokeWidth={2.2}
+                                >
+                                    <path
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        d="M21 12a9 9 0 00-9-9 9.75 9.75 0 00-6.74 2.74L3 8m0-5v5h5M3 12a9 9 0 009 9 9.75 9.75 0 006.74-2.74L21 16m-5 0h5v5"
+                                    />
+                                </svg>
+                                {isChecking ? 'Memeriksa...' : 'Cek Pembaharuan Sekarang'}
+                            </PrimaryButton>
+                        ) : undefined
                     }
                 />
 
@@ -585,7 +613,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                             v{info.current_version}
                         </p>
                         <div className="mt-1 text-[10px] font-semibold text-slate-400 dark:text-slate-500">
-                            Engine Inno Setup x64 · Lisensi NPSN Aktif
+                            {isCliMode ? 'Server Linux VPS · Lisensi NPSN Aktif' : 'Engine Inno Setup x64 · Lisensi NPSN Aktif'}
                         </div>
                     </div>
 
@@ -687,12 +715,30 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                                                 </p>
                                             </div>
 
-                                            <PrimaryButton onClick={openOnlineUpdateConfirm} disabled={!info.asset || isBusy}>
-                                                <svg className="mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
-                                                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                                                </svg>
-                                                Perbarui Aplikasi Sekarang
-                                            </PrimaryButton>
+                                            {isCliMode ? (
+                                                <div className="mt-2 w-full rounded-xl border border-amber-400/40 bg-white/80 p-3 dark:border-amber-400/20 dark:bg-black/25">
+                                                    <p className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                                                        Server VPS Linux terdeteksi — jalankan perintah berikut via SSH sebagai root/sudo:
+                                                    </p>
+                                                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-mono text-lime-300">
+                                                        <span className="truncate">{cliCommand}</span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={handleCopyCliCommand}
+                                                            className="shrink-0 rounded bg-white/10 px-2 py-0.5 text-[10.5px] font-sans font-bold text-white transition hover:bg-white/20"
+                                                        >
+                                                            {cliCopied ? 'Tersalin' : 'Salin'}
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : canWrite ? (
+                                                <PrimaryButton onClick={openOnlineUpdateConfirm} disabled={!info.asset || isBusy}>
+                                                    <svg className="mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
+                                                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                                                    </svg>
+                                                    Perbarui Aplikasi Sekarang
+                                                </PrimaryButton>
+                                            ) : null}
                                         </div>
                                     </div>
 
@@ -738,6 +784,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
 
                     {/* Kolom Kanan: Update Manual (.exe) & Jaminan Keamanan */}
                     <div className="space-y-3 lg:col-span-5">
+                        {canWrite && (
                         <Surface
                             className="animate-rise"
                             title="Pembaharuan Manual (File .exe)"
@@ -752,24 +799,39 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                             actions={<StatusBadge tone="violet" dot={false}>Mode Offline</StatusBadge>}
                         >
                             <div className="rounded-[20px] border-2 border-dashed border-slate-200 bg-slate-50/60 p-5 text-center transition hover:border-brand-400 dark:border-white/10 dark:bg-white/[0.02]">
-                                <p className="text-[12px] font-bold text-slate-700 dark:text-slate-200">
-                                    Pilih Berkas Full Installer (<code className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600 dark:bg-white/10 dark:text-brand-300">newSIKAS_Installer_*.exe</code>) atau Patch (<code className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600 dark:bg-white/10 dark:text-brand-300">newSIKAS_Patch_*.exe</code>)
-                                </p>
-                                <p className="mt-1 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
-                                    Sistem akan tetap membuat Auto-Backup database otomatis sebelum menjalankan installer.
-                                </p>
-                                <SecondaryButton
-                                    onClick={() => fileInputRef.current?.click()}
-                                    disabled={isBusy}
-                                    className="mt-3 w-full justify-center"
-                                >
-                                    <svg className="mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                                    </svg>
-                                    Pilih &amp; Pasang File Update (.exe)
-                                </SecondaryButton>
+                                {isCliMode ? (
+                                    <>
+                                        <p className="text-[12px] font-bold text-slate-700 dark:text-slate-200">
+                                            Update VPS Linux via Terminal SSH
+                                        </p>
+                                        <p className="mt-1 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                            Jika arsip <code className="font-bold">.tar.gz</code> diunduh terpisah, jalankan:{' '}
+                                            <code className="font-bold">sudo newsikas-update --archive=/path/file.tar.gz</code>
+                                        </p>
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className="text-[12px] font-bold text-slate-700 dark:text-slate-200">
+                                            Pilih Berkas Full Installer (<code className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600 dark:bg-white/10 dark:text-brand-300">newSIKAS_Installer_*.exe</code>) atau Patch (<code className="rounded bg-slate-200/70 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600 dark:bg-white/10 dark:text-brand-300">newSIKAS_Patch_*.exe</code>)
+                                        </p>
+                                        <p className="mt-1 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                            Sistem akan tetap membuat Auto-Backup database otomatis sebelum menjalankan installer.
+                                        </p>
+                                        <SecondaryButton
+                                            onClick={() => fileInputRef.current?.click()}
+                                            disabled={isBusy}
+                                            className="mt-3 w-full justify-center"
+                                        >
+                                            <svg className="mr-2 h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                                <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                                            </svg>
+                                            Pilih &amp; Pasang File Update (.exe)
+                                        </SecondaryButton>
+                                    </>
+                                )}
                             </div>
                         </Surface>
+                        )}
 
                         <Surface
                             className="animate-rise"
@@ -815,6 +877,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
             </div>
 
             {/* Modal Konfirmasi & Progres 4 Tahap Neo-Bento */}
+            {canWrite && (
             <Modal show={showModal} onClose={closeModal} maxWidth="lg" closeable={!isBusy}>
                 <div className="relative flex max-h-[92dvh] flex-col overflow-hidden rounded-[26px] bg-white dark:bg-[#15131F]">
                     <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-[26px]">
@@ -1066,6 +1129,7 @@ export default function SystemUpdateIndex({ updateInfo: initialUpdateInfo, backu
                     </div>
                 </div>
             </Modal>
+            )}
         </AuthenticatedLayout>
     );
 }

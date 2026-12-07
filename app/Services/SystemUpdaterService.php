@@ -10,23 +10,59 @@ use Throwable;
 
 class SystemUpdaterService
 {
+    public function isWindowsPlatform(?string $osFamily = null): bool
+    {
+        return ($osFamily ?? PHP_OS_FAMILY) === 'Windows';
+    }
+
+    /**
+     * Memilih asset rilis yang sesuai dengan sistem operasi (Windows .exe atau Linux .tar.gz).
+     *
+     * @param  array<int, array<string, mixed>>  $assets
+     * @return array<string, mixed>|null
+     */
+    public function matchReleaseAsset(array $assets, ?string $osFamily = null): ?array
+    {
+        if ($this->isWindowsPlatform($osFamily)) {
+            $assetPattern = (string) config('updater.github.asset_pattern', '/^newSIKAS_(Installer|Patch|Update)_.*\.exe$/i');
+            $patterns = ['/^newSIKAS_(Patch|Update)_.*\.exe$/i', $assetPattern];
+        } else {
+            $linuxPattern = (string) config('updater.github.linux_asset_pattern', '/^newSIKAS_Linux_.*\.tar\.gz$/i');
+            $patterns = [$linuxPattern];
+        }
+
+        foreach ($patterns as $pattern) {
+            foreach ($assets as $asset) {
+                $assetName = (string) ($asset['name'] ?? '');
+                if ($assetName !== '' && preg_match($pattern, $assetName)) {
+                    return $asset;
+                }
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Mendapatkan versi aplikasi yang sedang terpasang saat ini.
-     * Membandingkan nilai di config('updater.version') dengan ../configapp/install.ini (jika ada)
+     * Membandingkan nilai di config('updater.version') dengan ../configapp/install.ini (jika ada di Windows)
      * dan mengambil versi tertinggi agar akurat di lingkungan dev maupun produksi Inno Setup.
      */
     public function getCurrentVersion(): string
     {
         $configVersion = $this->normalizeVersion((string) config('updater.version', '2026.29'));
-        $iniPath = dirname(base_path()).DIRECTORY_SEPARATOR.'configapp'.DIRECTORY_SEPARATOR.'install.ini';
 
-        if (file_exists($iniPath)) {
-            $iniContent = @file_get_contents($iniPath);
-            if (is_string($iniContent) && preg_match('/^version\s*=\s*(.+)$/mi', $iniContent, $matches)) {
-                $iniVersion = $this->normalizeVersion(trim($matches[1]));
-                if ($iniVersion !== '' && $iniVersion !== '2026.0') {
-                    if (version_compare($iniVersion, $configVersion, '>')) {
-                        return $iniVersion;
+        if ($this->isWindowsPlatform()) {
+            $iniPath = dirname(base_path()).DIRECTORY_SEPARATOR.'configapp'.DIRECTORY_SEPARATOR.'install.ini';
+
+            if (file_exists($iniPath)) {
+                $iniContent = @file_get_contents($iniPath);
+                if (is_string($iniContent) && preg_match('/^version\s*=\s*(.+)$/mi', $iniContent, $matches)) {
+                    $iniVersion = $this->normalizeVersion(trim($matches[1]));
+                    if ($iniVersion !== '' && $iniVersion !== '2026.0') {
+                        if (version_compare($iniVersion, $configVersion, '>')) {
+                            return $iniVersion;
+                        }
                     }
                 }
             }
@@ -117,7 +153,7 @@ class SystemUpdaterService
         $owner = trim((string) config('updater.github.owner', 'Mohdarsana79'));
         $repo = trim((string) config('updater.github.repo', 'newSIKAS-releases'));
         $token = trim((string) config('updater.github.token', ''));
-        $assetPattern = (string) config('updater.github.asset_pattern', '/^newSIKAS_(Installer|Patch|Update)_.*\.exe$/i');
+        $isWindows = $this->isWindowsPlatform();
 
         $headers = $this->buildGithubHeaders('application/vnd.github+json');
 
@@ -151,18 +187,9 @@ class SystemUpdaterService
             $latestVersion = $this->normalizeVersion($tagName);
             $hasUpdate = version_compare($latestVersion, $currentVersion, '>');
 
-            // Cari file installer/patch .exe pada daftar assets rilis (prioritaskan paket Patch/Update ringan jika tersedia)
-            $matchedAsset = null;
+            // Cari asset rilis yang sesuai OS (Windows .exe atau Linux .tar.gz)
             $assets = is_array($release['assets'] ?? null) ? $release['assets'] : [];
-            foreach (['/^newSIKAS_(Patch|Update)_.*\.exe$/i', $assetPattern] as $pattern) {
-                foreach ($assets as $asset) {
-                    $assetName = (string) ($asset['name'] ?? '');
-                    if (preg_match($pattern, $assetName)) {
-                        $matchedAsset = $asset;
-                        break 2;
-                    }
-                }
-            }
+            $matchedAsset = $this->matchReleaseAsset($assets);
 
             $assetSize = (int) ($matchedAsset['size'] ?? 0);
             $publishedAt = ! empty($release['published_at'])
@@ -179,8 +206,11 @@ class SystemUpdaterService
                 'changelog' => trim((string) ($release['body'] ?? 'Tidak ada catatan perubahan rilis.')),
                 'published_at' => $publishedAt,
                 'has_update' => $hasUpdate,
+                'platform' => $isWindows ? 'windows' : 'linux',
+                'update_mode' => $isWindows ? 'exe' : 'cli',
+                'cli_command' => 'sudo newsikas-update',
                 'asset' => $matchedAsset ? [
-                    'name' => (string) $matchedAsset['name'],
+                    'name' => (string) ($matchedAsset['name'] ?? ''),
                     'size' => $assetSize,
                     'size_formatted' => $this->formatBytes($assetSize),
                     'api_url' => (string) ($matchedAsset['url'] ?? ''),
@@ -748,6 +778,8 @@ class SystemUpdaterService
 
     protected function buildFallbackResult(string $currentVersion, string $errorMessage): array
     {
+        $isWindows = $this->isWindowsPlatform();
+
         return [
             'status' => 'error',
             'error_message' => $errorMessage,
@@ -758,6 +790,9 @@ class SystemUpdaterService
             'changelog' => '',
             'published_at' => '-',
             'has_update' => false,
+            'platform' => $isWindows ? 'windows' : 'linux',
+            'update_mode' => $isWindows ? 'exe' : 'cli',
+            'cli_command' => 'sudo newsikas-update',
             'asset' => null,
             'checked_at' => Carbon::now()->format('d/m/Y H:i:s'),
             'timestamp' => time(),
