@@ -1950,11 +1950,14 @@ class BukuKasUmumController extends Controller
             */
 
             if (Carbon::parse($penerimaan->tanggal_terima)->month == $bulanAngka) {
+                $isDanaLainnya = (bool) ($penerimaan->is_dana_lainnya ?? false);
                 $rowsData[] = [
                     'tanggal' => $penerimaan->tanggal_terima,
-                    'kode_rekening' => '299',
+                    'kode_rekening' => $isDanaLainnya ? '-' : '299',
                     'no_bukti' => '-',
-                    'uraian' => 'Terima Dana '.$penerimaan->sumber_dana.' T.A '.$tahun,
+                    'uraian' => $isDanaLainnya
+                        ? trim((string) $penerimaan->sumber_dana)
+                        : 'Terima Dana '.$penerimaan->sumber_dana.' T.A '.$tahun,
                     'penerimaan' => $penerimaan->jumlah_dana,
                     'pengeluaran' => 0,
                     'sort_order' => 5,
@@ -2938,54 +2941,90 @@ class BukuKasUmumController extends Controller
                     ->get();
 
                 if ($allPlans->isNotEmpty()) {
-                    // 2. Fetch Usages
+                    // 2. Fetch Usages (pisahkan kuota s.d. bulan aktif vs seluruh tahap agar FIFO lintas bulan tidak memotong kuota bulan sebelumnya)
                     $planIds = $allPlans->pluck('id')->toArray();
+                    $bkuFk = VariantConfig::bkuFk($this->variant);
                     $usagesQuery = ($this->BukuKasUmumUraianDetail)::query()->whereIn($usageForeignKey, $planIds, 'and', false);
                     if ($excludeBkuId) {
-                        $usagesQuery->where(VariantConfig::bkuFk($this->variant), '!=', $excludeBkuId);
+                        $usagesQuery->where($bkuFk, '!=', $excludeBkuId);
                     }
-                    $allUsages = $usagesQuery->select($usageForeignKey, 'volume')->get();
+                    $allUsages = $usagesQuery->select($usageForeignKey, $bkuFk, 'volume')->get();
+
+                    $allPlansInTahap = $modelClass::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                        ->whereIn('bulan', $pool['months_in_tahap'])
+                        ->get();
+                    $tahapPlanIds = $allPlansInTahap->pluck('id')->all();
+                    $tahapUsagesQuery = ($this->BukuKasUmumUraianDetail)::query()->whereIn($usageForeignKey, $tahapPlanIds, 'and', false);
+                    if ($excludeBkuId) {
+                        $tahapUsagesQuery->where($bkuFk, '!=', $excludeBkuId);
+                    }
+                    $allTahapUsages = $tahapUsagesQuery->select($usageForeignKey, $bkuFk, 'volume')->get();
+
+                    $bkuMonthById = $this->mapBkuMonthById(
+                        $allUsages->pluck($bkuFk)->merge($allTahapUsages->pluck($bkuFk))->filter()->unique()->values()->all()
+                    );
+                    $allowedMonthNumbers = $pool['allowed_month_numbers'];
+                    $tahapMonthNumbers = $pool['tahap_month_numbers'];
 
                     // Grouping variables
                     $groups = [];
 
                     foreach ($allPlans as $plan) {
-                        // Key must distinguish differing items across months if they are meant to be 'same' item?
-                        // Ideally we group by attributes.
                         $key = $plan->kode_id.'_'.$plan->kode_rekening_id.'_'.md5(strtolower(trim($plan->uraian)).$plan->satuan.$plan->harga_satuan);
 
                         if (! isset($groups[$key])) {
                             $groups[$key] = [
                                 'plan' => 0,
+                                'plan_tahap' => 0,
                                 'used' => 0,
+                                'used_tahap' => 0,
                                 'keg_id' => $plan->kode_id,
                                 'rek_id' => $plan->kode_rekening_id,
                                 'ids' => [],
+                                'tahap_ids' => [],
                             ];
                         }
                         $groups[$key]['plan'] += $plan->jumlah;
                         $groups[$key]['ids'][] = $plan->id;
                     }
 
-                    // Map Usage
-                    // Map plan_id -> group_key first for O(1) lookup
+                    foreach ($allPlansInTahap as $plan) {
+                        $key = $plan->kode_id.'_'.$plan->kode_rekening_id.'_'.md5(strtolower(trim($plan->uraian)).$plan->satuan.$plan->harga_satuan);
+                        if (isset($groups[$key])) {
+                            $groups[$key]['plan_tahap'] += $plan->jumlah;
+                            $groups[$key]['tahap_ids'][] = $plan->id;
+                        }
+                    }
+
+                    // Map plan_id -> group_key for O(1) lookup
                     $planIdToKey = [];
                     foreach ($groups as $key => $g) {
-                        foreach ($g['ids'] as $id) {
+                        foreach ($g['tahap_ids'] as $id) {
                             $planIdToKey[$id] = $key;
                         }
                     }
 
                     foreach ($allUsages as $usage) {
                         $pid = $usage->$usageForeignKey;
-                        if (isset($planIdToKey[$pid])) {
+                        $uMonth = $bkuMonthById[(int) ($usage->{$bkuFk} ?? 0)] ?? null;
+                        if (isset($planIdToKey[$pid]) && ($uMonth === null || in_array($uMonth, $allowedMonthNumbers, true))) {
                             $groups[$planIdToKey[$pid]]['used'] += $usage->volume;
+                        }
+                    }
+
+                    foreach ($allTahapUsages as $usage) {
+                        $pid = $usage->$usageForeignKey;
+                        $uMonth = $bkuMonthById[(int) ($usage->{$bkuFk} ?? 0)] ?? null;
+                        if (isset($planIdToKey[$pid]) && ($uMonth === null || in_array($uMonth, $tahapMonthNumbers, true))) {
+                            $groups[$planIdToKey[$pid]]['used_tahap'] += $usage->volume;
                         }
                     }
 
                     // Determine Valid IDs
                     foreach ($groups as $g) {
-                        if (($g['plan'] - $g['used']) > 0) {
+                        $sisaUpToMonth = $g['plan'] - $g['used'];
+                        $sisaTahap = $g['plan_tahap'] - $g['used_tahap'];
+                        if (min($sisaUpToMonth, $sisaTahap) > 0) {
                             $validKegiatanIds[$g['keg_id']] = true;
                             $validRekeningPairs[$g['keg_id'].'-'.$g['rek_id']] = true;
                         }
@@ -3151,15 +3190,19 @@ class BukuKasUmumController extends Controller
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
             $pool = $this->resolveRkasPool((int) $penganggaran->id, (string) $bulan);
             $allowedMonths = $pool['allowed_months'];
+            $monthsInTahap = $pool['months_in_tahap'];
+            $allowedMonthNumbers = $pool['allowed_month_numbers'];
+            $tahapMonthNumbers = $pool['tahap_month_numbers'];
             $usePerubahanPool = $pool['use_perubahan'];
             $modelClass = $pool['model'];
             $usageForeignKey = $pool['detail_rkas_fk'];
+            $bkuFk = VariantConfig::bkuFk($this->variant);
 
-            // 1. Fetch Plan Items (Cumulative up to current Month)
+            // 1. Fetch Plan Items across entire Tahap/pool and track cumulative cutoff up to current month
             $planItems = $modelClass::query()->where($penganggaranFk, $penganggaran->id)
                 ->where('kode_id', $kegiatanId)
                 ->where('kode_rekening_id', $rekeningId)
-                ->whereIn('bulan', $allowedMonths)
+                ->whereIn('bulan', $monthsInTahap)
                 ->orderBy('id')
                 ->get();
 
@@ -3167,15 +3210,19 @@ class BukuKasUmumController extends Controller
                 return response()->json(['success' => true, 'data' => []]);
             }
 
-            // 2. Calculate Usage for these specific Plan Items
+            // 2. Calculate Usage for these Plan Items separated by transaction month
             $planIds = $planItems->pluck('id')->toArray();
             $excludeBkuIdRaw = $request->query('exclude_bku_id');
             $excludeBkuId = is_numeric($excludeBkuIdRaw) && (int) $excludeBkuIdRaw > 0 ? (int) $excludeBkuIdRaw : null;
             $usageDetails = ($this->BukuKasUmumUraianDetail)::query()->whereIn($usageForeignKey, $planIds, 'and', false)
-                ->when($excludeBkuId, function ($query, $id) {
-                    $query->where(VariantConfig::bkuFk($this->variant), '!=', $id);
+                ->when($excludeBkuId, function ($query, $id) use ($bkuFk) {
+                    $query->where($bkuFk, '!=', $id);
                 })
                 ->get();
+
+            $bkuMonthById = $this->mapBkuMonthById(
+                $usageDetails->pluck($bkuFk)->filter()->unique()->values()->all()
+            );
 
             $editingBkuPlanIds = [];
             if ($excludeBkuId) {
@@ -3188,53 +3235,64 @@ class BukuKasUmumController extends Controller
             }
 
             // 3. Group by Unique Item Attributes to consolidate Plan and Usage
-            // Key: Uraian + Satuan + Harga (Assuming items are unique by these within an account)
             $groupedItems = [];
+            $planIdToGroupKey = [];
 
             foreach ($planItems as $item) {
                 $key = md5(strtolower(trim($item->uraian)).$item->satuan.$item->harga_satuan);
 
                 if (! isset($groupedItems[$key])) {
                     $groupedItems[$key] = [
-                        'item_ref' => $item, // Keep reference to one item (preferably the latest one)
+                        'item_ref' => $item,
                         'uraian_arkas' => trim((string) ($item->uraian_arkas ?? '')),
                         'total_plan' => 0,
+                        'total_plan_tahap' => 0,
                         'total_used' => 0,
+                        'total_used_tahap' => 0,
+                        'has_plan_in_allowed' => false,
                         'rkas_ids' => [],
                     ];
                 }
 
-                $groupedItems[$key]['total_plan'] += $item->jumlah;
+                if (in_array($item->bulan, $allowedMonths, true)) {
+                    $groupedItems[$key]['total_plan'] += $item->jumlah;
+                    $groupedItems[$key]['has_plan_in_allowed'] = true;
+                    $groupedItems[$key]['item_ref'] = $item;
+                }
+                $groupedItems[$key]['total_plan_tahap'] += $item->jumlah;
                 $groupedItems[$key]['rkas_ids'][] = (int) $item->id;
+                $planIdToGroupKey[(int) $item->id] = $key;
                 if ($groupedItems[$key]['uraian_arkas'] === '' && trim((string) ($item->uraian_arkas ?? '')) !== '') {
                     $groupedItems[$key]['uraian_arkas'] = trim((string) $item->uraian_arkas);
                 }
-
-                // Update reference to the latest month's item if this item is from a later month (or same month)
-                // Assuming allowedMonths order is chronological, later items overwrite earlier ones, which is good.
-                // We want the ID of the current month (or latest available) to be the one we send to backend.
-                $groupedItems[$key]['item_ref'] = $item;
             }
 
-            // Sum Usage
+            // Sum Usage separated by current-month cutoff vs whole-tahap pool
             foreach ($usageDetails as $usage) {
-                // We need to match usage to the group.
-                // Usage links to rkas_id. We can find which group this ID belongs to.
-                foreach ($groupedItems as $key => $group) {
-                    if (in_array((int) $usage->$usageForeignKey, $group['rkas_ids'], true)) {
-                        $groupedItems[$key]['total_used'] += $usage->volume;
-                        break;
-                    }
+                $pid = (int) ($usage->$usageForeignKey ?? 0);
+                $groupKey = $planIdToGroupKey[$pid] ?? null;
+                if ($groupKey === null) {
+                    continue;
+                }
+
+                $uMonth = $bkuMonthById[(int) ($usage->{$bkuFk} ?? 0)] ?? null;
+                if ($uMonth === null || in_array($uMonth, $allowedMonthNumbers, true)) {
+                    $groupedItems[$groupKey]['total_used'] += $usage->volume;
+                }
+                if ($uMonth === null || in_array($uMonth, $tahapMonthNumbers, true)) {
+                    $groupedItems[$groupKey]['total_used_tahap'] += $usage->volume;
                 }
             }
 
             // 4. Format Output
             $formattedItems = [];
             foreach ($groupedItems as $group) {
-                $sisaVolume = $group['total_plan'] - $group['total_used'];
+                $sisaUpToMonth = $group['total_plan'] - $group['total_used'];
+                $sisaTahap = $group['total_plan_tahap'] - $group['total_used_tahap'];
+                $sisaVolume = min($sisaUpToMonth, $sisaTahap);
                 $isInEditingBku = ! empty($editingBkuPlanIds) && count(array_intersect($editingBkuPlanIds, $group['rkas_ids'])) > 0;
 
-                if ($sisaVolume > 0 || $isInEditingBku) {
+                if (($group['has_plan_in_allowed'] && $sisaVolume > 0) || $isInEditingBku) {
                     $item = $group['item_ref'];
                     $formattedItems[] = [
                         'id' => (int) $item->id, // This ID will be used for the transaction
@@ -3281,9 +3339,15 @@ class BukuKasUmumController extends Controller
         $bulanNumber = $this->convertBulanToNumber($bulanNormalized);
         $isTahap2 = $bulanNumber >= 7;
 
-        $monthsInTahap = $isTahap2
-            ? ['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
-            : ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni'];
+        $allMonths = [
+            'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+            'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+        ];
+        $monthsInTahap = ! VariantConfig::enforcesHalfYearSplit($this->variant)
+            ? $allMonths
+            : ($isTahap2
+                ? ['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
+                : ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni']);
 
         $allowedMonths = [];
         foreach ($monthsInTahap as $monthName) {
@@ -3304,10 +3368,37 @@ class BukuKasUmumController extends Controller
             'bulan_number' => $bulanNumber,
             'is_tahap2' => $isTahap2,
             'allowed_months' => $allowedMonths,
+            'months_in_tahap' => $monthsInTahap,
+            'allowed_month_numbers' => array_values(array_map(fn (string $m) => $this->convertBulanToNumber($m), $allowedMonths)),
+            'tahap_month_numbers' => array_values(array_map(fn (string $m) => $this->convertBulanToNumber($m), $monthsInTahap)),
             'use_perubahan' => $usePerubahanPool,
             'model' => $usePerubahanPool ? $this->RkasPerubahan : $this->Rkas,
             'detail_rkas_fk' => VariantConfig::uraianDetailRkasFk($this->variant, $usePerubahanPool),
         ];
+    }
+
+    /**
+     * Petakan ID BKU ke nomor bulan transaksi (1..12) untuk memisahkan kuota per bulan dari alokasi FIFO lintas bulan.
+     *
+     * @param  array<int, int|string>  $bkuIds
+     * @return array<int, int|null>
+     */
+    private function mapBkuMonthById(array $bkuIds): array
+    {
+        if (empty($bkuIds)) {
+            return [];
+        }
+
+        $rows = ($this->BukuKasUmum)::query()
+            ->whereIn('id', $bkuIds)
+            ->pluck('tanggal_transaksi', 'id');
+
+        $map = [];
+        foreach ($rows as $bid => $tgl) {
+            $map[(int) $bid] = $tgl ? (int) Carbon::parse($tgl)->month : null;
+        }
+
+        return $map;
     }
 
     /**

@@ -205,12 +205,15 @@ class RkasController extends Controller
                 'juni_bku_closed' => $juniBkuClosed,
                 'is_arkas_year_synced' => $isArkasYearSynced,
                 'supports_arkas' => VariantConfig::supportsArkas($this->variant),
+                'supports_rkas_perubahan' => VariantConfig::supportsRkasPerubahan($this->variant),
+                'enforces_half_year_split' => VariantConfig::enforcesHalfYearSplit($this->variant),
                 'has_referensi_kegiatan' => $kodeKegiatans->isNotEmpty(),
                 'has_referensi_rekening' => $rekeningBelanjas->isNotEmpty(),
                 'referensi_prev_year' => $referensiPrevYear,
                 'tahun' => (string) $penganggaran->tahun_anggaran,
                 'pagu_total' => number_format($paguAnggaran, 0, ',', '.'),
                 'pagu_total_raw' => (float) $paguAnggaran,
+                'sisa_pagu_total' => number_format($paguAnggaran - ($totalTahap1 + $totalTahap2), 0, ',', '.'),
                 'sumber_dana' => VariantConfig::title($this->variant),
                 'status' => 'Aktif',
                 ...app(PenganggaranApprovalService::class)->buildBannerPayload(
@@ -219,11 +222,15 @@ class RkasController extends Controller
                 ),
                 'tahap_1' => [
                     'periode' => 'Januari - Juni',
+                    'total' => number_format($totalTahap1, 0, ',', '.'),
+                    'total_raw' => (float) $totalTahap1,
                     'persen' => $paguAnggaran > 0 ? number_format(($totalTahap1 / $paguAnggaran) * 100, 2).'%' : '0.00%',
                     'sisa' => number_format($paguHalf - $totalTahap1, 0, ',', '.'),
                 ],
                 'tahap_2' => [
                     'periode' => 'Juli - Desember',
+                    'total' => number_format($totalTahap2, 0, ',', '.'),
+                    'total_raw' => (float) $totalTahap2,
                     'persen' => $paguAnggaran > 0 ? number_format(($totalTahap2 / $paguAnggaran) * 100, 2).'%' : '0.00%',
                     'sisa' => number_format($paguHalf - $totalTahap2, 0, ',', '.'),
                 ],
@@ -2192,17 +2199,48 @@ class RkasController extends Controller
     }
 
     /**
-     * Check if previous year RKAS Perubahan exists
+     * Tentukan model sumber salin tahun sebelumnya berdasarkan kapabilitas varian.
+     *
+     * @return array{model: string, source_type: string, source_label: string}|null
+     */
+    private function resolvePreviousYearCopySource(): ?array
+    {
+        if ($this->RkasPerubahan) {
+            return [
+                'model' => $this->RkasPerubahan,
+                'source_type' => 'rkas_perubahan',
+                'source_label' => 'RKAS Perubahan',
+            ];
+        }
+
+        if ($this->variant === VariantConfig::BOSDA && $this->Rkas) {
+            return [
+                'model' => $this->Rkas,
+                'source_type' => 'rkas_awal',
+                'source_label' => 'RKAS',
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Check if previous year RKAS / RKAS Perubahan exists
      */
     public function checkPreviousYearPerubahan(Request $request)
     {
-        if (! $this->RkasPerubahan) {
+        $source = $this->resolvePreviousYearCopySource();
+        if (! $source) {
             return response()->json([
                 'success' => false,
                 'has_previous_perubahan' => false,
                 'message' => 'Fitur salin RKAS Perubahan tidak tersedia untuk varian ini',
             ]);
         }
+
+        $sourceModel = $source['model'];
+        $sourceType = $source['source_type'];
+        $sourceLabel = $source['source_label'];
 
         try {
             Log::info('🔍 [CHECK PREVIOUS PERUBAHAN] Checking for year: '.$request->input('tahun'));
@@ -2231,25 +2269,27 @@ class RkasController extends Controller
                 return response()->json([
                     'success' => true, // Tetap success karena ini kondisi normal
                     'has_previous_perubahan' => false,
+                    'source_type' => $sourceType,
                     'message' => 'Data penganggaran tahun '.$previousYear.' tidak ditemukan',
                 ]);
             }
 
             Log::info('🔍 [CHECK PREVIOUS PERUBAHAN] Penganggaran found, ID: '.$previousPenganggaran->id);
 
-            // Cek apakah ada RKAS Perubahan tahun sebelumnya
-            $hasPreviousPerubahan = ($this->RkasPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $previousPenganggaran->id)->exists();
+            // Cek apakah ada RKAS / RKAS Perubahan tahun sebelumnya
+            $hasPreviousData = $sourceModel::where(VariantConfig::penganggaranFk($this->variant), $previousPenganggaran->id)->exists();
 
-            Log::info('🔍 [CHECK PREVIOUS PERUBAHAN] Has previous perubahan: '.($hasPreviousPerubahan ? 'YES' : 'NO'));
+            Log::info('🔍 [CHECK PREVIOUS PERUBAHAN] Has previous data: '.($hasPreviousData ? 'YES' : 'NO'));
 
             return response()->json([
                 'success' => true,
-                'has_previous_perubahan' => $hasPreviousPerubahan,
+                'has_previous_perubahan' => $hasPreviousData,
+                'source_type' => $sourceType,
                 'previous_year' => $previousYear,
                 'current_year' => $currentYear,
-                'message' => $hasPreviousPerubahan ?
-                    'Data RKAS Perubahan tahun '.$previousYear.' tersedia' :
-                    'Tidak ada data RKAS Perubahan tahun '.$previousYear,
+                'message' => $hasPreviousData ?
+                    "Data {$sourceLabel} tahun {$previousYear} tersedia" :
+                    "Tidak ada data {$sourceLabel} tahun {$previousYear}",
             ]);
         } catch (\Exception $e) {
             Log::error('❌ [CHECK PREVIOUS PERUBAHAN] Error: '.$e->getMessage());
@@ -2263,16 +2303,21 @@ class RkasController extends Controller
     }
 
     /**
-     * Copy previous year RKAS Perubahan to current year
+     * Copy previous year RKAS / RKAS Perubahan to current year
      */
     public function copyPreviousYearPerubahan(Request $request)
     {
-        if (! $this->RkasPerubahan) {
+        $source = $this->resolvePreviousYearCopySource();
+        if (! $source) {
             return response()->json([
                 'success' => false,
                 'message' => 'Fitur salin RKAS Perubahan tidak tersedia untuk varian ini',
             ]);
         }
+
+        $sourceModel = $source['model'];
+        $sourceType = $source['source_type'];
+        $sourceLabel = $source['source_label'];
 
         try {
             DB::beginTransaction();
@@ -2299,19 +2344,19 @@ class RkasController extends Controller
                 ], 404);
             }
 
-            // Ambil semua data RKAS Perubahan tahun sebelumnya
-            $previousPerubahanData = ($this->RkasPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $previousPenganggaran->id)->get();
+            // Ambil semua data RKAS / RKAS Perubahan tahun sebelumnya
+            $previousSourceData = $sourceModel::where(VariantConfig::penganggaranFk($this->variant), $previousPenganggaran->id)->get();
 
-            if ($previousPerubahanData->isEmpty()) {
+            if ($previousSourceData->isEmpty()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Tidak ada data RKAS Perubahan tahun '.$previousYear.' untuk disalin',
+                    'message' => "Tidak ada data {$sourceLabel} tahun {$previousYear} untuk disalin",
                 ], 404);
             }
 
             $copiedCount = 0;
 
-            foreach ($previousPerubahanData as $previousData) {
+            foreach ($previousSourceData as $previousData) {
                 // Cek apakah data sudah ada di tahun ini (berdasarkan kriteria unik)
                 $exists = ($this->Rkas)::where(VariantConfig::penganggaranFk($this->variant), $currentPenganggaran->id)
                     ->where('kode_id', $previousData->kode_id)
@@ -2346,7 +2391,8 @@ class RkasController extends Controller
 
             return response()->json([
                 'success' => true,
-                'message' => 'Berhasil menyalin '.$copiedCount.' data dari RKAS Perubahan tahun '.$previousYear,
+                'source_type' => $sourceType,
+                'message' => "Berhasil menyalin {$copiedCount} data dari {$sourceLabel} tahun {$previousYear}",
                 'copied_count' => $copiedCount,
                 'previous_year' => $previousYear,
                 'current_year' => $currentYear,

@@ -10,6 +10,8 @@ export type SpjDocumentType =
     | 'bap'
     | 'spk'
     | 'rekening_koran'
+    | 'sppd'
+    | 'kwitansi_perjis'
     | 'spmth'
     | 'sptj'
     | 'sp2b'
@@ -48,6 +50,8 @@ export const SPJ_CUSTOM_FORM_DOC_TYPES: SpjDocumentType[] = [
     'bap',
     'spk',
     'rekening_koran',
+    'sppd',
+    'kwitansi_perjis',
     'spmth',
     'sptj',
     'sp2b',
@@ -107,6 +111,8 @@ export const SPJ_DOCUMENT_LABELS: Record<SpjDocumentType, string> = {
     bap: 'BAP (Berita Acara Pembayaran)',
     spk: 'SPK (Surat Perintah Kerja)',
     rekening_koran: 'Rekening Koran',
+    sppd: 'SPPD (Surat Perintah Perjalanan Dinas)',
+    kwitansi_perjis: 'Kwitansi Perjis (Perjalanan Dinas)',
     spmth: 'SPMTH',
     sptj: 'SPTJ',
     sp2b: 'SP2B',
@@ -244,9 +250,11 @@ export function resolveCanManageSpjTemplates(pageProps: any, docType: SpjDocumen
     const auth = pageProps?.auth;
     const permissionModule = ['spmth', 'sptj', 'sp2b', 'lph'].includes(docType)
         ? 'laporan'
-        : SPJ_REKAPITULASI_DOC_TYPES.includes(docType)
-          ? 'penatausahaan'
-          : docType;
+        : ['sppd', 'kwitansi_perjis'].includes(docType)
+          ? 'sppd_perjis'
+          : SPJ_REKAPITULASI_DOC_TYPES.includes(docType)
+            ? 'penatausahaan'
+            : docType;
     if (auth?.permissions?.modules && typeof auth.permissions.modules === 'object') {
         return auth.permissions.modules[permissionModule] === 'write';
     }

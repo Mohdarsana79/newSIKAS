@@ -708,7 +708,7 @@ export default function BackupIndex({
                         <Surface
                             className="animate-rise"
                             title="Buat Backup Baru"
-                            subtitle="Mencadangkan seluruh data database PostgreSQL dalam arsip ZIP super ringan. Seluruh file upload (PDF, foto, Word, kop surat) tersimpan aman di Folder Penyimpanan Eksternal."
+                            subtitle="Mencadangkan seluruh data database PostgreSQL dalam arsip biner (.rsv) terkompresi yang aman dikirim via WhatsApp maupun Cloud. Seluruh file upload (PDF, foto, Word, kop surat) tersimpan aman di Folder Penyimpanan Eksternal."
                             icon={
                                 <IconTile tone="violet" size="md">
                                     <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -786,7 +786,7 @@ export default function BackupIndex({
                                     ref={fileInputRef}
                                     onChange={handleFileSelect}
                                     className="hidden"
-                                    accept=".rsv,.btb,.sql"
+                                    accept=".rsv,.btb,.sql,.zip"
                                 />
                                 <SecondaryButton
                                     type="button"
@@ -809,7 +809,7 @@ export default function BackupIndex({
                                     Pilih File Lokal (Tanpa Upload)
                                 </SecondaryButton>
                                 <p className="mt-1 text-center text-[10px] font-medium text-slate-400 dark:text-slate-500">
-                                    Mendukung berkas .rsv / .btb / .sql &gt; 2 GB (Chunked Upload / Lokal)
+                                    Mendukung berkas .rsv / .btb / .sql / .zip &gt; 2 GB (Chunked Upload / Lokal)
                                 </p>
                             </div>
                         </div>

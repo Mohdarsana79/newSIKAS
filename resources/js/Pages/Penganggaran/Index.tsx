@@ -221,6 +221,7 @@ export default function Index({
     can_create = false,
     referensi_stats_per_year = {},
     supports_arkas = true,
+    supports_rkas_perubahan = true,
 }: PageProps<{
     items: PenganggaranItem[];
     anggarans: Anggaran[];
@@ -229,6 +230,7 @@ export default function Index({
     can_create: boolean;
     referensi_stats_per_year?: Record<string, { kegiatan: number; rekening: number }>;
     supports_arkas?: boolean;
+    supports_rkas_perubahan?: boolean;
 }>) {
     const { canWrite: canWriteModule, canAbility } = usePermission();
     const canWrite = canWriteModule('penganggaran');
@@ -913,9 +915,11 @@ export default function Index({
                                 <StatusBadge tone="violet" dot={false}>
                                     RKAS Awal {jumlahAwal}
                                 </StatusBadge>
-                                <StatusBadge tone="warning" dot={false}>
-                                    Perubahan {jumlahPerubahan}
-                                </StatusBadge>
+                                {supports_rkas_perubahan && (
+                                    <StatusBadge tone="warning" dot={false}>
+                                        Perubahan {jumlahPerubahan}
+                                    </StatusBadge>
+                                )}
                             </div>
                         }
                     >

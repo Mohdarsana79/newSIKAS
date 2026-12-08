@@ -1238,4 +1238,177 @@ class BukuKasService
     {
         return array_sum(array_column($uangLogam, 'jumlah'));
     }
+
+    /**
+     * Hitung saldo bank sampai (atau sebelum) tanggal batas tertentu secara eksak.
+     * Digunakan untuk laporan periode dinamis (seperti BOS Daerah) agar penerimaan/transaksi
+     * di tanggal berbeda pada bulan yang sama tidak tercampur antar tahap.
+     */
+    public function hitungSaldoBankSampaiTanggal(int $penganggaran_id, string $tanggalBatas, bool $inclusive = true): float
+    {
+        try {
+            $op = $inclusive ? '<=' : '<';
+            $fk = VariantConfig::penganggaranFk($this->variant);
+
+            $penerimaanDanas = ($this->PenerimaanDana)::query()
+                ->where($fk, $penganggaran_id)
+                ->whereDate('tanggal_terima', $op, $tanggalBatas)
+                ->get();
+
+            $totalPenerimaan = (float) $penerimaanDanas->sum(function ($penerimaan) {
+                $total = (float) ($penerimaan->jumlah_dana ?? 0);
+                if (VariantConfig::isInitialCarryoverStage($this->getVariant(), $penerimaan->sumber_dana) && $penerimaan->saldo_awal) {
+                    $total += (float) $penerimaan->saldo_awal;
+                }
+
+                return $total;
+            });
+
+            $totalPenarikan = (float) ($this->PenarikanTunai)::query()
+                ->where($fk, $penganggaran_id)
+                ->whereDate('tanggal_penarikan', $op, $tanggalBatas)
+                ->sum('jumlah_penarikan');
+
+            $totalSetorTunai = (float) ($this->SetorTunai)::query()
+                ->where($fk, $penganggaran_id)
+                ->whereDate('tanggal_setor', $op, $tanggalBatas)
+                ->sum('jumlah_setor');
+
+            $totalBunga = (float) ($this->BukuKasUmum)::query()
+                ->where($fk, $penganggaran_id)
+                ->where('is_bunga_record', true)
+                ->whereDate('tanggal_transaksi', $op, $tanggalBatas)
+                ->sum('bunga_bank');
+
+            $totalPajakBunga = (float) ($this->BukuKasUmum)::query()
+                ->where($fk, $penganggaran_id)
+                ->where('is_bunga_record', true)
+                ->whereDate('tanggal_transaksi', $op, $tanggalBatas)
+                ->sum('pajak_bunga_bank');
+
+            $totalBelanjaNonTunai = (float) ($this->BukuKasUmum)::query()
+                ->where($fk, $penganggaran_id)
+                ->where('is_bunga_record', false)
+                ->where('jenis_transaksi', 'non-tunai')
+                ->whereDate('tanggal_transaksi', $op, $tanggalBatas)
+                ->sum('total_transaksi_kotor');
+
+            $totalSts = (float) ($this->Sts)::query()
+                ->where($fk, $penganggaran_id)
+                ->where('is_bkp', true)
+                ->whereDate('tanggal_bayar', $op, $tanggalBatas)
+                ->sum('jumlah_bayar');
+
+            $totalTrk = 0.0;
+            $penganggaran = ($this->Penganggaran)::query()->find($penganggaran_id);
+            if ($penganggaran && $penganggaran->is_trk_saldo_awal && $penganggaran->tanggal_trk_saldo_awal) {
+                $tglTrk = Carbon::parse($penganggaran->tanggal_trk_saldo_awal)->format('Y-m-d');
+                if ($inclusive ? ($tglTrk <= $tanggalBatas) : ($tglTrk < $tanggalBatas)) {
+                    $totalTrk = (float) ($penganggaran->jumlah_trk_saldo_awal ?? 0);
+                }
+            }
+
+            $saldoPajakNonTunai = $this->hitungSelisihPajakSampaiTanggal(
+                $penganggaran_id,
+                'non-tunai',
+                $tanggalBatas,
+                $op,
+                app(RekapPajakSettingService::class)->isHidePajakBkpBank()
+            );
+
+            $saldoBank = $totalPenerimaan
+                + $totalSetorTunai
+                - $totalPenarikan
+                + $totalBunga
+                - $totalPajakBunga
+                - $totalBelanjaNonTunai
+                - $totalSts
+                - $totalTrk
+                + $saldoPajakNonTunai;
+
+            return max(0.0, (float) $saldoBank);
+        } catch (\Exception $e) {
+            Log::error('Error hitungSaldoBankSampaiTanggal: '.$e->getMessage());
+
+            return 0.0;
+        }
+    }
+
+    /**
+     * Hitung saldo tunai sampai (atau sebelum) tanggal batas tertentu secara eksak.
+     */
+    public function hitungSaldoTunaiSampaiTanggal(int $penganggaran_id, string $tanggalBatas, bool $inclusive = true): float
+    {
+        try {
+            $op = $inclusive ? '<=' : '<';
+            $fk = VariantConfig::penganggaranFk($this->variant);
+
+            $totalPenarikan = (float) ($this->PenarikanTunai)::query()
+                ->where($fk, $penganggaran_id)
+                ->whereDate('tanggal_penarikan', $op, $tanggalBatas)
+                ->sum('jumlah_penarikan');
+
+            $totalSetor = (float) ($this->SetorTunai)::query()
+                ->where($fk, $penganggaran_id)
+                ->whereDate('tanggal_setor', $op, $tanggalBatas)
+                ->sum('jumlah_setor');
+
+            $belanjaTunai = (float) ($this->BukuKasUmum)::query()
+                ->where($fk, $penganggaran_id)
+                ->where('jenis_transaksi', 'tunai')
+                ->whereDate('tanggal_transaksi', $op, $tanggalBatas)
+                ->sum('total_transaksi_kotor');
+
+            $saldoPajakTunai = $this->hitungSelisihPajakSampaiTanggal(
+                $penganggaran_id,
+                'tunai',
+                $tanggalBatas,
+                $op,
+                app(RekapPajakSettingService::class)->isHidePajakBkpTunai()
+            );
+
+            $saldoTunai = ($totalPenarikan - $totalSetor) - $belanjaTunai + $saldoPajakTunai;
+
+            return max(0.0, (float) $saldoTunai);
+        } catch (\Exception $e) {
+            Log::error('Error hitungSaldoTunaiSampaiTanggal: '.$e->getMessage());
+
+            return 0.0;
+        }
+    }
+
+    /**
+     * Hitung selisih pajak (diterima - disetor) sampai/sebelum tanggal batas tertentu untuk jenis transaksi tertentu.
+     */
+    private function hitungSelisihPajakSampaiTanggal(
+        int $penganggaran_id,
+        string $jenisTransaksi,
+        string $tanggalBatas,
+        string $op,
+        bool $hidePajak
+    ): float {
+        if ($hidePajak) {
+            return 0.0;
+        }
+
+        $fk = VariantConfig::penganggaranFk($this->variant);
+        $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
+
+        $pajakDiterima = (float) ($this->BukuKasUmum)::query()
+            ->where($fk, $penganggaran_id)
+            ->where('jenis_transaksi', $jenisTransaksi)
+            ->where('is_bunga_record', false)
+            ->whereDate('tanggal_transaksi', $op, $tanggalBatas)
+            ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+
+        $pajakDisetor = (float) ($this->BukuKasUmum)::query()
+            ->where($fk, $penganggaran_id)
+            ->where('jenis_transaksi', $jenisTransaksi)
+            ->where('is_bunga_record', false)
+            ->whereDate($setorDateCol, $op, $tanggalBatas)
+            ->whereNotNull('ntpn')
+            ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+
+        return $pajakDiterima - $pajakDisetor;
+    }
 }

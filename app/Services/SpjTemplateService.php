@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Exceptions\KwitansiTemplateException;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
+use App\Models\Sppd;
 use App\Services\Concerns\BuildsLaporanTemplatePayloads;
 use App\Services\RekapitulasiTemplates\RekapitulasiStarterDocxFactory;
 use App\Services\RekapitulasiTemplates\RekapitulasiTemplateCatalog;
@@ -95,6 +96,55 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             'item_user_id',
             'item_cab_lok',
         ],
+        SpjTemplate::TYPE_SPPD => [
+            'pengikut_no',
+            'pengikut_nama',
+            'pengikut_tanggal_lahir',
+            'pengikut_keterangan',
+            'item_no',
+            'item_nama',
+            'item_tanggal_lahir',
+            'item_keterangan',
+        ],
+        SpjTemplate::TYPE_KWITANSI_PERJIS => [
+            'item_no',
+            'item_kategori',
+            'item_uraian',
+            'item_qty',
+            'item_satuan',
+            'item_tarif',
+            'item_tarif_rupiah',
+            'item_subtotal',
+            'item_subtotal_rupiah',
+            'uh_uraian',
+            'uh_qty',
+            'uh_satuan',
+            'uh_tarif',
+            'uh_tarif_rupiah',
+            'uh_subtotal',
+            'uh_subtotal_rupiah',
+            'tr_uraian',
+            'tr_qty',
+            'tr_satuan',
+            'tr_tarif',
+            'tr_tarif_rupiah',
+            'tr_subtotal',
+            'tr_subtotal_rupiah',
+            'pg_uraian',
+            'pg_qty',
+            'pg_satuan',
+            'pg_tarif',
+            'pg_tarif_rupiah',
+            'pg_subtotal',
+            'pg_subtotal_rupiah',
+            'ln_uraian',
+            'ln_qty',
+            'ln_satuan',
+            'ln_tarif',
+            'ln_tarif_rupiah',
+            'ln_subtotal',
+            'ln_subtotal_rupiah',
+        ],
         SpjTemplate::TYPE_SPMTH => [],
         SpjTemplate::TYPE_SPTJ => [],
         SpjTemplate::TYPE_SP2B => [],
@@ -139,6 +189,8 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             SpjTemplate::TYPE_BAP => $this->bapCatalog(),
             SpjTemplate::TYPE_SPK => $this->spkCatalog(),
             SpjTemplate::TYPE_REKENING_KORAN => $this->rekeningKoranCatalog(),
+            SpjTemplate::TYPE_SPPD => $this->sppdCatalog(),
+            SpjTemplate::TYPE_KWITANSI_PERJIS => $this->kwitansiPerjisCatalog(),
             SpjTemplate::TYPE_SPMTH => $this->spmthCatalog(),
             SpjTemplate::TYPE_SPTJ => $this->sptjCatalog(),
             SpjTemplate::TYPE_SP2B => $this->sp2bCatalog(),
@@ -269,6 +321,8 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             SpjTemplate::TYPE_BAP => $this->buildBapVariables($record, $variant),
             SpjTemplate::TYPE_SPK => $this->buildSpkVariables($record, $variant),
             SpjTemplate::TYPE_REKENING_KORAN => $this->buildRekeningKoranVariables($record, $variant),
+            SpjTemplate::TYPE_SPPD => $this->buildSppdVariables($record, $variant),
+            SpjTemplate::TYPE_KWITANSI_PERJIS => $this->buildKwitansiPerjisVariables($record, $variant),
             SpjTemplate::TYPE_SPMTH => $this->buildSpmthVariables($record, $variant),
             SpjTemplate::TYPE_SPTJ => $this->buildSptjVariables($record, $variant),
             SpjTemplate::TYPE_SP2B => $this->buildSp2bVariables($record, $variant),
@@ -398,6 +452,8 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             SpjTemplate::TYPE_BAP => $this->generateBapSampleDocx(),
             SpjTemplate::TYPE_SPK => $this->generateSpkSampleDocx(),
             SpjTemplate::TYPE_REKENING_KORAN => $this->generateRekeningKoranSampleDocx(),
+            SpjTemplate::TYPE_SPPD => $this->generateSppdSampleDocx(),
+            SpjTemplate::TYPE_KWITANSI_PERJIS => $this->generateKwitansiPerjisSampleDocx(),
             SpjTemplate::TYPE_SPMTH => $this->generateSpmthSampleDocx(),
             SpjTemplate::TYPE_SPTJ => $this->generateSptjSampleDocx(),
             SpjTemplate::TYPE_SP2B => $this->generateSp2bSampleDocx(),
@@ -955,6 +1011,197 @@ class SpjTemplateService extends SpjDocxTemplateEngine
                     ['key' => 'logo_bank', 'tag' => '${logo_bank}', 'label' => 'Logo Bank', 'example' => 'Otomatis lebar ~2,6 cm (atau ${logo_bank:3cm})'],
                 ],
             ],
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function sppdCatalog(): array
+    {
+        return [
+            $this->schoolIdentityCatalogGroup(),
+            [
+                'group' => 'Identitas Surat & PPK (Poin 1)',
+                'type' => 'text',
+                'description' => 'Header surat SPPD, sumber dana, dan Pejabat Pembuat Komitmen.',
+                'items' => [
+                    ['key' => 'tahun_anggaran', 'tag' => '${tahun_anggaran}', 'label' => 'Tahun Anggaran', 'example' => '2026'],
+                    ['key' => 'sumber_dana', 'tag' => '${sumber_dana}', 'label' => 'Sumber Dana (Varian)', 'example' => 'BOSP Reguler'],
+                    ['key' => 'lembar_ke', 'tag' => '${lembar_ke}', 'label' => 'Lembar Ke', 'example' => '1'],
+                    ['key' => 'kode_no', 'tag' => '${kode_no}', 'label' => 'Kode No.', 'example' => '090'],
+                    ['key' => 'nomor_sppd', 'tag' => '${nomor_sppd}', 'label' => 'Nomor SPPD', 'example' => '800.1.11.1/749/Disdikbud'],
+                    ['key' => 'no_bukti', 'tag' => '${no_bukti}', 'label' => 'No. Bukti BKU (jika terhubung)', 'example' => 'BKU-012'],
+                    ['key' => 'ppk_jabatan', 'tag' => '${ppk_jabatan}', 'label' => 'Jabatan PPK / KPA', 'example' => 'Pejabat Pembuat Komitmen (PPK)'],
+                    ['key' => 'ppk_nama', 'tag' => '${ppk_nama}', 'label' => 'Nama PPK / KPA', 'example' => 'Drs. Ahmad'],
+                    ['key' => 'ppk_nip', 'tag' => '${ppk_nip}', 'label' => 'NIP PPK / KPA', 'example' => '197001011995011001'],
+                ],
+            ],
+            [
+                'group' => 'Pegawai & Perjalanan Dinas (Poin 2–10 & Visum)',
+                'type' => 'text',
+                'description' => 'Data pegawai pelaksana, tujuan, tanggal, lama perjalanan, pembebanan, dan visum.',
+                'items' => [
+                    ['key' => 'pegawai_nama', 'tag' => '${pegawai_nama}', 'label' => 'Nama Pegawai', 'example' => 'Rizky Adhitya Akbar, S.E'],
+                    ['key' => 'pegawai_nip', 'tag' => '${pegawai_nip}', 'label' => 'NIP Pegawai', 'example' => '198501012010011002'],
+                    ['key' => 'pegawai_pangkat_golongan', 'tag' => '${pegawai_pangkat_golongan}', 'label' => 'Pangkat & Golongan', 'example' => 'Pembina / IV.a'],
+                    ['key' => 'pegawai_jabatan', 'tag' => '${pegawai_jabatan}', 'label' => 'Jabatan / Instansi', 'example' => 'Kepala Sekolah'],
+                    ['key' => 'tingkat_biaya', 'tag' => '${tingkat_biaya}', 'label' => 'Tingkat Biaya', 'example' => 'B'],
+                    ['key' => 'maksud_perjalanan', 'tag' => '${maksud_perjalanan}', 'label' => 'Maksud Perjalanan Dinas', 'example' => 'Mengikuti Uji Petik dan Koordinasi Program'],
+                    ['key' => 'alat_angkutan', 'tag' => '${alat_angkutan}', 'label' => 'Alat Angkutan', 'example' => 'Angkutan Udara'],
+                    ['key' => 'tempat_berangkat', 'tag' => '${tempat_berangkat}', 'label' => 'Tempat Berangkat', 'example' => 'Balikpapan'],
+                    ['key' => 'tempat_tujuan', 'tag' => '${tempat_tujuan}', 'label' => 'Tempat Tujuan', 'example' => 'Batam Kepulauan Riau'],
+                    ['key' => 'lama_perjalanan', 'tag' => '${lama_perjalanan}', 'label' => 'Lama Perjalanan (Angka)', 'example' => '4'],
+                    ['key' => 'lama_perjalanan_terbilang', 'tag' => '${lama_perjalanan_terbilang}', 'label' => 'Lama Perjalanan (Terbilang)', 'example' => 'empat'],
+                    ['key' => 'lama_perjalanan_lengkap', 'tag' => '${lama_perjalanan_lengkap}', 'label' => 'Lama Perjalanan Lengkap', 'example' => '4 (empat) hari'],
+                    ['key' => 'tanggal_berangkat', 'tag' => '${tanggal_berangkat}', 'label' => 'Tanggal Berangkat', 'example' => '20 April 2026'],
+                    ['key' => 'tanggal_kembali', 'tag' => '${tanggal_kembali}', 'label' => 'Tanggal Kembali', 'example' => '23 April 2026'],
+                    ['key' => 'rentang_tanggal', 'tag' => '${rentang_tanggal}', 'label' => 'Rentang Tanggal', 'example' => '20 s.d 23 April 2026'],
+                    ['key' => 'instansi_pembebanan', 'tag' => '${instansi_pembebanan}', 'label' => 'Instansi Pembebanan', 'example' => 'SMP Ibnu Hajar'],
+                    ['key' => 'akun_mak', 'tag' => '${akun_mak}', 'label' => 'Akun / MAK', 'example' => '1.01.02.2.02.0042 / 5.1.05.05.01.0001'],
+                    ['key' => 'keterangan_lain', 'tag' => '${keterangan_lain}', 'label' => 'Keterangan Lain-Lain', 'example' => 'Surat Tugas No. 012/ST/2026'],
+                    ['key' => 'dikeluarkan_di', 'tag' => '${dikeluarkan_di}', 'label' => 'Dikeluarkan Di', 'example' => 'Balikpapan'],
+                    ['key' => 'tanggal_dikeluarkan', 'tag' => '${tanggal_dikeluarkan}', 'label' => 'Tanggal Dikeluarkan', 'example' => '18 April 2026'],
+                    ['key' => 'visum_berangkat_jabatan', 'tag' => '${visum_berangkat_jabatan}', 'label' => 'Jabatan Visum Berangkat (Blok I)', 'example' => 'Kepala / Atasan Langsung'],
+                    ['key' => 'visum_berangkat_nama', 'tag' => '${visum_berangkat_nama}', 'label' => 'Nama Penandatangan Visum Blok I', 'example' => 'Drs. Ahmad'],
+                    ['key' => 'visum_berangkat_nip', 'tag' => '${visum_berangkat_nip}', 'label' => 'NIP Penandatangan Visum Blok I', 'example' => '197001011995011001'],
+                    ['key' => 'catatan_lain_visum', 'tag' => '${catatan_lain_visum}', 'label' => 'Catatan Lain-Lain Visum (Blok VI)', 'example' => '-'],
+                    ['key' => 'perhatian_visum', 'tag' => '${perhatian_visum}', 'label' => 'Perhatian Visum (Blok VII)', 'example' => 'PPK yang menerbitkan SPD...'],
+                ],
+            ],
+            [
+                'group' => 'Tabel Pengikut Dinamis (Poin 8)',
+                'type' => 'table',
+                'description' => 'Letakkan 1 baris contoh di tabel Word dengan tag pengikut_* (atau alias item_*).',
+                'items' => [
+                    ['key' => 'pengikut_no', 'tag' => '${pengikut_no}', 'label' => 'No Urut Pengikut', 'example' => '1'],
+                    ['key' => 'pengikut_nama', 'tag' => '${pengikut_nama}', 'label' => 'Nama Pengikut', 'example' => 'Budi Santoso'],
+                    ['key' => 'pengikut_tanggal_lahir', 'tag' => '${pengikut_tanggal_lahir}', 'label' => 'Tanggal Lahir Pengikut', 'example' => '12-05-1990'],
+                    ['key' => 'pengikut_keterangan', 'tag' => '${pengikut_keterangan}', 'label' => 'Keterangan Pengikut', 'example' => 'Guru Pendamping'],
+                    ['key' => 'item_no', 'tag' => '${item_no}', 'label' => 'No Urut (Alias item_no)', 'example' => '1'],
+                    ['key' => 'item_nama', 'tag' => '${item_nama}', 'label' => 'Nama Pengikut (Alias)', 'example' => 'Budi Santoso'],
+                    ['key' => 'item_tanggal_lahir', 'tag' => '${item_tanggal_lahir}', 'label' => 'Tanggal Lahir (Alias)', 'example' => '12-05-1990'],
+                    ['key' => 'item_keterangan', 'tag' => '${item_keterangan}', 'label' => 'Keterangan (Alias)', 'example' => 'Guru Pendamping'],
+                ],
+            ],
+            $this->imageVariableCatalogGroup(),
+        ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    protected function kwitansiPerjisCatalog(): array
+    {
+        return [
+            $this->schoolIdentityCatalogGroup(),
+            [
+                'group' => 'Anggaran, Peserta & Penugasan',
+                'type' => 'text',
+                'description' => 'Identitas kwitansi, kode kegiatan/rekening, peserta perjalanan dinas, dan jadwal.',
+                'items' => [
+                    ['key' => 'tahun_anggaran', 'tag' => '${tahun_anggaran}', 'label' => 'Tahun Anggaran', 'example' => '2026'],
+                    ['key' => 'sumber_dana', 'tag' => '${sumber_dana}', 'label' => 'Sumber Dana (Varian)', 'example' => 'BOSP Reguler'],
+                    ['key' => 'nomor_rincian', 'tag' => '${nomor_rincian}', 'label' => 'Nomor Rincian / SPPD', 'example' => '800.1.11.1/749/Disdikbud'],
+                    ['key' => 'kode_sub_kegiatan', 'tag' => '${kode_sub_kegiatan}', 'label' => 'Kode Sub Kegiatan', 'example' => '1.01.02.2.02.0042'],
+                    ['key' => 'kode_rekening', 'tag' => '${kode_rekening}', 'label' => 'Kode Rekening', 'example' => '5.1.05.05.01.0001'],
+                    ['key' => 'no_bukti', 'tag' => '${no_bukti}', 'label' => 'No. Bukti', 'example' => 'BKU-014'],
+                    ['key' => 'terima_dari', 'tag' => '${terima_dari}', 'label' => 'Terima Dari', 'example' => 'Pengguna Anggaran Dinas Pendidikan'],
+                    ['key' => 'peserta_nama', 'tag' => '${peserta_nama}', 'label' => 'Nama Peserta', 'example' => 'Rizky Adhitya Akbar, S.E'],
+                    ['key' => 'peserta_nip', 'tag' => '${peserta_nip}', 'label' => 'NIP Peserta', 'example' => '198501012010011002'],
+                    ['key' => 'peserta_jabatan', 'tag' => '${peserta_jabatan}', 'label' => 'Jabatan Peserta', 'example' => 'Kepala Sekolah'],
+                    ['key' => 'peserta_pangkat_golongan', 'tag' => '${peserta_pangkat_golongan}', 'label' => 'Pangkat / Golongan', 'example' => '-'],
+                    ['key' => 'tempat_tujuan', 'tag' => '${tempat_tujuan}', 'label' => 'Tempat Tujuan Lengkap', 'example' => 'SMP Negeri 3 Batam Kepulauan Riau'],
+                    ['key' => 'tujuan_singkat', 'tag' => '${tujuan_singkat}', 'label' => 'Tujuan Singkat', 'example' => 'Batam'],
+                    ['key' => 'maksud_perjalanan', 'tag' => '${maksud_perjalanan}', 'label' => 'Maksud Perjalanan', 'example' => 'mengikuti Uji Petik'],
+                    ['key' => 'tanggal_tugas', 'tag' => '${tanggal_tugas}', 'label' => 'Tanggal Tugas', 'example' => '20 s.d 23 April 2026'],
+                    ['key' => 'tanggal_berangkat', 'tag' => '${tanggal_berangkat}', 'label' => 'Tanggal Berangkat', 'example' => '20 April 2026'],
+                    ['key' => 'tanggal_kembali', 'tag' => '${tanggal_kembali}', 'label' => 'Tanggal Kembali', 'example' => '23 April 2026'],
+                    ['key' => 'lama_dinas', 'tag' => '${lama_dinas}', 'label' => 'Lama Dinas (Angka)', 'example' => '4'],
+                    ['key' => 'lama_dinas_lengkap', 'tag' => '${lama_dinas_lengkap}', 'label' => 'Lama Dinas Lengkap', 'example' => '4 hari'],
+                    ['key' => 'tingkat_perjalanan', 'tag' => '${tingkat_perjalanan}', 'label' => 'Tingkat Perjalanan', 'example' => 'B'],
+                    ['key' => 'untuk_keperluan', 'tag' => '${untuk_keperluan}', 'label' => 'Untuk Keperluan (Kwitansi)', 'example' => 'Biaya Perjalanan Dinas ke Batam...'],
+                ],
+            ],
+            [
+                'group' => 'Total Biaya, Terbilang & Penandatangan',
+                'type' => 'text',
+                'description' => 'Total otomatis per kategori, grand total, terbilang, dan pejabat penandatangan.',
+                'items' => [
+                    ['key' => 'total_uang_harian', 'tag' => '${total_uang_harian}', 'label' => 'Total Uang Harian (Angka)', 'example' => '960.720'],
+                    ['key' => 'total_uang_harian_rupiah', 'tag' => '${total_uang_harian_rupiah}', 'label' => 'Total Uang Harian (Rp)', 'example' => 'Rp 960.720'],
+                    ['key' => 'total_transportasi', 'tag' => '${total_transportasi}', 'label' => 'Total Transportasi (Angka)', 'example' => '4.589.280'],
+                    ['key' => 'total_transportasi_rupiah', 'tag' => '${total_transportasi_rupiah}', 'label' => 'Total Transportasi (Rp)', 'example' => 'Rp 4.589.280'],
+                    ['key' => 'total_penginapan', 'tag' => '${total_penginapan}', 'label' => 'Total Penginapan (Angka)', 'example' => '2.250.000'],
+                    ['key' => 'total_penginapan_rupiah', 'tag' => '${total_penginapan_rupiah}', 'label' => 'Total Penginapan (Rp)', 'example' => 'Rp 2.250.000'],
+                    ['key' => 'total_lainnya', 'tag' => '${total_lainnya}', 'label' => 'Total Lainnya (Angka)', 'example' => '0'],
+                    ['key' => 'total_lainnya_rupiah', 'tag' => '${total_lainnya_rupiah}', 'label' => 'Total Lainnya (Rp)', 'example' => 'Rp 0'],
+                    ['key' => 'jumlah_biaya', 'tag' => '${jumlah_biaya}', 'label' => 'Jumlah Biaya Total (Angka)', 'example' => '7.800.000'],
+                    ['key' => 'jumlah_biaya_rupiah', 'tag' => '${jumlah_biaya_rupiah}', 'label' => 'Jumlah Biaya Total (Rp)', 'example' => 'Rp 7.800.000'],
+                    ['key' => 'terbilang', 'tag' => '${terbilang}', 'label' => 'Terbilang (Kalimat)', 'example' => 'Tujuh juta delapan ratus ribu rupiah'],
+                    ['key' => 'terbilang_title', 'tag' => '${terbilang_title}', 'label' => 'Terbilang (Kapital Awal)', 'example' => 'Tujuh Juta Delapan Ratus Ribu Rupiah'],
+                    ['key' => 'tanggal_kwitansi', 'tag' => '${tanggal_kwitansi}', 'label' => 'Tanggal Kwitansi', 'example' => '04 Agustus 2026'],
+                    ['key' => 'kpa_jabatan', 'tag' => '${kpa_jabatan}', 'label' => 'Jabatan KPA', 'example' => 'Kuasa Pengguna Anggaran'],
+                    ['key' => 'kpa_nama', 'tag' => '${kpa_nama}', 'label' => 'Nama KPA', 'example' => 'Rizky Adhitya Akbar'],
+                    ['key' => 'kpa_nip', 'tag' => '${kpa_nip}', 'label' => 'NIP KPA', 'example' => '197001011995011001'],
+                    ['key' => 'bendahara_jabatan', 'tag' => '${bendahara_jabatan}', 'label' => 'Jabatan Bendahara', 'example' => 'Bendahara Pengeluaran Pembantu'],
+                    ['key' => 'bendahara_nama', 'tag' => '${bendahara_nama}', 'label' => 'Nama Bendahara', 'example' => 'Figa Galu M'],
+                    ['key' => 'bendahara_nip', 'tag' => '${bendahara_nip}', 'label' => 'NIP Bendahara', 'example' => '-'],
+                    ['key' => 'penerima_jabatan', 'tag' => '${penerima_jabatan}', 'label' => 'Jabatan Penerima', 'example' => 'Peserta Perjalanan Dinas'],
+                ],
+            ],
+            [
+                'group' => 'Tabel Rincian Gabungan (item_*)',
+                'type' => 'table',
+                'description' => 'Gunakan pada 1 baris tabel untuk mencetak seluruh rincian biaya secara berurutan.',
+                'items' => [
+                    ['key' => 'item_no', 'tag' => '${item_no}', 'label' => 'No Urut', 'example' => '1'],
+                    ['key' => 'item_kategori', 'tag' => '${item_kategori}', 'label' => 'Kategori Biaya', 'example' => 'Uang Harian Perjalanan Dinas'],
+                    ['key' => 'item_uraian', 'tag' => '${item_uraian}', 'label' => 'Uraian Biaya', 'example' => 'Non PNS'],
+                    ['key' => 'item_qty', 'tag' => '${item_qty}', 'label' => 'Qty / Lama', 'example' => '4'],
+                    ['key' => 'item_satuan', 'tag' => '${item_satuan}', 'label' => 'Satuan', 'example' => 'hari'],
+                    ['key' => 'item_tarif', 'tag' => '${item_tarif}', 'label' => 'Tarif (Angka)', 'example' => '240.180'],
+                    ['key' => 'item_tarif_rupiah', 'tag' => '${item_tarif_rupiah}', 'label' => 'Tarif (Rp)', 'example' => 'Rp 240.180'],
+                    ['key' => 'item_subtotal', 'tag' => '${item_subtotal}', 'label' => 'Subtotal (Angka)', 'example' => '960.720'],
+                    ['key' => 'item_subtotal_rupiah', 'tag' => '${item_subtotal_rupiah}', 'label' => 'Subtotal (Rp)', 'example' => 'Rp 960.720'],
+                ],
+            ],
+            [
+                'group' => 'Tabel Terpisah Per Kategori (uh_*, tr_*, pg_*, ln_*)',
+                'type' => 'table',
+                'description' => 'Gunakan bila ingin memisahkan baris tabel Uang Harian (uh_*), Transportasi (tr_*), Penginapan (pg_*), dan Lainnya (ln_*).',
+                'items' => [
+                    ['key' => 'uh_uraian', 'tag' => '${uh_uraian}', 'label' => 'Uang Harian - Uraian', 'example' => 'Non PNS'],
+                    ['key' => 'uh_qty', 'tag' => '${uh_qty}', 'label' => 'Uang Harian - Qty', 'example' => '4'],
+                    ['key' => 'uh_satuan', 'tag' => '${uh_satuan}', 'label' => 'Uang Harian - Satuan', 'example' => 'hari'],
+                    ['key' => 'uh_tarif', 'tag' => '${uh_tarif}', 'label' => 'Uang Harian - Tarif', 'example' => '240.180'],
+                    ['key' => 'uh_tarif_rupiah', 'tag' => '${uh_tarif_rupiah}', 'label' => 'Uang Harian - Tarif (Rp)', 'example' => 'Rp 240.180'],
+                    ['key' => 'uh_subtotal', 'tag' => '${uh_subtotal}', 'label' => 'Uang Harian - Subtotal', 'example' => '960.720'],
+                    ['key' => 'uh_subtotal_rupiah', 'tag' => '${uh_subtotal_rupiah}', 'label' => 'Uang Harian - Subtotal (Rp)', 'example' => 'Rp 960.720'],
+                    ['key' => 'tr_uraian', 'tag' => '${tr_uraian}', 'label' => 'Transportasi - Uraian', 'example' => 'Balikpapan (BPN) - Batam (BTH)'],
+                    ['key' => 'tr_qty', 'tag' => '${tr_qty}', 'label' => 'Transportasi - Qty', 'example' => '1'],
+                    ['key' => 'tr_satuan', 'tag' => '${tr_satuan}', 'label' => 'Transportasi - Satuan', 'example' => 'kali'],
+                    ['key' => 'tr_tarif', 'tag' => '${tr_tarif}', 'label' => 'Transportasi - Tarif', 'example' => '2.019.680'],
+                    ['key' => 'tr_tarif_rupiah', 'tag' => '${tr_tarif_rupiah}', 'label' => 'Transportasi - Tarif (Rp)', 'example' => 'Rp 2.019.680'],
+                    ['key' => 'tr_subtotal', 'tag' => '${tr_subtotal}', 'label' => 'Transportasi - Subtotal', 'example' => '2.019.680'],
+                    ['key' => 'tr_subtotal_rupiah', 'tag' => '${tr_subtotal_rupiah}', 'label' => 'Transportasi - Subtotal (Rp)', 'example' => 'Rp 2.019.680'],
+                    ['key' => 'pg_uraian', 'tag' => '${pg_uraian}', 'label' => 'Penginapan - Uraian', 'example' => 'Hotel'],
+                    ['key' => 'pg_qty', 'tag' => '${pg_qty}', 'label' => 'Penginapan - Qty', 'example' => '3'],
+                    ['key' => 'pg_satuan', 'tag' => '${pg_satuan}', 'label' => 'Penginapan - Satuan', 'example' => 'malam'],
+                    ['key' => 'pg_tarif', 'tag' => '${pg_tarif}', 'label' => 'Penginapan - Tarif', 'example' => '750.000'],
+                    ['key' => 'pg_tarif_rupiah', 'tag' => '${pg_tarif_rupiah}', 'label' => 'Penginapan - Tarif (Rp)', 'example' => 'Rp 750.000'],
+                    ['key' => 'pg_subtotal', 'tag' => '${pg_subtotal}', 'label' => 'Penginapan - Subtotal', 'example' => '2.250.000'],
+                    ['key' => 'pg_subtotal_rupiah', 'tag' => '${pg_subtotal_rupiah}', 'label' => 'Penginapan - Subtotal (Rp)', 'example' => 'Rp 2.250.000'],
+                    ['key' => 'ln_uraian', 'tag' => '${ln_uraian}', 'label' => 'Lainnya - Uraian', 'example' => 'Biaya Administrasi'],
+                    ['key' => 'ln_qty', 'tag' => '${ln_qty}', 'label' => 'Lainnya - Qty', 'example' => '1'],
+                    ['key' => 'ln_satuan', 'tag' => '${ln_satuan}', 'label' => 'Lainnya - Satuan', 'example' => 'paket'],
+                    ['key' => 'ln_tarif', 'tag' => '${ln_tarif}', 'label' => 'Lainnya - Tarif', 'example' => '100.000'],
+                    ['key' => 'ln_tarif_rupiah', 'tag' => '${ln_tarif_rupiah}', 'label' => 'Lainnya - Tarif (Rp)', 'example' => 'Rp 100.000'],
+                    ['key' => 'ln_subtotal', 'tag' => '${ln_subtotal}', 'label' => 'Lainnya - Subtotal', 'example' => '100.000'],
+                    ['key' => 'ln_subtotal_rupiah', 'tag' => '${ln_subtotal_rupiah}', 'label' => 'Lainnya - Subtotal (Rp)', 'example' => 'Rp 100.000'],
+                ],
+            ],
+            $this->imageVariableCatalogGroup(),
         ];
     }
 
@@ -1743,6 +1990,257 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             'text' => $text,
             'items' => $items,
             'images' => $images,
+            'kop_border' => $this->resolveKopBorder($sekolah),
+        ];
+    }
+
+    /**
+     * @return array{text: array<string, string>, items: array<int, array<string, string>>, images: array<string, ?string>, kop_border: string}
+     */
+    protected function buildSppdVariables(Model $sppd, string $variant): array
+    {
+        $sekolah = $sppd->sekolah ?? SekolahProfile::first();
+        $bku = method_exists($sppd, 'resolveBukuKasUmum') ? $sppd->resolveBukuKasUmum() : null;
+        $calculator = app(PerjisCalculatorService::class);
+
+        $rawPengikut = is_array($sppd->pengikut) ? array_values($sppd->pengikut) : [];
+        $items = [];
+        foreach ($rawPengikut as $idx => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $no = (string) ($idx + 1);
+            $nama = (string) (($row['nama'] ?? '') !== '' ? $row['nama'] : '-');
+            $tglLahir = (string) (($row['tanggal_lahir'] ?? '') !== '' ? $row['tanggal_lahir'] : '-');
+            $ket = (string) (($row['keterangan'] ?? '') !== '' ? $row['keterangan'] : '-');
+            $items[] = [
+                'pengikut_no' => $no,
+                'pengikut_nama' => $nama,
+                'pengikut_tanggal_lahir' => $tglLahir,
+                'pengikut_keterangan' => $ket,
+                'item_no' => $no,
+                'item_nama' => $nama,
+                'item_tanggal_lahir' => $tglLahir,
+                'item_keterangan' => $ket,
+            ];
+        }
+
+        if ($items === []) {
+            $items[] = [
+                'pengikut_no' => '-',
+                'pengikut_nama' => '-',
+                'pengikut_tanggal_lahir' => '-',
+                'pengikut_keterangan' => '-',
+                'item_no' => '-',
+                'item_nama' => '-',
+                'item_tanggal_lahir' => '-',
+                'item_keterangan' => '-',
+            ];
+        }
+
+        $lama = max(1, (int) ($sppd->lama_perjalanan ?? 1));
+        $lamaTerbilang = $calculator->terbilangAngka($lama);
+        $tglBerangkat = $calculator->formatTanggalIndonesia($sppd->tanggal_berangkat);
+        $tglKembali = $calculator->formatTanggalIndonesia($sppd->tanggal_kembali);
+        $tglDikeluarkan = $calculator->formatTanggalIndonesia($sppd->tanggal_dikeluarkan ?: $sppd->tanggal_berangkat);
+        $rentangTanggal = $calculator->formatRentangTanggal($sppd->tanggal_berangkat, $sppd->tanggal_kembali);
+
+        $text = array_merge(
+            $this->extractRecordCustomVariables($sppd),
+            $this->baseSchoolText($sekolah),
+            [
+                'tahun_anggaran' => (string) ($sppd->tahun_anggaran ?: '-'),
+                'sumber_dana' => VariantConfig::title($variant),
+                'lembar_ke' => (string) ($sppd->lembar_ke ?: '-'),
+                'kode_no' => (string) ($sppd->kode_no ?: '-'),
+                'nomor_sppd' => (string) ($sppd->nomor_sppd ?: '-'),
+                'no_bukti' => (string) ($bku?->id_transaksi ?: '-'),
+                'ppk_jabatan' => (string) ($sppd->ppk_jabatan ?: 'Pejabat Pembuat Komitmen (PPK)'),
+                'ppk_nama' => (string) ($sppd->ppk_nama ?: '-'),
+                'ppk_nip' => (string) ($sppd->ppk_nip ?: '-'),
+                'pegawai_nama' => (string) ($sppd->pegawai_nama ?: '-'),
+                'pegawai_nip' => (string) ($sppd->pegawai_nip ?: '-'),
+                'pegawai_pangkat_golongan' => (string) ($sppd->pegawai_pangkat_golongan ?: '-'),
+                'pegawai_jabatan' => (string) ($sppd->pegawai_jabatan ?: '-'),
+                'tingkat_biaya' => (string) ($sppd->tingkat_biaya ?: '-'),
+                'maksud_perjalanan' => (string) ($sppd->maksud_perjalanan ?: '-'),
+                'alat_angkutan' => (string) ($sppd->alat_angkutan ?: '-'),
+                'tempat_berangkat' => (string) ($sppd->tempat_berangkat ?: '-'),
+                'tempat_tujuan' => (string) ($sppd->tempat_tujuan ?: '-'),
+                'lama_perjalanan' => (string) $lama,
+                'lama_perjalanan_terbilang' => $lamaTerbilang,
+                'lama_perjalanan_lengkap' => "{$lama} ({$lamaTerbilang}) hari",
+                'tanggal_berangkat' => $tglBerangkat,
+                'tanggal_kembali' => $tglKembali,
+                'rentang_tanggal' => $rentangTanggal,
+                'instansi_pembebanan' => (string) ($sppd->instansi_pembebanan ?: ($sekolah?->nama_sekolah ?? '-')),
+                'akun_mak' => (string) ($sppd->akun_mak ?: '-'),
+                'keterangan_lain' => (string) ($sppd->keterangan_lain ?: '-'),
+                'dikeluarkan_di' => (string) ($sppd->dikeluarkan_di ?: ($sppd->tempat_berangkat ?: '-')),
+                'tanggal_dikeluarkan' => $tglDikeluarkan,
+                'visum_berangkat_jabatan' => (string) ($sppd->visum_berangkat_jabatan ?: 'Kepala / Atasan Langsung'),
+                'visum_berangkat_nama' => (string) ($sppd->visum_berangkat_nama ?: ($sppd->ppk_nama ?: '-')),
+                'visum_berangkat_nip' => (string) ($sppd->visum_berangkat_nip ?: ($sppd->ppk_nip ?: '-')),
+                'catatan_lain_visum' => (string) ($sppd->catatan_lain_visum ?: '-'),
+                'perhatian_visum' => (string) ($sppd->perhatian_visum ?: Sppd::DEFAULT_PERHATIAN_VISUM),
+            ]
+        );
+
+        return [
+            'text' => $text,
+            'items' => $items,
+            'images' => $this->baseSchoolImages($sekolah),
+            'kop_border' => $this->resolveKopBorder($sekolah),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     text: array<string, string>,
+     *     items: array<int, array<string, string>>,
+     *     extra_tables: array<int, array{keys: array<int, string>, rows: array<int, array<string, string>>}>,
+     *     images: array<string, ?string>,
+     *     kop_border: string
+     * }
+     */
+    protected function buildKwitansiPerjisVariables(Model $perjis, string $variant): array
+    {
+        $sekolah = $perjis->sekolah ?? SekolahProfile::first();
+        $calculator = app(PerjisCalculatorService::class);
+
+        $rawItems = is_array($perjis->rincian_biaya) ? array_values($perjis->rincian_biaya) : [];
+        $items = [];
+        $groupedRows = [
+            PerjisCalculatorService::KATEGORI_UANG_HARIAN => [],
+            PerjisCalculatorService::KATEGORI_TRANSPORTASI => [],
+            PerjisCalculatorService::KATEGORI_PENGINAPAN => [],
+            PerjisCalculatorService::KATEGORI_LAINNYA => [],
+        ];
+        $prefixMap = [
+            PerjisCalculatorService::KATEGORI_UANG_HARIAN => 'uh',
+            PerjisCalculatorService::KATEGORI_TRANSPORTASI => 'tr',
+            PerjisCalculatorService::KATEGORI_PENGINAPAN => 'pg',
+            PerjisCalculatorService::KATEGORI_LAINNYA => 'ln',
+        ];
+
+        foreach ($rawItems as $idx => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+            $kat = (string) ($row['kategori'] ?? PerjisCalculatorService::KATEGORI_LAINNYA);
+            if (! isset($prefixMap[$kat])) {
+                $kat = PerjisCalculatorService::KATEGORI_LAINNYA;
+            }
+
+            $qty = (float) ($row['qty'] ?? 0);
+            $tarif = (float) ($row['tarif'] ?? 0);
+            $subtotal = (float) ($row['subtotal'] ?? ($qty * $tarif));
+            $uraian = (string) ($row['uraian'] ?? '-');
+            $satuan = (string) (($row['satuan'] ?? '') !== '' ? $row['satuan'] : '-');
+            $qtyStr = $this->formatVolume($qty);
+
+            $items[] = [
+                'item_no' => (string) ($idx + 1),
+                'item_kategori' => PerjisCalculatorService::KATEGORI_LABELS[$kat] ?? 'Biaya Lainnya',
+                'item_uraian' => $uraian,
+                'item_qty' => $qtyStr,
+                'item_satuan' => $satuan,
+                'item_tarif' => $this->formatNumber($tarif),
+                'item_tarif_rupiah' => $this->formatRupiah($tarif),
+                'item_subtotal' => $this->formatNumber($subtotal),
+                'item_subtotal_rupiah' => $this->formatRupiah($subtotal),
+            ];
+
+            $p = $prefixMap[$kat];
+            $groupedRows[$kat][] = [
+                "{$p}_uraian" => $uraian,
+                "{$p}_qty" => $qtyStr,
+                "{$p}_satuan" => $satuan,
+                "{$p}_tarif" => $this->formatNumber($tarif),
+                "{$p}_tarif_rupiah" => $this->formatRupiah($tarif),
+                "{$p}_subtotal" => $this->formatNumber($subtotal),
+                "{$p}_subtotal_rupiah" => $this->formatRupiah($subtotal),
+            ];
+        }
+
+        $extraTables = [];
+        foreach ($prefixMap as $kat => $p) {
+            $extraTables[] = [
+                'keys' => [
+                    "{$p}_uraian",
+                    "{$p}_qty",
+                    "{$p}_satuan",
+                    "{$p}_tarif",
+                    "{$p}_tarif_rupiah",
+                    "{$p}_subtotal",
+                    "{$p}_subtotal_rupiah",
+                ],
+                'rows' => $groupedRows[$kat],
+            ];
+        }
+
+        $totalUh = (float) ($perjis->total_uang_harian ?? 0);
+        $totalTr = (float) ($perjis->total_transportasi ?? 0);
+        $totalPg = (float) ($perjis->total_penginapan ?? 0);
+        $totalLn = (float) ($perjis->total_lainnya ?? 0);
+        $jumlahBiaya = (float) ($perjis->jumlah_biaya ?? 0);
+        $terbilangTitle = (string) ($perjis->terbilang ?: $calculator->terbilangRupiah($jumlahBiaya));
+        $terbilangKalimat = ucfirst(strtolower($terbilangTitle));
+        $lama = max(1, (int) ($perjis->lama_dinas ?? 1));
+
+        $text = array_merge(
+            $this->extractRecordCustomVariables($perjis),
+            $this->baseSchoolText($sekolah),
+            [
+                'tahun_anggaran' => (string) ($perjis->tahun_anggaran ?: '-'),
+                'sumber_dana' => VariantConfig::title($variant),
+                'nomor_rincian' => (string) ($perjis->nomor_rincian ?: '-'),
+                'kode_sub_kegiatan' => (string) ($perjis->kode_sub_kegiatan ?: '-'),
+                'kode_rekening' => (string) ($perjis->kode_rekening ?: '-'),
+                'no_bukti' => (string) ($perjis->no_bukti ?: '-'),
+                'terima_dari' => (string) ($perjis->terima_dari ?: '-'),
+                'peserta_nama' => (string) ($perjis->peserta_nama ?: '-'),
+                'peserta_nip' => (string) ($perjis->peserta_nip ?: '-'),
+                'peserta_jabatan' => (string) ($perjis->peserta_jabatan ?: '-'),
+                'peserta_pangkat_golongan' => (string) ($perjis->peserta_pangkat_golongan ?: '-'),
+                'tempat_tujuan' => (string) ($perjis->tempat_tujuan ?: '-'),
+                'tujuan_singkat' => (string) ($perjis->tujuan_singkat ?: ($perjis->tempat_tujuan ?: '-')),
+                'maksud_perjalanan' => (string) ($perjis->maksud_perjalanan ?: '-'),
+                'tanggal_tugas' => $calculator->formatRentangTanggal($perjis->tanggal_berangkat, $perjis->tanggal_kembali),
+                'tanggal_berangkat' => $calculator->formatTanggalIndonesia($perjis->tanggal_berangkat),
+                'tanggal_kembali' => $calculator->formatTanggalIndonesia($perjis->tanggal_kembali),
+                'lama_dinas' => (string) $lama,
+                'lama_dinas_lengkap' => "{$lama} hari",
+                'tingkat_perjalanan' => (string) ($perjis->tingkat_perjalanan ?: '-'),
+                'untuk_keperluan' => $calculator->composeUntukKeperluan($perjis->toArray()),
+                'total_uang_harian' => $this->formatNumber($totalUh),
+                'total_uang_harian_rupiah' => $this->formatRupiah($totalUh),
+                'total_transportasi' => $this->formatNumber($totalTr),
+                'total_transportasi_rupiah' => $this->formatRupiah($totalTr),
+                'total_penginapan' => $this->formatNumber($totalPg),
+                'total_penginapan_rupiah' => $this->formatRupiah($totalPg),
+                'total_lainnya' => $this->formatNumber($totalLn),
+                'total_lainnya_rupiah' => $this->formatRupiah($totalLn),
+                'jumlah_biaya' => $this->formatNumber($jumlahBiaya),
+                'jumlah_biaya_rupiah' => $this->formatRupiah($jumlahBiaya),
+                'terbilang' => $terbilangKalimat,
+                'terbilang_title' => $terbilangTitle,
+                'tanggal_kwitansi' => $calculator->formatTanggalIndonesia($perjis->tanggal_kwitansi ?: $perjis->tanggal_kembali),
+                'kpa_jabatan' => (string) ($perjis->kpa_jabatan ?: 'Kuasa Pengguna Anggaran'),
+                'kpa_nama' => (string) ($perjis->kpa_nama ?: '-'),
+                'kpa_nip' => (string) ($perjis->kpa_nip ?: '-'),
+                'bendahara_jabatan' => (string) ($perjis->bendahara_jabatan ?: 'Bendahara Pengeluaran Pembantu'),
+                'bendahara_nama' => (string) ($perjis->bendahara_nama ?: '-'),
+                'bendahara_nip' => (string) ($perjis->bendahara_nip ?: '-'),
+                'penerima_jabatan' => (string) ($perjis->penerima_jabatan ?: 'Peserta Perjalanan Dinas'),
+            ]
+        );
+
+        return [
+            'text' => $text,
+            'items' => $items,
+            'extra_tables' => $extraTables,
+            'images' => $this->baseSchoolImages($sekolah),
             'kop_border' => $this->resolveKopBorder($sekolah),
         ];
     }
@@ -2539,6 +3037,262 @@ class SpjTemplateService extends SpjDocxTemplateEngine
 
         $tempDir = $this->ensureTempDir();
         $path = $tempDir.DIRECTORY_SEPARATOR.'contoh_template_rekening_koran_'.uniqid('', true).'.docx';
+        $phpWord->save($path, 'Word2007');
+
+        return $path;
+    }
+
+    protected function generateSppdSampleDocx(): string
+    {
+        $phpWord = new PhpWord;
+        $phpWord->setDefaultFontName('Times New Roman');
+        $phpWord->setDefaultFontSize(10);
+
+        $section = $phpWord->addSection([
+            'marginTop' => 600,
+            'marginBottom' => 600,
+            'marginLeft' => 750,
+            'marginRight' => 750,
+        ]);
+
+        $section->addText('${kop_surat}', ['size' => 9, 'color' => '64748B'], ['alignment' => Jc::CENTER, 'spaceAfter' => 80]);
+
+        $meta = $section->addTable(['borderSize' => 0, 'borderColor' => 'FFFFFF', 'width' => 100 * 50, 'unit' => 'pct']);
+        foreach ([
+            ['Lembar ke', '${lembar_ke}'],
+            ['Kode No.', '${kode_no}'],
+            ['Nomor', '${nomor_sppd}'],
+        ] as [$lbl, $val]) {
+            $meta->addRow();
+            $meta->addCell(5500);
+            $meta->addCell(1500)->addText($lbl);
+            $meta->addCell(300)->addText(':');
+            $meta->addCell(2700)->addText($val);
+        }
+
+        $section->addText(
+            'SURAT PERINTAH PERJALANAN DINAS (SPPD)',
+            ['bold' => true, 'underline' => 'single', 'size' => 11],
+            ['alignment' => Jc::CENTER, 'spaceBefore' => 100, 'spaceAfter' => 120]
+        );
+
+        $tbl = $section->addTable(['borderSize' => 6, 'borderColor' => '000000', 'cellMargin' => 50, 'width' => 100 * 50, 'unit' => 'pct']);
+        foreach ([
+            ['1.', '${ppk_jabatan}', '${ppk_nama}'."\nNIP. ".'${ppk_nip}'],
+            ['2.', 'Nama / NIP Pegawai yang melaksanakan perjalanan dinas', '${pegawai_nama}'."\nNIP. ".'${pegawai_nip}'],
+            ['3.', "a. Pangkat dan Golongan\nb. Jabatan / Instansi\nc. Tingkat Biaya Perjalanan Dinas", "a. \${pegawai_pangkat_golongan}\nb. \${pegawai_jabatan}\nc. \${tingkat_biaya}"],
+            ['4.', 'Maksud Perjalanan Dinas', '${maksud_perjalanan}'],
+            ['5.', 'Alat angkutan yang dipergunakan', '${alat_angkutan}'],
+            ['6.', "a. Tempat berangkat\nb. Tempat tujuan", "a. \${tempat_berangkat}\nb. \${tempat_tujuan}"],
+            ['7.', "a. Lamanya Perjalanan Dinas\nb. Tanggal berangkat\nc. Tanggal harus kembali", "a. \${lama_perjalanan_lengkap}\nb. \${tanggal_berangkat}\nc. \${tanggal_kembali}"],
+        ] as [$no, $lbl, $val]) {
+            $tbl->addRow();
+            $tbl->addCell(550)->addText($no, null, ['alignment' => Jc::CENTER]);
+            $tbl->addCell(3950)->addText($lbl);
+            $tbl->addCell(5500)->addText($val);
+        }
+
+        $tbl->addRow();
+        $tbl->addCell(550)->addText('8.', null, ['alignment' => Jc::CENTER]);
+        $tbl->addCell(3950)->addText('Pengikut: Nama / Tanggal Lahir / Keterangan', ['bold' => true]);
+        $tbl->addCell(5500)->addText('1. ${pengikut_nama} (${pengikut_tanggal_lahir}) — ${pengikut_keterangan}');
+
+        foreach ([
+            ['9.', "Pembebanan Anggaran\na. Instansi\nb. Akun / MAK", "a. \${instansi_pembebanan}\nb. \${akun_mak}"],
+            ['10.', 'Keterangan lain-lain', '${keterangan_lain}'],
+        ] as [$no, $lbl, $val]) {
+            $tbl->addRow();
+            $tbl->addCell(550)->addText($no, null, ['alignment' => Jc::CENTER]);
+            $tbl->addCell(3950)->addText($lbl);
+            $tbl->addCell(5500)->addText($val);
+        }
+
+        $section->addTextBreak(1);
+        $sig = $section->addTable(['borderSize' => 0, 'borderColor' => 'FFFFFF', 'width' => 100 * 50, 'unit' => 'pct']);
+        $sig->addRow();
+        $sig->addCell(5500);
+        $sc = $sig->addCell(4500);
+        $sc->addText('Dikeluarkan di : ${dikeluarkan_di}');
+        $sc->addText('Tanggal        : ${tanggal_dikeluarkan}');
+        $sc->addText('${ppk_jabatan}', ['bold' => true]);
+        $sc->addTextBreak(3);
+        $sc->addText('${ppk_nama}', ['bold' => true, 'underline' => 'single']);
+        $sc->addText('NIP. ${ppk_nip}');
+
+        $section->addPageBreak();
+
+        $visum = $section->addTable(['borderSize' => 6, 'borderColor' => '000000', 'cellMargin' => 60, 'width' => 100 * 50, 'unit' => 'pct']);
+        $visum->addRow();
+        $visum->addCell(5000);
+        $v1 = $visum->addCell(5000);
+        $v1->addText('I. Berangkat dari : ${tempat_berangkat}');
+        $v1->addText('   Ke             : ${tempat_tujuan}');
+        $v1->addText('   Pada Tanggal   : ${tanggal_berangkat}');
+        $v1->addText('${visum_berangkat_jabatan}', ['bold' => true]);
+        $v1->addTextBreak(2);
+        $v1->addText('${visum_berangkat_nama}', ['bold' => true, 'underline' => 'single']);
+        $v1->addText('NIP. ${visum_berangkat_nip}');
+
+        foreach (['II', 'III', 'IV'] as $roman) {
+            $visum->addRow();
+            $cLeft = $visum->addCell(5000);
+            $cLeft->addText("{$roman}. Tiba di       : ............................");
+            $cLeft->addText('    Pada Tanggal  : ............................');
+            $cLeft->addText('Kepala / Pejabat Berwenang,', ['bold' => true]);
+            $cLeft->addTextBreak(2);
+            $cLeft->addText('(...........................................)');
+
+            $cRight = $visum->addCell(5000);
+            $cRight->addText('Berangkat dari : ............................');
+            $cRight->addText('Ke             : ............................');
+            $cRight->addText('Pada Tanggal   : ............................');
+            $cRight->addText('Kepala / Pejabat Berwenang,', ['bold' => true]);
+            $cRight->addTextBreak(2);
+            $cRight->addText('(...........................................)');
+        }
+
+        $visum->addRow();
+        $v5L = $visum->addCell(5000);
+        $v5L->addText('V. Tiba di       : ${tempat_berangkat}');
+        $v5L->addText('   Pada Tanggal  : ${tanggal_kembali}');
+        $v5L->addText('${ppk_jabatan}', ['bold' => true]);
+        $v5L->addTextBreak(2);
+        $v5L->addText('${ppk_nama}', ['bold' => true, 'underline' => 'single']);
+
+        $v5R = $visum->addCell(5000);
+        $v5R->addText('Telah diperiksa dengan keterangan bahwa perjalanan tersebut atas perintahnya dan semata-mata untuk kepentingan jabatan dalam waktu yang sesingkat-singkatnya.');
+        $v5R->addText('${ppk_jabatan}', ['bold' => true]);
+        $v5R->addTextBreak(2);
+        $v5R->addText('${ppk_nama}', ['bold' => true, 'underline' => 'single']);
+
+        $visum->addRow();
+        $visum->addCell(10000, ['gridSpan' => 2])->addText('VI. Catatan Lain-Lain : ${catatan_lain_visum}');
+        $visum->addRow();
+        $visum->addCell(10000, ['gridSpan' => 2])->addText('VII. PERHATIAN : ${perhatian_visum}');
+
+        $tempDir = $this->ensureTempDir();
+        $path = $tempDir.DIRECTORY_SEPARATOR.'contoh_template_sppd_'.uniqid('', true).'.docx';
+        $phpWord->save($path, 'Word2007');
+
+        return $path;
+    }
+
+    protected function generateKwitansiPerjisSampleDocx(): string
+    {
+        $phpWord = new PhpWord;
+        $phpWord->setDefaultFontName('Arial');
+        $phpWord->setDefaultFontSize(10);
+
+        $section = $phpWord->addSection([
+            'marginTop' => 650,
+            'marginBottom' => 650,
+            'marginLeft' => 750,
+            'marginRight' => 750,
+        ]);
+
+        // Halaman 1: Rincian Biaya Perjalanan Dinas
+        $hdr = $section->addTable(['borderSize' => 6, 'borderColor' => '000000', 'cellMargin' => 60, 'width' => 100 * 50, 'unit' => 'pct']);
+        $hdr->addRow();
+        $hCell = $hdr->addCell(10000);
+        $hCell->addText('RINCIAN BIAYA PERJALANAN DINAS', ['bold' => true, 'size' => 11], ['alignment' => Jc::CENTER]);
+        $hCell->addText('Nomor : ${nomor_rincian}', ['bold' => true], ['alignment' => Jc::CENTER]);
+
+        $hdr->addRow();
+        $infoCell = $hdr->addCell(10000);
+        foreach ([
+            ['Nama Pejabat yang Ditugaskan', '${peserta_nama}'],
+            ['Jabatan', '${peserta_jabatan}'],
+            ['Pangkat / Gol.', '${peserta_pangkat_golongan}'],
+            ['Tempat Tujuan Tugas', '${tempat_tujuan}'],
+            ['Tanggal Tugas', '${tanggal_tugas}'],
+            ['Lama Dinas', '${lama_dinas_lengkap}'],
+            ['Tingkat Perjalanan Dinas', '${tingkat_perjalanan}'],
+        ] as [$lbl, $val]) {
+            $infoCell->addText("{$lbl} : {$val}", null, ['spaceAfter' => 20]);
+        }
+
+        $section->addTextBreak(1);
+
+        $cost = $section->addTable(['borderSize' => 6, 'borderColor' => '334155', 'cellMargin' => 45, 'width' => 100 * 50, 'unit' => 'pct']);
+        $cost->addRow();
+        foreach ([
+            ['Kategori', 2400],
+            ['Uraian Biaya', 3100],
+            ['Qty', 800],
+            ['Satuan', 900],
+            ['Tarif', 1400],
+            ['Subtotal', 1400],
+        ] as [$h, $w]) {
+            $cost->addCell($w, ['bgColor' => 'F8FAFC'])->addText($h, ['bold' => true, 'size' => 9], ['alignment' => Jc::CENTER]);
+        }
+        $cost->addRow();
+        $cost->addCell(2400)->addText('${item_kategori}');
+        $cost->addCell(3100)->addText('${item_uraian}');
+        $cost->addCell(800)->addText('${item_qty}', null, ['alignment' => Jc::END]);
+        $cost->addCell(900)->addText('${item_satuan}', null, ['alignment' => Jc::CENTER]);
+        $cost->addCell(1400)->addText('${item_tarif_rupiah}', null, ['alignment' => Jc::END]);
+        $cost->addCell(1400)->addText('${item_subtotal_rupiah}', null, ['alignment' => Jc::END]);
+
+        $cost->addRow();
+        $cost->addCell(8600, ['gridSpan' => 5])->addText('JUMLAH BIAYA', ['bold' => true], ['alignment' => Jc::END]);
+        $cost->addCell(1400)->addText('${jumlah_biaya_rupiah}', ['bold' => true], ['alignment' => Jc::END]);
+
+        $section->addText('Terbilang : ${terbilang_title}', ['italic' => true, 'bold' => true], ['alignment' => Jc::CENTER, 'spaceBefore' => 100, 'spaceAfter' => 160]);
+
+        $sig1 = $section->addTable(['borderSize' => 6, 'borderColor' => '000000', 'cellMargin' => 60, 'width' => 100 * 50, 'unit' => 'pct']);
+        $sig1->addRow();
+        $c1 = $sig1->addCell(3400);
+        $c1->addText("Mengetahui/Menyetujui\n\${kpa_jabatan}\n\${nama_sekolah}", null, ['alignment' => Jc::CENTER]);
+        $c1->addTextBreak(3);
+        $c1->addText('${kpa_nama}', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+
+        $c2 = $sig1->addCell(3300);
+        $c2->addText("Tanggal, \${tanggal_kwitansi}\n\${bendahara_jabatan}", null, ['alignment' => Jc::CENTER]);
+        $c2->addTextBreak(3);
+        $c2->addText('${bendahara_nama}', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+
+        $c3 = $sig1->addCell(3300);
+        $c3->addText("Tanggal, \${tanggal_kwitansi}\nPenerima\n\${penerima_jabatan}", null, ['alignment' => Jc::CENTER]);
+        $c3->addTextBreak(3);
+        $c3->addText('${peserta_nama}', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+
+        // Halaman 2: Kwitansi
+        $section->addPageBreak();
+        $section->addText('${kop_surat}', ['size' => 9, 'color' => '64748B'], ['alignment' => Jc::CENTER, 'spaceAfter' => 80]);
+        $section->addText('KWITANSI', ['bold' => true, 'underline' => 'single', 'size' => 12], ['alignment' => Jc::CENTER, 'spaceAfter' => 140]);
+
+        foreach ([
+            'Tahun Anggaran    : ${tahun_anggaran}',
+            'Kode Sub Kegiatan : ${kode_sub_kegiatan}',
+            'Kode Rekening     : ${kode_rekening}',
+            'No. Bukti         : ${no_bukti}',
+            'Terima dari       : ${terima_dari}',
+            'Uang sejumlah     : ${jumlah_biaya_rupiah} (${terbilang_title})',
+            'Untuk keperluan   : ${untuk_keperluan}',
+        ] as $line) {
+            $section->addText($line, null, ['spaceAfter' => 45]);
+        }
+
+        $section->addTextBreak(1);
+        $sig2 = $section->addTable(['borderSize' => 6, 'borderColor' => '000000', 'cellMargin' => 60, 'width' => 100 * 50, 'unit' => 'pct']);
+        $sig2->addRow();
+        $s2a = $sig2->addCell(3400);
+        $s2a->addText("Mengetahui/Menyetujui\n\${kpa_jabatan}\n\${nama_sekolah}", null, ['alignment' => Jc::CENTER]);
+        $s2a->addTextBreak(3);
+        $s2a->addText('${kpa_nama}', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+
+        $s2b = $sig2->addCell(3300);
+        $s2b->addText("Tanggal, \${tanggal_kwitansi}\nYang Membayar\n\${bendahara_jabatan}", null, ['alignment' => Jc::CENTER]);
+        $s2b->addTextBreak(3);
+        $s2b->addText('${bendahara_nama}', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+
+        $s2c = $sig2->addCell(3300);
+        $s2c->addText("Tanggal, \${tanggal_kwitansi}\nYang Menerima\n\${penerima_jabatan}", null, ['alignment' => Jc::CENTER]);
+        $s2c->addTextBreak(3);
+        $s2c->addText('${peserta_nama}', ['bold' => true, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+
+        $tempDir = $this->ensureTempDir();
+        $path = $tempDir.DIRECTORY_SEPARATOR.'contoh_template_kwitansi_perjis_'.uniqid('', true).'.docx';
         $phpWord->save($path, 'Word2007');
 
         return $path;

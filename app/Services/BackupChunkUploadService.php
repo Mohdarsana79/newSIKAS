@@ -17,7 +17,7 @@ class BackupChunkUploadService
     /**
      * @var list<string>
      */
-    public const ALLOWED_EXTENSIONS = ['rsv', 'btb', 'sql'];
+    public const ALLOWED_EXTENSIONS = ['rsv', 'btb', 'sql', 'zip'];
 
     private const SESSION_TTL_SECONDS = 21600; // 6 jam
 
@@ -46,7 +46,7 @@ class BackupChunkUploadService
             return [
                 'ok' => false,
                 'http_status' => 422,
-                'message' => 'Format berkas tidak valid. Gunakan file .rsv, .btb, atau .sql.',
+                'message' => 'Format berkas tidak valid. Gunakan file .rsv, .btb, .sql, atau .zip.',
             ];
         }
 

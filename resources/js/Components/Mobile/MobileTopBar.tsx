@@ -54,6 +54,7 @@ function deriveMobileTitle(componentName: string): { title: string; isHome: bool
         ['FiturPelengkap/SuratPesanan', 'Surat Pesanan'],
         ['FiturPelengkap/Bap', 'BAP'],
         ['FiturPelengkap/Spk', 'SPK'],
+        ['FiturPelengkap/SppdPerjis', 'SPPD & Perjis'],
         ['FiturPelengkap/RekeningKoran', 'Rekening Koran'],
         ['FiturPelengkap/Laporan', 'Laporan BOSP'],
         ['FiturPelengkap/PosterTransparansi', 'Poster BOSP'],

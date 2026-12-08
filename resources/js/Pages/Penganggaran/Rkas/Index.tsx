@@ -83,12 +83,16 @@ interface Props extends Record<string, unknown> {
         has_perubahan: boolean;
         juni_bku_closed: boolean;
         is_arkas_year_synced?: boolean;
+        supports_arkas?: boolean;
+        supports_rkas_perubahan?: boolean;
+        enforces_half_year_split?: boolean;
         has_referensi_kegiatan?: boolean;
         has_referensi_rekening?: boolean;
         referensi_prev_year?: number | null;
         tahun: string;
         pagu_total: string;
         pagu_total_raw?: number;
+        sisa_pagu_total?: string;
         sumber_dana: string;
         status: string;
         status_persetujuan?: string;
@@ -99,8 +103,8 @@ interface Props extends Record<string, unknown> {
         persetujuan_user?: { id: number; name: string } | null;
         tanggal_persetujuan?: string | null;
         catatan_persetujuan?: string | null;
-        tahap_1: { periode: string; persen: string; sisa: string };
-        tahap_2: { periode: string; persen: string; sisa: string };
+        tahap_1: { periode: string; total?: string; total_raw?: number; persen: string; sisa: string };
+        tahap_2: { periode: string; total?: string; total_raw?: number; persen: string; sisa: string };
     };
     items: RkasItem[];
     months: MonthFilter[];
@@ -876,7 +880,7 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                     }
                     onCopyPreviousYear={handleCopyPreviousYear}
                     showPerubahanAction={
-                        (variant === 'reguler' || variant === 'kinerja' || variant === 'bosda' || variant === undefined) &&
+                        Boolean(anggaran.supports_rkas_perubahan ?? (variant === 'reguler' || variant === 'kinerja' || variant === undefined)) &&
                         (hasPenganggaranWrite || anggaran.has_perubahan)
                     }
                     hasPerubahan={anggaran.has_perubahan}
@@ -979,6 +983,9 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                         <RkasCompactBudgetStrip
                             tahun={anggaran.tahun}
                             paguTotal={anggaran.pagu_total}
+                            paguTotalRaw={anggaran.pagu_total_raw}
+                            sisaPaguTotal={anggaran.sisa_pagu_total}
+                            enforcesHalfYearSplit={anggaran.enforces_half_year_split ?? variant !== 'bosda'}
                             tahap1={anggaran.tahap_1}
                             tahap2={anggaran.tahap_2}
                             sumberDanaLabel={variant === 'bosda' ? 'BOSDA' : 'BOSP'}
@@ -2061,13 +2068,17 @@ export default function Index({ auth, anggaran, items, months, kegiatanOptions, 
                         </IconTile>
                     </div>
                     <h2 className="mb-2 text-center text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
-                        Salin RKAS Perubahan Tahun Lalu
+                        {anggaran.supports_rkas_perubahan === false
+                            ? 'Salin RKAS Tahun Lalu'
+                            : 'Salin RKAS Perubahan Tahun Lalu'}
                     </h2>
 
                     <p className="mb-6 text-center text-[11.5px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
                         {copyModalData && (
                             <>
-                                Apakah Anda yakin ingin menyalin <b>SEMUA</b> data RKAS Perubahan Tahun <b>{copyModalData.previous_year}</b> ke Tahun Anggaran <b>{copyModalData.current_year}</b>?
+                                Apakah Anda yakin ingin menyalin <b>SEMUA</b>{' '}
+                                {anggaran.supports_rkas_perubahan === false ? 'data RKAS' : 'data RKAS Perubahan'}{' '}
+                                Tahun <b>{copyModalData.previous_year}</b> ke Tahun Anggaran <b>{copyModalData.current_year}</b>?
                                 <br /><br />
                                 <span className="text-[10.5px] text-slate-400 dark:text-slate-500">
                                     Catatan: Data yang sudah ada (duplikat) tidak akan disalin ulang.

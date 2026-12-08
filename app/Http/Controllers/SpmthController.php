@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Config\VariantConfig;
 use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SpjTemplate;
+use App\Services\LaporanTahapDateResolver;
 use App\Services\SpjTemplateService;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
@@ -96,25 +97,30 @@ class SpmthController extends Controller
             */
 
             // 3. Calculate Realisasi (Expenditure)
-            // Semester I: Jan - Jun ($tahun-01-01 .. $tahun-06-30)
-            // Semester II: Jul - Dec ($tahun-07-01 .. $tahun-12-31)
+            $dateResolver = app(LaporanTahapDateResolver::class);
+            $rangeIni = $dateResolver->resolve($this->variant, $penganggaran->id, (int) $tahun, $tahap);
+
             $realisasiLalu = 0;
-            if ($tahap == '2') {
-                $realisasiLalu = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                    ->where('is_bunga_record', false)
-                    ->whereDate('tanggal_transaksi', '>=', "$tahun-01-01")
-                    ->whereDate('tanggal_transaksi', '<=', "$tahun-06-30")
-                    ->sum('total_transaksi_kotor');
+            if ((string) $tahap === '2') {
+                $rangeLalu = $dateResolver->resolve($this->variant, $penganggaran->id, (int) $tahun, '1');
+                if (! $rangeLalu['is_empty'] && $rangeLalu['start'] && $rangeLalu['end']) {
+                    $realisasiLalu = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                        ->where('is_bunga_record', false)
+                        ->whereDate('tanggal_transaksi', '>=', $rangeLalu['start'])
+                        ->whereDate('tanggal_transaksi', '<=', $rangeLalu['end'])
+                        ->sum('total_transaksi_kotor');
+                }
             }
 
-            // Realisasi Ini (Current Semester)
-            $startIni = $tahap == '1' ? "$tahun-01-01" : "$tahun-07-01";
-            $endIni = $tahap == '1' ? "$tahun-06-30" : "$tahun-12-31";
-            $realisasiIni = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                ->where('is_bunga_record', false)
-                ->whereDate('tanggal_transaksi', '>=', $startIni)
-                ->whereDate('tanggal_transaksi', '<=', $endIni)
-                ->sum('total_transaksi_kotor');
+            // Realisasi Ini (Current Tahap)
+            $realisasiIni = 0;
+            if (! $rangeIni['is_empty'] && $rangeIni['start'] && $rangeIni['end']) {
+                $realisasiIni = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                    ->where('is_bunga_record', false)
+                    ->whereDate('tanggal_transaksi', '>=', $rangeIni['start'])
+                    ->whereDate('tanggal_transaksi', '<=', $rangeIni['end'])
+                    ->sum('total_transaksi_kotor');
+            }
 
             $sisa = $pagu - ($realisasiLalu + $realisasiIni); // Usually Sisa is (Pagu - Total Usage)
 

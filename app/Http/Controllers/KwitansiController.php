@@ -255,7 +255,10 @@ class KwitansiController extends Controller
                 ], 422);
             }
 
-            $penerimaanDana = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $bukuKasUmum->{VariantConfig::penganggaranFk($this->variant)})->first();
+            $penerimaanDana = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $bukuKasUmum->{VariantConfig::penganggaranFk($this->variant)})
+                ->orderBy('is_dana_lainnya', 'asc')
+                ->orderBy('id', 'asc')
+                ->first();
 
             if (! $penerimaanDana) {
                 return response()->json([
@@ -1046,7 +1049,10 @@ class KwitansiController extends Controller
             $existingKwitansi = ($this->Kwitansi)::where(VariantConfig::bkuFk($this->variant), $bukuKasUmum->id)->first();
 
             if (! $existingKwitansi) {
-                $penerimaanDana = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $bukuKasUmum->{VariantConfig::penganggaranFk($this->variant)})->first();
+                $penerimaanDana = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $bukuKasUmum->{VariantConfig::penganggaranFk($this->variant)})
+                    ->orderBy('is_dana_lainnya', 'asc')
+                    ->orderBy('id', 'asc')
+                    ->first();
 
                 if ($penerimaanDana) {
                     $sekolahId = $bukuKasUmum->penganggaran->sekolah_id;

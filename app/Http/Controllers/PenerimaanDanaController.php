@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Config\VariantConfig;
 use App\Models\PenerimaanDana;
 use App\Services\ArkasEngineService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -57,16 +58,20 @@ class PenerimaanDanaController extends Controller
         $penganggaran = $penganggaranId ? ($this->Penganggaran)::find($penganggaranId) : null;
         $validSumberDanaOptions = VariantConfig::sumberDanaOptions($this->variant);
         $tahap1Carryover = VariantConfig::sumberDanaTahap1($this->variant);
+        $isDanaLainnya = $request->boolean('is_dana_lainnya');
 
         $validationRules = [
             'penganggaran_id' => 'required|exists:'.(new $this->Penganggaran)->getTable().',id',
-            'sumber_dana' => 'required|string|in:'.implode(',', $validSumberDanaOptions),
+            'is_dana_lainnya' => 'nullable|boolean',
+            'sumber_dana' => $isDanaLainnya
+                ? 'required|string|max:255'
+                : 'required|string|in:'.implode(',', $validSumberDanaOptions),
             'tanggal_terima' => 'required|date',
-            'jumlah_dana' => 'required|numeric|min:0',
+            'jumlah_dana' => $isDanaLainnya ? 'required|numeric|min:1' : 'required|numeric|min:0',
         ];
 
         // Hanya validasi saldo_awal untuk varian yang punya konsep Tahap 1 carryover
-        if ($tahap1Carryover !== null) {
+        if (! $isDanaLainnya && $tahap1Carryover !== null) {
             $validationRules['saldo_awal'] = 'nullable|numeric|min:0';
             $validationRules['tanggal_saldo_awal'] = 'nullable|date';
         }
@@ -89,6 +94,8 @@ class PenerimaanDanaController extends Controller
 
         $request->merge([
             'penganggaran_id' => $penganggaranId,
+            'is_dana_lainnya' => $isDanaLainnya,
+            'sumber_dana' => $isDanaLainnya ? trim((string) $request->input('sumber_dana', '')) : $request->input('sumber_dana'),
             'jumlah_dana' => $parseCurrencyInput($request->input('jumlah_dana')),
             'saldo_awal' => $request->has('saldo_awal') ? $parseCurrencyInput($request->input('saldo_awal')) : null,
             'tanggal_saldo_awal' => $request->tanggal_saldo_awal ?: null,
@@ -106,20 +113,30 @@ class PenerimaanDanaController extends Controller
                 ], 422);
             }
 
-            // Cek apakah sudah ada penerimaan dana untuk sumber dana ini
-            $existingPenerimaan = ($this->PenerimaanDana)::where($fk, $penganggaranId)
-                ->where('sumber_dana', $validated['sumber_dana'])
-                ->first();
+            if ($isDanaLainnya) {
+                $tanggalTahun = Carbon::parse($validated['tanggal_terima'])->year;
+                if ($tanggalTahun !== (int) $penganggaran->tahun_anggaran) {
+                    return back()->withErrors([
+                        'tanggal_terima' => 'Tanggal dana harus berada pada tahun anggaran '.$penganggaran->tahun_anggaran.'.',
+                    ]);
+                }
+            } else {
+                // Cek apakah sudah ada penerimaan dana standar untuk sumber dana ini
+                $existingPenerimaan = ($this->PenerimaanDana)::where($fk, $penganggaranId)
+                    ->where('is_dana_lainnya', false)
+                    ->where('sumber_dana', $validated['sumber_dana'])
+                    ->first();
 
-            if ($existingPenerimaan) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Sumber dana ini sudah pernah ditambahkan',
-                ], 422);
+                if ($existingPenerimaan) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Sumber dana ini sudah pernah ditambahkan',
+                    ], 422);
+                }
             }
 
-            // saldo_awal hanya berlaku untuk Tahap 1 carryover; selain itu null
-            if ($validated['sumber_dana'] !== $tahap1Carryover) {
+            // saldo_awal hanya berlaku untuk Tahap 1 carryover standar; dana lainnya & tahap lain null
+            if ($isDanaLainnya || $validated['sumber_dana'] !== $tahap1Carryover) {
                 $validated['saldo_awal'] = null;
                 $validated['tanggal_saldo_awal'] = null;
             }
@@ -127,6 +144,7 @@ class PenerimaanDanaController extends Controller
             ($this->PenerimaanDana)::create([
                 $fk => $penganggaranId,
                 'sumber_dana' => $validated['sumber_dana'],
+                'is_dana_lainnya' => $isDanaLainnya,
                 'tanggal_terima' => $validated['tanggal_terima'],
                 'jumlah_dana' => $validated['jumlah_dana'],
                 'saldo_awal' => $validated['saldo_awal'] ?? null,
@@ -236,6 +254,7 @@ class PenerimaanDanaController extends Controller
 
         $fk = VariantConfig::penganggaranFk($this->variant);
         $recordedSumberDanas = ($this->PenerimaanDana)::where($fk, $penganggaran->id)
+            ->where('is_dana_lainnya', false)
             ->pluck('sumber_dana')
             ->map(static fn ($val) => (string) $val)
             ->all();

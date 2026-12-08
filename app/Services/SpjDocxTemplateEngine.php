@@ -137,6 +137,15 @@ abstract class SpjDocxTemplateEngine
             // 1. Proses tabel rincian barang dinamis (cloneRow) terlebih dahulu
             $this->applyItemTableRows($processor, $rawTemplateVars, $payload['items'], $itemTableKeys);
 
+            // 1b. Proses tabel dinamis tambahan (mis. uh_*, tr_*, pg_*, ln_* pada Kwitansi Perjis)
+            foreach (($payload['extra_tables'] ?? []) as $extraTable) {
+                $extraKeys = is_array($extraTable['keys'] ?? null) ? $extraTable['keys'] : [];
+                $extraRows = is_array($extraTable['rows'] ?? null) ? $extraTable['rows'] : [];
+                if ($extraKeys !== []) {
+                    $this->applyItemTableRows($processor, $processor->getVariables(), $extraRows, $extraKeys);
+                }
+            }
+
             // 2. Proses placeholder gambar (kop_surat, logo_sekolah, logo_daerah) dengan satuan fisik absolut (pt) & auto-fit margin/landscape
             $imageResult = $this->applyImagePlaceholders($processor, $rawTemplateVars, $payload['images'], $sourceDocxPath);
             $injectedImageKeys = $imageResult['injected_keys'];

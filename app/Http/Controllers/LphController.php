@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Config\VariantConfig;
 use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SpjTemplate;
+use App\Services\LaporanTahapDateResolver;
 use App\Services\SpjTemplateService;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
@@ -94,6 +95,9 @@ class LphController extends Controller
     private function calculateValues($penganggaran, $semester)
     {
         $tahun = $penganggaran->tahun_anggaran;
+        $dateResolver = app(LaporanTahapDateResolver::class);
+        $rangeSem1 = $dateResolver->resolve($this->variant, $penganggaran->id, (int) $tahun, '1');
+        $rangeCurr = $dateResolver->resolve($this->variant, $penganggaran->id, (int) $tahun, $semester);
 
         // 1. Penerimaan Dana (Anggaran pada row Penerimaan)
         $penerimaanRealisasiQuery = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id);
@@ -133,11 +137,13 @@ class LphController extends Controller
             }
             $totalPenerimaanSem1 = $penerimaanSem1Query->sum('jumlah_dana');
 
-            $totalBelanjaSem1 = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                ->whereDate('tanggal_transaksi', '>=', "$tahun-01-01")
-                ->whereDate('tanggal_transaksi', '<=', "$tahun-06-30")
-                ->whereNotNull('rekening_belanja_id')
-                ->sum('total_transaksi_kotor');
+            $totalBelanjaSem1 = (! $rangeSem1['is_empty'] && $rangeSem1['start'] && $rangeSem1['end'])
+                ? ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                    ->whereDate('tanggal_transaksi', '>=', $rangeSem1['start'])
+                    ->whereDate('tanggal_transaksi', '<=', $rangeSem1['end'])
+                    ->whereNotNull('rekening_belanja_id')
+                    ->sum('total_transaksi_kotor')
+                : 0;
 
             $sisaDanaSem1 = $totalPenerimaanSem1 - $totalBelanjaSem1;
 
@@ -149,11 +155,11 @@ class LphController extends Controller
         // 2. Pengeluaran Anggaran
         $hasPerubahan = $this->RkasPerubahan ? ($this->RkasPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)->exists() : false;
 
-        $months = $semester == '1'
-            ? ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni']
-            : ['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        $months = $dateResolver->resolveRkasMonths($this->variant, $penganggaran->id, (int) $tahun, $semester);
 
-        if ($hasPerubahan) {
+        if (empty($months)) {
+            $rkasItems = collect();
+        } elseif ($hasPerubahan) {
             $rkasItems = ($this->RkasPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                 ->whereIn('bulan', $months)
                 ->with('rekeningBelanja')
@@ -176,15 +182,14 @@ class LphController extends Controller
         )->sum(fn ($i) => $i->jumlah * $i->harga_satuan);
 
         // 3. Pengeluaran Realisasi (From BKU)
-        $startDate = $semester == '1' ? "$tahun-01-01" : "$tahun-07-01";
-        $endDate = $semester == '1' ? "$tahun-06-30" : "$tahun-12-31";
-
-        $bkuEntries = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-            ->whereDate('tanggal_transaksi', '>=', $startDate)
-            ->whereDate('tanggal_transaksi', '<=', $endDate)
-            ->whereNotNull('rekening_belanja_id')
-            ->with('rekeningBelanja')
-            ->get();
+        $bkuEntries = (! $rangeCurr['is_empty'] && $rangeCurr['start'] && $rangeCurr['end'])
+            ? ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                ->whereDate('tanggal_transaksi', '>=', $rangeCurr['start'])
+                ->whereDate('tanggal_transaksi', '<=', $rangeCurr['end'])
+                ->whereNotNull('rekening_belanja_id')
+                ->with('rekeningBelanja')
+                ->get()
+            : collect();
 
         $belanjaOperasiRealisasi = $bkuEntries->filter(fn ($b) => str_starts_with($b->rekeningBelanja->kode_rekening ?? '', '5.1')
         )->sum('total_transaksi_kotor');

@@ -106,6 +106,7 @@ export default function Sidebar({
         canModule('surat_pesanan') ||
         canModule('bap') ||
         canModule('spk') ||
+        canModule('sppd_perjis') ||
         canModule('rekening_koran') ||
         canModule('dokumen') ||
         canModule('sk_surat') ||
@@ -353,6 +354,11 @@ export default function Sidebar({
                                     {canModule('spk') && (
                                         <NavLink href={route('spk.index')} active={route().current('spk.*') || route().current('*-spk.*')} isSidebarOpen={isOpen} icon={<IconSpk />}>
                                             SPK
+                                        </NavLink>
+                                    )}
+                                    {canModule('sppd_perjis') && (
+                                        <NavLink href={route('sppd-perjis.index')} active={route().current('sppd-perjis.*') || route().current('*-sppd-perjis.*')} isSidebarOpen={isOpen} icon={<IconSppdPerjis />}>
+                                            SPPD &amp; Perjis
                                         </NavLink>
                                     )}
                                     {canModule('rekening_koran') && (
@@ -761,6 +767,12 @@ const IconSpk = () => (
         <rect x="9" y="3" width="6" height="4" rx="1" />
         <path d="M9 12h6" />
         <path d="M9 16h4" />
+    </svg>
+);
+
+const IconSppdPerjis = () => (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z" />
     </svg>
 );
 

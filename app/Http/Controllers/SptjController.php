@@ -8,6 +8,7 @@ use App\Models\Penganggaran;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
 use App\Services\BukuKasService;
+use App\Services\LaporanTahapDateResolver;
 use App\Services\SpjTemplateService;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
@@ -184,20 +185,17 @@ class SptjController extends Controller
             }
 
             // 2. Pengeluaran (Expenses)
-            // Filter by date range based on requested Tahap
-            $startDate = $tahap == '1' ? "$tahun-01-01" : "$tahun-07-01";
-            $endDate = $tahap == '1' ? "$tahun-06-30" : "$tahun-12-31";
+            // Filter by date range based on requested Tahap (dinamis untuk BOS Daerah, Jan-Jun/Jul-Des untuk BOSP)
+            $range = app(LaporanTahapDateResolver::class)->resolve($this->variant, $penganggaran->id, (int) $tahun, $tahap);
 
-            // Get all BKU expenses for the period
-            // Assumption: BKU has `rekening_belanja_id` which links to `RekeningBelanja`
-            // and `RekeningBelanja` has `kode_rekening` or similar to identify Pegawai/Barang/Modal
-
-            $bkuEntries = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                ->whereDate('tanggal_transaksi', '>=', $startDate)
-                ->whereDate('tanggal_transaksi', '<=', $endDate)
-                ->whereNotNull('rekening_belanja_id') // Only expenses have rekening?
-                ->with(['rekeningBelanja', 'kodeKegiatan'])
-                ->get();
+            $bkuEntries = (! $range['is_empty'] && $range['start'] && $range['end'])
+                ? ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                    ->whereDate('tanggal_transaksi', '>=', $range['start'])
+                    ->whereDate('tanggal_transaksi', '<=', $range['end'])
+                    ->whereNotNull('rekening_belanja_id') // Only expenses have rekening?
+                    ->with(['rekeningBelanja', 'kodeKegiatan'])
+                    ->get()
+                : collect();
 
             $p_pegawai = 0;
             $p_barang = 0;
@@ -246,13 +244,23 @@ class SptjController extends Controller
 
             // 3. Sisa Kas & Bank (Balances)
             $bukuKasService = app(BukuKasService::class);
-            // Tahap 1 ends in June (6), Tahap 2 ends in December (12)
-            $endMonth = $request->tahap == '1' ? 6 : 12;
+            if (VariantConfig::usesDynamicTahapDateCutoff($this->variant)) {
+                if ($range['is_empty'] || ! $range['end']) {
+                    $sisaTunai = 0;
+                    $sisaBank = 0;
+                } else {
+                    $sisaTunai = $bukuKasService->hitungSaldoTunaiSampaiTanggal($penganggaran->id, $range['end'], true);
+                    $sisaBank = $bukuKasService->hitungSaldoBankSampaiTanggal($penganggaran->id, $range['end'], true);
+                }
+            } else {
+                // Tahap 1 ends in June (6), Tahap 2 ends in December (12)
+                $endMonth = $request->tahap == '1' ? 6 : 12;
 
-            // hitungSaldoTunaiSebelumBulan gets balance *before* the given month.
-            // So we pass endMonth + 1 to get the balance up to the end of endMonth.
-            $sisaTunai = $bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $endMonth + 1);
-            $sisaBank = $bukuKasService->hitungSaldoBankSebelumBulan($penganggaran->id, $endMonth + 1);
+                // hitungSaldoTunaiSebelumBulan gets balance *before* the given month.
+                // So we pass endMonth + 1 to get the balance up to the end of endMonth.
+                $sisaTunai = $bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $endMonth + 1);
+                $sisaBank = $bukuKasService->hitungSaldoBankSebelumBulan($penganggaran->id, $endMonth + 1);
+            }
 
             return response()->json([
                 'tahap_satu' => $tahapSatu,

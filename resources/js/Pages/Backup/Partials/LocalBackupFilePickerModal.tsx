@@ -156,7 +156,7 @@ export default function LocalBackupFilePickerModal({
                                 Pilih File Backup Lokal (Tanpa Upload)
                             </h2>
                             <p className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                Pulihkan arsip <code className="font-mono font-bold">.rsv / .btb / .sql</code> berukuran berapa pun (&gt; 2 GB) langsung dari disk lokal tanpa menunggu proses upload browser.
+                                Pulihkan arsip <code className="font-mono font-bold">.rsv / .btb / .sql / .zip</code> berukuran berapa pun (&gt; 2 GB) langsung dari disk lokal tanpa menunggu proses upload browser.
                             </p>
                         </div>
                     </div>
@@ -248,7 +248,7 @@ export default function LocalBackupFilePickerModal({
                                 </div>
                             ) : folders.length === 0 && files.length === 0 ? (
                                 <div className="flex h-40 items-center justify-center px-4 text-center text-[11px] font-medium text-slate-400">
-                                    Tidak ditemukan sub-folder ataupun file <code className="mx-1 font-mono">.rsv / .btb / .sql</code> di folder ini.
+                                    Tidak ditemukan sub-folder ataupun file <code className="mx-1 font-mono">.rsv / .btb / .sql / .zip</code> di folder ini.
                                 </div>
                             ) : (
                                 <div className="space-y-1">
@@ -313,7 +313,7 @@ export default function LocalBackupFilePickerModal({
                     <p className="min-w-0 truncate text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
                         {selectedFile
                             ? `Terpilih: ${selectedFile.name} (${selectedFile.size_formatted})`
-                            : 'Klik salah satu file .rsv / .btb / .sql di atas'}
+                            : 'Klik salah satu file .rsv / .btb / .sql / .zip di atas'}
                     </p>
                     <div className="flex items-center gap-2">
                         <SecondaryButton type="button" onClick={onClose}>

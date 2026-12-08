@@ -146,6 +146,13 @@ class PermissionCatalog
                 'supports_write' => true,
             ],
             [
+                'key' => 'sppd_perjis',
+                'label' => 'SPPD & Perjis',
+                'group' => 'Fitur Pelengkap',
+                'description' => 'Pembuatan SPPD, Kwitansi Perjalanan Dinas otomatis, dan cetak PDF/Word.',
+                'supports_write' => true,
+            ],
+            [
                 'key' => 'rekening_koran',
                 'label' => 'Rekening Koran',
                 'group' => 'Fitur Pelengkap',
@@ -371,6 +378,8 @@ class PermissionCatalog
                 $module = 'laporan';
             } elseif (in_array($spjTemplateType, SpjTemplate::REKAPITULASI_TYPES, true)) {
                 $module = 'penatausahaan';
+            } elseif (in_array($spjTemplateType, SpjTemplate::SPPD_PERJIS_TYPES, true)) {
+                $module = 'sppd_perjis';
             } elseif (in_array($spjTemplateType, SpjTemplate::TYPES, true)) {
                 $module = $spjTemplateType;
             } else {
@@ -493,6 +502,12 @@ class PermissionCatalog
             'kode-kegiatan' => 'kode_kegiatan',
             'rekening-belanja' => 'rekening_belanja',
             'data-ptk' => 'data_ptk',
+            'kwitansi-perjis' => 'sppd_perjis',
+            'api.kwitansi-perjis' => 'sppd_perjis',
+            'sppd-perjis' => 'sppd_perjis',
+            'api.sppd-perjis' => 'sppd_perjis',
+            'sppd' => 'sppd_perjis',
+            'api.sppd' => 'sppd_perjis',
             'kwitansi' => 'kwitansi',
             'api.kwitansi' => 'kwitansi',
             'tanda-terima' => 'tanda_terima',

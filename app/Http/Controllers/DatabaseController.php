@@ -9,6 +9,7 @@ use App\Services\BackupChunkUploadService;
 use App\Services\ExternalStorageService;
 use App\Services\GoogleDriveSyncService;
 use App\Services\LocalFolderBrowserService;
+use App\Services\RsvArchiveCodec;
 use App\Services\StorageHealthService;
 use App\Services\WindowsTaskSchedulerService;
 use App\Support\LicensedNpsnRegistry;
@@ -369,6 +370,7 @@ class DatabaseController extends Controller
 
         $tempDir = storage_path('app/temp/backup_'.uniqid());
         $sqlTempFile = $tempDir.DIRECTORY_SEPARATOR.'database.sql';
+        $zipTempFile = $tempDir.DIRECTORY_SEPARATOR.'archive.zip';
 
         try {
             $dbConfig = Config::get('database.connections.pgsql');
@@ -461,12 +463,13 @@ class DatabaseController extends Controller
                 ];
             }
 
-            // Inisialisasi ZipArchive untuk mengemas database.sql (Database Saja — seluruh dokumen berada di Folder Eksternal)
+            // Inisialisasi ZipArchive ke berkas temporer lalu kemas menjadi kontainer biner SIKASRSV (.rsv)
+            // agar tidak diawali signature ZIP (PK) saat dikirim via WhatsApp/browser.
             $zip = new ZipArchive;
-            if ($zip->open($fullPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            if ($zip->open($zipTempFile, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
                 return [
                     'success' => false,
-                    'message' => 'Gagal membuat file arsip zip untuk backup: '.$fileName,
+                    'message' => 'Gagal membuat file arsip sementara untuk backup: '.$fileName,
                 ];
             }
 
@@ -491,10 +494,6 @@ class DatabaseController extends Controller
             $zip->addFromString('manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
 
             if ($zip->close() !== true) {
-                if (file_exists($fullPath)) {
-                    @unlink($fullPath);
-                }
-
                 Log::error('Backup Failed during ZipArchive::close:', ['file' => $fileName]);
 
                 return [
@@ -502,6 +501,8 @@ class DatabaseController extends Controller
                     'message' => 'Gagal menyelesaikan penulisan berkas arsip backup: '.$fileName.'. Periksa ruang disk server.',
                 ];
             }
+
+            RsvArchiveCodec::encodeFromZipFile($zipTempFile, $fullPath);
 
             Log::info("Backup successful: {$fileName} (Database Saja)");
 
@@ -522,6 +523,9 @@ class DatabaseController extends Controller
         } finally {
             if (file_exists($sqlTempFile)) {
                 @unlink($sqlTempFile);
+            }
+            if (file_exists($zipTempFile)) {
+                @unlink($zipTempFile);
             }
             if (is_dir($tempDir)) {
                 @rmdir($tempDir);
@@ -561,7 +565,7 @@ class DatabaseController extends Controller
 
         $request->validate([
             // Endpoint direct form tetap mendukung hingga 2 GB; berkas > 2 GB memakai chunked upload
-            'backup_file' => 'required|file|extensions:rsv,btb,sql|max:2097152',
+            'backup_file' => 'required|file|extensions:rsv,btb,sql,zip|max:2097152',
             'restore_id' => 'nullable|string|max:100',
         ]);
 
@@ -777,22 +781,41 @@ class DatabaseController extends Controller
     public function checkRestoreDiskSpace(string $sourceFilePath, ?int $freeDiskBytesOverride = null): array
     {
         $fileSize = (int) (@filesize($sourceFilePath) ?: 0);
+        $isCustomRsv = RsvArchiveCodec::isCustomRsvContainer($sourceFilePath);
         $requiredBytes = $fileSize + (100 * 1024 * 1024);
 
-        $zip = new ZipArchive;
-        if ($fileSize > 0 && $zip->open($sourceFilePath) === true) {
-            $uncompressedTotal = 0;
-            for ($i = 0; $i < $zip->numFiles; $i++) {
-                $stat = $zip->statIndex($i);
-                if (is_array($stat) && isset($stat['size'])) {
-                    $uncompressedTotal += (int) $stat['size'];
+        $tempUnwrappedZip = null;
+        try {
+            $zipTargetPath = $sourceFilePath;
+            if ($fileSize > 0 && $isCustomRsv) {
+                $resolved = RsvArchiveCodec::resolveReadableZipPath($sourceFilePath, storage_path('app/temp'));
+                $zipTargetPath = $resolved['zip_path'];
+                if ($resolved['is_temp']) {
+                    $tempUnwrappedZip = $zipTargetPath;
                 }
             }
-            $zip->close();
-            if ($uncompressedTotal > 0) {
-                $requiredBytes = $uncompressedTotal + (100 * 1024 * 1024);
-            } else {
-                $requiredBytes = (int) ceil($fileSize * 1.3) + (100 * 1024 * 1024);
+
+            $zip = new ZipArchive;
+            if ($fileSize > 0 && $zip->open($zipTargetPath) === true) {
+                $uncompressedTotal = 0;
+                for ($i = 0; $i < $zip->numFiles; $i++) {
+                    $stat = $zip->statIndex($i);
+                    if (is_array($stat) && isset($stat['size'])) {
+                        $uncompressedTotal += (int) $stat['size'];
+                    }
+                }
+                $zip->close();
+                if ($uncompressedTotal > 0) {
+                    $requiredBytes = $uncompressedTotal + ($isCustomRsv ? $fileSize : 0) + (100 * 1024 * 1024);
+                } else {
+                    $requiredBytes = (int) ceil($fileSize * ($isCustomRsv ? 2.3 : 1.3)) + (100 * 1024 * 1024);
+                }
+            }
+        } catch (Throwable $e) {
+            Log::warning('Failed to inspect backup archive size requirement: '.$e->getMessage());
+        } finally {
+            if ($tempUnwrappedZip !== null && is_file($tempUnwrappedZip)) {
+                @unlink($tempUnwrappedZip);
             }
         }
 
@@ -850,6 +873,7 @@ class DatabaseController extends Controller
 
         $tempDir = storage_path('app/temp/restore_'.uniqid());
         $extractedSqlPath = null;
+        $tempUnwrappedZipPath = null;
 
         try {
             $dbConfig = Config::get('database.connections.pgsql');
@@ -881,17 +905,24 @@ class DatabaseController extends Controller
 
             $totalFilesRestored = 0;
             $isZipPackage = false;
+            $isCustomRsv = RsvArchiveCodec::isCustomRsvContainer($sourceFilePath);
 
             $this->setRestoreProgress($restoreId, 28, 'Memeriksa format paket cadangan (.rsv)...', 'processing');
 
-            // Periksa apakah berkas berupa ZIP archive & ekstrak HANYA database.sql terlebih dahulu
-            $zip = new ZipArchive;
-            if ($zip->open($sourceFilePath) === true) {
-                $isZipPackage = true;
+            if (! file_exists($tempDir)) {
+                mkdir($tempDir, 0755, true);
+            }
 
-                if (! file_exists($tempDir)) {
-                    mkdir($tempDir, 0755, true);
-                }
+            $resolvedArchive = RsvArchiveCodec::resolveReadableZipPath($sourceFilePath, $tempDir);
+            $archiveZipPath = $resolvedArchive['zip_path'];
+            if ($resolvedArchive['is_temp']) {
+                $tempUnwrappedZipPath = $archiveZipPath;
+            }
+
+            // Periksa apakah berkas berupa ZIP archive (baik kontainer SIKASRSV maupun arsip lama) & ekstrak HANYA database.sql terlebih dahulu
+            $zip = new ZipArchive;
+            if ($zip->open($archiveZipPath) === true) {
+                $isZipPackage = true;
 
                 if ($zip->locateName('database.sql') === false) {
                     $zip->close();
@@ -911,6 +942,11 @@ class DatabaseController extends Controller
 
                 $zip->close();
                 $sqlPathToRestore = $extractedSqlPath;
+            } elseif ($isCustomRsv) {
+                $msg = 'Format kontainer .rsv (SIKASRSV) rusak atau tidak valid.';
+                $this->setRestoreProgress($restoreId, 100, $msg, 'error');
+
+                return ['success' => false, 'message' => $msg];
             } else {
                 // File adalah file SQL mentah format lama (backward compatibility)
                 $sqlPathToRestore = $sourceFilePath;
@@ -972,7 +1008,7 @@ class DatabaseController extends Controller
             // Step 4 (STORAGE COMPATIBILITY): Arsip database-only tidak memiliki storage/; arsip legacy tetap dipulihkan secara aman
             if ($isZipPackage) {
                 $zipStorage = new ZipArchive;
-                if ($zipStorage->open($sourceFilePath) === true) {
+                if ($zipStorage->open($archiveZipPath) === true) {
                     try {
                         $manifestRaw = $zipStorage->getFromName('manifest.json');
                         $manifest = is_string($manifestRaw) ? json_decode($manifestRaw, true) : null;
@@ -1030,6 +1066,9 @@ class DatabaseController extends Controller
 
             return ['success' => false, 'message' => $msg];
         } finally {
+            if ($tempUnwrappedZipPath && file_exists($tempUnwrappedZipPath)) {
+                @unlink($tempUnwrappedZipPath);
+            }
             if ($extractedSqlPath && file_exists($extractedSqlPath)) {
                 @unlink($extractedSqlPath);
             }
@@ -1279,6 +1318,7 @@ class DatabaseController extends Controller
 
         return Response::download($backupPath, $fileName, [
             'Content-Type' => 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
@@ -1349,31 +1389,46 @@ class DatabaseController extends Controller
             return BackupSetting::MODE_FULL;
         }
 
-        $zip = new ZipArchive;
-        if ($zip->open($filePath) !== true) {
-            return BackupSetting::MODE_FULL;
-        }
-
+        $tempUnwrappedZip = null;
         try {
-            $manifestRaw = $zip->getFromName('manifest.json');
-            if (is_string($manifestRaw) && $manifestRaw !== '') {
-                $manifest = json_decode($manifestRaw, true);
-                if (is_array($manifest)) {
-                    $manifestMode = $manifest['backup_mode'] ?? null;
-                    if (
-                        $manifestMode === BackupSetting::MODE_DATABASE_ONLY
-                        || ($manifest['format'] ?? null) === 'database-only'
-                        || ($manifest['has_storage'] ?? true) === false
-                    ) {
-                        return BackupSetting::MODE_DATABASE_ONLY;
-                    }
-                    if ($manifestMode === BackupSetting::MODE_LIGHT) {
-                        return BackupSetting::MODE_LIGHT;
+            $resolved = RsvArchiveCodec::resolveReadableZipPath($filePath, storage_path('app/temp'));
+            $zipTargetPath = $resolved['zip_path'];
+            if ($resolved['is_temp']) {
+                $tempUnwrappedZip = $zipTargetPath;
+            }
+
+            $zip = new ZipArchive;
+            if ($zip->open($zipTargetPath) !== true) {
+                return BackupSetting::MODE_FULL;
+            }
+
+            try {
+                $manifestRaw = $zip->getFromName('manifest.json');
+                if (is_string($manifestRaw) && $manifestRaw !== '') {
+                    $manifest = json_decode($manifestRaw, true);
+                    if (is_array($manifest)) {
+                        $manifestMode = $manifest['backup_mode'] ?? null;
+                        if (
+                            $manifestMode === BackupSetting::MODE_DATABASE_ONLY
+                            || ($manifest['format'] ?? null) === 'database-only'
+                            || ($manifest['has_storage'] ?? true) === false
+                        ) {
+                            return BackupSetting::MODE_DATABASE_ONLY;
+                        }
+                        if ($manifestMode === BackupSetting::MODE_LIGHT) {
+                            return BackupSetting::MODE_LIGHT;
+                        }
                     }
                 }
+            } finally {
+                $zip->close();
             }
+        } catch (Throwable $e) {
+            Log::warning('Failed to detect backup archive mode: '.$e->getMessage());
         } finally {
-            $zip->close();
+            if ($tempUnwrappedZip !== null && is_file($tempUnwrappedZip)) {
+                @unlink($tempUnwrappedZip);
+            }
         }
 
         return BackupSetting::MODE_FULL;

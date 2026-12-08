@@ -60,6 +60,19 @@ class RkasPerubahanController extends Controller
         $this->middleware(function ($request, $next) {
             $this->initVariantModels();
 
+            if (! VariantConfig::supportsRkasPerubahan($this->variant) || $this->RkasPerubahan === null) {
+                if ($request->expectsJson() || $request->routeIs('*-rkas-perubahan.check-arkas', '*-rkas-perubahan.pull-arkas')) {
+                    return response()->json([
+                        'status' => 'error',
+                        'exists' => false,
+                        'unsupported_variant' => true,
+                        'message' => 'Varian '.VariantConfig::title($this->variant).' tidak menggunakan RKAS Perubahan.',
+                    ], 422);
+                }
+
+                abort(404);
+            }
+
             return $next($request);
         });
     }

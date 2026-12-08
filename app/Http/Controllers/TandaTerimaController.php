@@ -321,7 +321,10 @@ class TandaTerimaController extends Controller
                                 continue;
                             }
 
-                            $penerimaanDana = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $bukuKasUmum->{VariantConfig::penganggaranFk($this->variant)})->first();
+                            $penerimaanDana = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $bukuKasUmum->{VariantConfig::penganggaranFk($this->variant)})
+                                ->orderBy('is_dana_lainnya', 'asc')
+                                ->orderBy('id', 'asc')
+                                ->first();
                             if (! $penerimaanDana) {
                                 // Fallback logic from user code
                                 $penerimaanDana = ($this->PenerimaanDana)::create([

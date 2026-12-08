@@ -8,6 +8,7 @@ use App\Models\BosdaBast;
 use App\Models\BosdaBukuKasUmum;
 use App\Models\BosdaBukuKasUmumUraianDetail;
 use App\Models\BosdaKwitansi;
+use App\Models\BosdaPenerimaanDana;
 use App\Models\BosdaPenganggaran;
 use App\Models\BosdaRkas;
 use App\Models\BosdaSp2b;
@@ -20,8 +21,10 @@ use App\Models\RekeningBelanja;
 use App\Models\Role;
 use App\Models\SekolahProfile;
 use App\Models\User;
+use App\Services\BukuKasService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class BosdaVariantTest extends TestCase
@@ -127,6 +130,16 @@ class BosdaVariantTest extends TestCase
         $this->assertFalse(VariantConfig::supportsArkas(VariantConfig::BOSDA));
         $this->assertNull(VariantConfig::arkasSumberDanaId(VariantConfig::BOSDA));
         $this->assertSame(['BOS Daerah Tahap 1', 'BOS Daerah Tahap 2'], VariantConfig::sumberDanaOptions(VariantConfig::BOSDA));
+        $this->assertNull(VariantConfig::sumberDanaTahap1(VariantConfig::BOSDA));
+        $this->assertSame('BOS Daerah Tahap 2', VariantConfig::sumberDanaTahap2(VariantConfig::BOSDA));
+        $this->assertFalse(VariantConfig::isInitialCarryoverStage(VariantConfig::BOSDA, 'BOS Daerah Tahap 1'));
+        $this->assertSame('bosda_rkas_id', VariantConfig::uraianDetailRkasFk(VariantConfig::BOSDA, true));
+        $this->assertNull(VariantConfig::getModelClass('rkas_perubahan', VariantConfig::BOSDA));
+        $this->assertNull(VariantConfig::getModelClass('rekaman_perubahan', VariantConfig::BOSDA));
+        $this->assertFalse(VariantConfig::supportsRkasPerubahan(VariantConfig::BOSDA));
+        $this->assertFalse(VariantConfig::requiresTahap2ForSemester2(VariantConfig::BOSDA));
+        $this->assertFalse(VariantConfig::enforcesHalfYearSplit(VariantConfig::BOSDA));
+        $this->assertTrue(VariantConfig::usesDynamicTahapDateCutoff(VariantConfig::BOSDA));
     }
 
     public function test_rbac_protects_bosda_prefixed_routes(): void
@@ -212,7 +225,7 @@ class BosdaVariantTest extends TestCase
         $penganggaran = $this->createBosdaPenganggaran(2026);
         [$kegiatan, $rekening] = $this->createMasterRefs();
 
-        // 1. Tahap 1 boleh membawa Saldo Awal carryover
+        // 1. Tahap 1 BOSDA tidak membawa Saldo Awal / SiLPA carryover (nilai saldo_awal diabaikan / null)
         $this->actingAs($this->bendahara)
             ->from(route('bosda-penatausahaan.index'))
             ->post(route('bosda-penerimaan-dana.store'), [
@@ -229,8 +242,14 @@ class BosdaVariantTest extends TestCase
         $this->assertDatabaseHas('bosda_penerimaan_danas', [
             'bosda_penganggaran_id' => $penganggaran->id,
             'sumber_dana' => 'BOS Daerah Tahap 1',
-            'saldo_awal' => 2500000,
+            'saldo_awal' => null,
+            'tanggal_saldo_awal' => null,
         ]);
+
+        $this->assertSame(
+            50000000.0,
+            (float) (new BukuKasService(VariantConfig::BOSDA))->hitungTotalDanaTersedia($penganggaran->id)
+        );
 
         // 2. Opsi Triwulan ditolak pada Penerimaan Dana BOSDA
         $this->actingAs($this->bendahara)
@@ -370,7 +389,7 @@ class BosdaVariantTest extends TestCase
                 'jenis_belanja_barang_jasa' => 300000,
                 'jenis_belanja_modal' => 0,
                 'sisa_kas_tunai' => 0,
-                'sisa_dana_di_bank' => 52200000,
+                'sisa_dana_di_bank' => 49700000,
             ])
             ->assertOk()
             ->assertJson(['success' => true]);
@@ -383,7 +402,7 @@ class BosdaVariantTest extends TestCase
                 'tanggal_sp2b' => '2026-06-30',
                 'jenis_periode' => 'tahap',
                 'tahap' => '1',
-                'saldo_awal' => 2500000,
+                'saldo_awal' => 0,
                 'pendapatan' => 50000000,
                 'belanja' => 300000,
                 'belanja_pegawai' => 0,
@@ -392,7 +411,7 @@ class BosdaVariantTest extends TestCase
                 'belanja_modal_peralatan_mesin' => 0,
                 'belanja_modal_aset_tetap_lainnya' => 0,
                 'belanja_modal_tanah_bangunan' => 0,
-                'saldo_akhir' => 52200000,
+                'saldo_akhir' => 49700000,
             ])
             ->assertOk()
             ->assertJson(['success' => true]);
@@ -514,5 +533,326 @@ class BosdaVariantTest extends TestCase
         $this->getJson(route('api.public.transparansi.data', ['variant' => VariantConfig::BOSDA]))
             ->assertOk()
             ->assertJson(['success' => true]);
+    }
+
+    public function test_bosda_disables_rkas_perubahan_and_copies_previous_year_rkas_awal(): void
+    {
+        $prevPenganggaran = $this->createBosdaPenganggaran(2025);
+        $currPenganggaran = $this->createBosdaPenganggaran(2026);
+        [$kegiatan, $rekening] = $this->createMasterRefs();
+
+        BosdaRkas::create([
+            'bosda_penganggaran_id' => $prevPenganggaran->id,
+            'kode_id' => $kegiatan->id,
+            'kode_rekening_id' => $rekening->id,
+            'uraian' => 'Kertas HVS BOSDA 2025',
+            'bulan' => 'Agustus',
+            'jumlah' => 4,
+            'satuan' => 'Rim',
+            'harga_satuan' => 65000,
+        ]);
+
+        $this->withoutVite();
+
+        // Akses halaman RKAS Perubahan diblokir (404)
+        $this->actingAs($this->bendahara)
+            ->get(route('bosda-rkas-perubahan.index', $currPenganggaran->id))
+            ->assertNotFound();
+
+        // Penganggaran index mengirim supports_rkas_perubahan = false
+        $this->actingAs($this->bendahara)
+            ->get(route('bosda-penganggaran.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('supports_rkas_perubahan', false)
+            );
+
+        // RKAS index mengirim supports_rkas_perubahan = false & enforces_half_year_split = false
+        $this->actingAs($this->bendahara)
+            ->get(route('bosda-rkas.index', $currPenganggaran->id))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('anggaran.supports_rkas_perubahan', false)
+                ->where('anggaran.enforces_half_year_split', false)
+            );
+
+        // Salin dari tahun lalu memakai bosda_rkas tahun sebelumnya
+        $this->actingAs($this->bendahara)
+            ->postJson(route('bosda-rkas.check-previous-perubahan'), ['tahun' => 2026])
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'has_previous_perubahan' => true,
+                'source_type' => 'rkas_awal',
+            ]);
+
+        $this->actingAs($this->bendahara)
+            ->postJson(route('bosda-rkas.copy-previous-perubahan'), ['tahun_anggaran' => 2026])
+            ->assertOk()
+            ->assertJson([
+                'success' => true,
+                'source_type' => 'rkas_awal',
+                'copied_count' => 1,
+            ]);
+
+        $this->assertDatabaseHas('bosda_rkas', [
+            'bosda_penganggaran_id' => $currPenganggaran->id,
+            'uraian' => 'Kertas HVS BOSDA 2025',
+            'bulan' => 'Agustus',
+        ]);
+    }
+
+    public function test_bosda_tahap1_cair_agustus_allows_sequential_bku_and_jul_des_without_tahap2(): void
+    {
+        $penganggaran = $this->createBosdaPenganggaran(2026);
+        [$kegiatan, $rekening] = $this->createMasterRefs();
+
+        BosdaPenerimaanDana::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'sumber_dana' => 'BOS Daerah Tahap 1',
+            'tanggal_terima' => '2026-08-10',
+            'jumlah_dana' => 50000000,
+        ]);
+
+        // Status bulan tetap berurutan mulai Januari; has_tahap_2 = true meski Tahap 2 belum cair
+        $this->withoutVite();
+        $this->actingAs($this->bendahara)
+            ->get(route('bosda-penatausahaan.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('requiresTahap2ForSemester2', false)
+                ->where('penganggaranList.0.has_tahap_2', true)
+                ->where('penganggaranList.0.has_tahap_2_record', false)
+                ->where('statusPerTahun.2026.Januari', 'empty')
+                ->where('statusPerTahun.2026.Agustus', 'disabled')
+            );
+
+        // Tutup BKU nihil Januari..Juli
+        foreach (range(1, 7) as $monthNum) {
+            BosdaBukuKasUmum::create([
+                'bosda_penganggaran_id' => $penganggaran->id,
+                'tanggal_transaksi' => sprintf('2026-%02d-28', $monthNum),
+                'jenis_transaksi' => 'non-tunai',
+                'uraian' => 'Bunga Bank Nihil',
+                'is_bunga_record' => true,
+                'bunga_bank' => 0,
+                'pajak_bunga_bank' => 0,
+                'tanggal_tutup' => sprintf('2026-%02d-28', $monthNum),
+            ]);
+        }
+
+        // Anggarkan 1 item di Februari (Semester 1) dan 1 item di Agustus (Semester 2)
+        $rkasFeb = BosdaRkas::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'kode_id' => $kegiatan->id,
+            'kode_rekening_id' => $rekening->id,
+            'uraian' => 'Kertas Rencana Februari',
+            'bulan' => 'Februari',
+            'jumlah' => 5,
+            'satuan' => 'Rim',
+            'harga_satuan' => 100000,
+        ]);
+
+        $rkasAgu = BosdaRkas::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'kode_id' => $kegiatan->id,
+            'kode_rekening_id' => $rekening->id,
+            'uraian' => 'Tinta Rencana Agustus',
+            'bulan' => 'Agustus',
+            'jumlah' => 4,
+            'satuan' => 'Botol',
+            'harga_satuan' => 125000,
+        ]);
+
+        // Dropdown BKU Agustus memuat item Februari sekaligus Agustus
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.bku.uraian', [
+                'kegiatan_id' => $kegiatan->id,
+                'rekeningId' => $rekening->id,
+                'bulan' => 'Agustus',
+                'tahun' => 2026,
+            ]))
+            ->assertOk()
+            ->assertJsonFragment(['id' => $rkasFeb->id])
+            ->assertJsonFragment(['id' => $rkasAgu->id]);
+
+        // Belanja di Agustus tetap terhubung ke bosda_rkas_id (bukan bosda_rkas_perubahan_id)
+        $this->actingAs($this->bendahara)
+            ->from(route('bosda-penatausahaan.bku', ['tahun' => 2026, 'bulan' => 'agustus']))
+            ->post(route('bosda-bku.store'), [
+                'bosda_penganggaran_id' => $penganggaran->id,
+                'kode_kegiatan_id' => [$kegiatan->id],
+                'kode_rekening_id' => [$rekening->id],
+                'tanggal_nota' => '2026-08-20',
+                'jenis_transaksi' => 'non-tunai',
+                'nomor_nota' => 'BPU-AGU-001',
+                'nama_toko' => 'Toko Agustus',
+                'nama_penerima_pembayaran' => null,
+                'alamat_toko' => 'Jl. Merdeka',
+                'npwp' => '01.234.567.8-901.000',
+                'uraian_opsional' => null,
+                'bulan' => 'Agustus',
+                'uraian_items' => [[
+                    'id' => $rkasFeb->id,
+                    'uraian_text' => 'Kertas Rencana Februari',
+                    'satuan' => 'Rim',
+                    'jumlah_belanja' => 500000,
+                    'volume' => 5,
+                    'harga_satuan' => 100000,
+                    'kegiatan_id' => $kegiatan->id,
+                    'rekening_id' => $rekening->id,
+                ]],
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('bosda_buku_kas_umum_uraian_details', [
+            'bosda_rkas_id' => $rkasFeb->id,
+            'bosda_rkas_perubahan_id' => null,
+            'volume' => 5,
+        ]);
+    }
+
+    public function test_bosda_laporan_calculate_uses_dynamic_tahap2_date_cutoff(): void
+    {
+        $penganggaran = $this->createBosdaPenganggaran(2026);
+        [$kegiatan, $rekening] = $this->createMasterRefs();
+
+        BosdaRkas::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'kode_id' => $kegiatan->id,
+            'kode_rekening_id' => $rekening->id,
+            'uraian' => 'Operasional BOSDA',
+            'bulan' => 'Agustus',
+            'jumlah' => 20,
+            'satuan' => 'Paket',
+            'harga_satuan' => 100000,
+        ]);
+
+        // Skenario A: Tahap 1 cair 10 Agustus, belanja 20 Agustus Rp 1.000.000, Tahap 2 belum cair
+        BosdaPenerimaanDana::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'sumber_dana' => 'BOS Daerah Tahap 1',
+            'tanggal_terima' => '2026-08-10',
+            'jumlah_dana' => 50000000,
+        ]);
+
+        BosdaBukuKasUmum::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'kode_kegiatan_id' => $kegiatan->id,
+            'rekening_belanja_id' => $rekening->id,
+            'tanggal_transaksi' => '2026-08-20',
+            'jenis_transaksi' => 'non-tunai',
+            'id_transaksi' => 'BPU-01',
+            'uraian' => 'Belanja Tahap 1 di Agustus',
+            'total_transaksi_kotor' => 1000000,
+            'dibelanjakan' => 1000000,
+            'is_bunga_record' => false,
+        ]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.spmth.calculate', ['tahun_anggaran' => 2026, 'tahap' => '1']))
+            ->assertOk()
+            ->assertJson(['realisasi_lalu' => 0, 'realisasi_ini' => 1000000]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.spmth.calculate', ['tahun_anggaran' => 2026, 'tahap' => '2']))
+            ->assertOk()
+            ->assertJson(['realisasi_lalu' => 1000000, 'realisasi_ini' => 0]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.sptj.calculate', ['tahun_anggaran' => 2026, 'tahap' => '1']))
+            ->assertOk()
+            ->assertJson([
+                'tahap_satu' => 50000000,
+                'tahap_dua' => 0,
+                'jenis_belanja_barang_jasa' => 1000000,
+                'sisa_dana_di_bank' => 49000000,
+            ]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.sp2b.calculate', [
+                'tahun_anggaran' => 2026,
+                'jenis_periode' => 'tahap',
+                'tahap' => '1',
+            ]))
+            ->assertOk()
+            ->assertJson([
+                'saldo_awal' => 0,
+                'pendapatan' => 50000000,
+                'belanja' => 1000000,
+                'saldo_akhir' => 49000000,
+            ]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.lph.calculate', ['tahun_anggaran' => 2026, 'semester' => '1']))
+            ->assertOk()
+            ->assertJson([
+                'penerimaan_anggaran' => 50000000,
+                'penerimaan_realisasi' => 1000000,
+                'belanja_operasi_anggaran' => 2000000,
+                'belanja_operasi_realisasi' => 1000000,
+            ]);
+
+        // Skenario B: Tahap 2 cair 10 November Rp 30.000.000, belanja kedua 20 November Rp 500.000
+        BosdaPenerimaanDana::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'sumber_dana' => 'BOS Daerah Tahap 2',
+            'tanggal_terima' => '2026-11-10',
+            'jumlah_dana' => 30000000,
+        ]);
+
+        BosdaBukuKasUmum::create([
+            'bosda_penganggaran_id' => $penganggaran->id,
+            'kode_kegiatan_id' => $kegiatan->id,
+            'rekening_belanja_id' => $rekening->id,
+            'tanggal_transaksi' => '2026-11-20',
+            'jenis_transaksi' => 'non-tunai',
+            'id_transaksi' => 'BPU-02',
+            'uraian' => 'Belanja Tahap 2 di November',
+            'total_transaksi_kotor' => 500000,
+            'dibelanjakan' => 500000,
+            'is_bunga_record' => false,
+        ]);
+
+        // SPTJ Tahap 1 tetap hanya sampai 9 November (tidak bocor penerimaan 10 Nov)
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.sptj.calculate', ['tahun_anggaran' => 2026, 'tahap' => '1']))
+            ->assertOk()
+            ->assertJson([
+                'jenis_belanja_barang_jasa' => 1000000,
+                'sisa_dana_di_bank' => 49000000,
+            ]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.spmth.calculate', ['tahun_anggaran' => 2026, 'tahap' => '2']))
+            ->assertOk()
+            ->assertJson([
+                'realisasi_lalu' => 1000000,
+                'realisasi_ini' => 500000,
+            ]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.sp2b.calculate', [
+                'tahun_anggaran' => 2026,
+                'jenis_periode' => 'tahap',
+                'tahap' => '2',
+            ]))
+            ->assertOk()
+            ->assertJson([
+                'saldo_awal' => 49000000,
+                'pendapatan' => 30000000,
+                'belanja' => 500000,
+                'saldo_akhir' => 78500000,
+            ]);
+
+        $this->actingAs($this->bendahara)
+            ->getJson(route('bosda-api.lph.calculate', ['tahun_anggaran' => 2026, 'semester' => '2']))
+            ->assertOk()
+            ->assertJson([
+                'penerimaan_anggaran' => 79000000,
+                'penerimaan_realisasi' => 500000,
+                'belanja_operasi_realisasi' => 500000,
+            ]);
     }
 }

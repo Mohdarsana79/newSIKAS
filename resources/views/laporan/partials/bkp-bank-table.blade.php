@@ -34,7 +34,7 @@
                 <tr>
                     <td style="border: 1px solid #000; padding: 5px;">{{ \Carbon\Carbon::parse($dana->tanggal_terima)->format('d-m-Y') }}</td>
                     <td style="border: 1px solid #000; padding: 5px;">STS-{{ $dana->id }}</td>
-                    <td style="border: 1px solid #000; padding: 5px;">Penerimaan Dana Tahap {{ $dana->tahap }}</td>
+                    <td style="border: 1px solid #000; padding: 5px;">{{ ! empty($dana->is_dana_lainnya) ? $dana->sumber_dana : ('Penerimaan Dana Tahap ' . $dana->tahap) }}</td>
                     <td style="border: 1px solid #000; padding: 5px; text-align: right;">{{ number_format($dana->jumlah_dana, 0, ',', '.') }}</td>
                     <td style="border: 1px solid #000; padding: 5px; text-align: right;">0</td>
                     <td style="border: 1px solid #000; padding: 5px; text-align: right;">{{ number_format($runningBalance, 0, ',', '.') }}</td>

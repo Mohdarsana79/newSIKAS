@@ -14,9 +14,7 @@ use App\Models\BosdaLph;
 use App\Models\BosdaPenarikanTunai;
 use App\Models\BosdaPenerimaanDana;
 use App\Models\BosdaPenganggaran;
-use App\Models\BosdaRekamanPerubahan;
 use App\Models\BosdaRkas;
-use App\Models\BosdaRkasPerubahan;
 use App\Models\BosdaSetorTunai;
 use App\Models\BosdaSp2b;
 use App\Models\BosdaSpk;
@@ -289,7 +287,7 @@ class VariantConfig
     /**
      * Nilai sumber_dana tahap awal yang membawa saldo_awal carryover.
      *
-     * Berlaku untuk BOSP Reguler (Tahap 1) dan BOS Daerah (Tahap 1).
+     * Berlaku khusus untuk BOSP Reguler (Tahap 1). BOS Daerah tidak menggunakan SiLPA / saldo_awal.
      */
     public static function sumberDanaTahap1(string $variant): ?string
     {
@@ -297,13 +295,12 @@ class VariantConfig
 
         return match ($variant) {
             self::REGULER => 'Bosp Reguler Tahap 1',
-            self::BOSDA => 'BOS Daerah Tahap 1',
             default => null,
         };
     }
 
     /**
-     * Nilai sumber_dana "Tahap 2" (digunakan untuk gating bulan Juli-Desember pada skema 2 tahap).
+     * Nilai sumber_dana "Tahap 2" (digunakan untuk opsi tahap 2 & gating bulan Juli-Desember bila berlaku).
      */
     public static function sumberDanaTahap2(string $variant): ?string
     {
@@ -330,7 +327,6 @@ class VariantConfig
 
         return match ($variant) {
             self::REGULER => $sumberDana === 'Bosp Reguler Tahap 1',
-            self::BOSDA => $sumberDana === 'BOS Daerah Tahap 1',
             default => false,
         };
     }
@@ -338,8 +334,8 @@ class VariantConfig
     /**
      * Kolom penghubung RKAS pada tabel *_buku_kas_umum_uraian_details.
      *
-     * Reguler, Kinerja, dan BOS Daerah memakai dua kolom (*_rkas_id untuk Tahap 1, *_rkas_perubahan_id untuk Tahap 2).
-     * Varian SiLPA hanya punya satu kolom *_rkas_id untuk seluruh tahap.
+     * Reguler & Kinerja memakai dua kolom (*_rkas_id untuk Tahap 1, *_rkas_perubahan_id untuk Tahap 2).
+     * Varian SiLPA dan BOS Daerah hanya memakai satu kolom *_rkas_id untuk seluruh tahap.
      */
     public static function uraianDetailRkasFk(string $variant, bool $isTahap2 = false): string
     {
@@ -350,8 +346,50 @@ class VariantConfig
             self::KINERJA => $isTahap2 ? 'kinerja_rkas_perubahan_id' : 'kinerja_rkas_id',
             self::SILPA => 'silpa_rkas_id',
             self::KINERJA_SILPA => 'kinerja_silpa_rkas_id',
-            self::BOSDA => $isTahap2 ? 'bosda_rkas_perubahan_id' : 'bosda_rkas_id',
+            self::BOSDA => 'bosda_rkas_id',
         };
+    }
+
+    // ─── Capability Flags ──────────────────────────────────────────
+
+    /**
+     * Menentukan apakah varian ini mendukung dokumen RKAS Perubahan.
+     */
+    public static function supportsRkasPerubahan(string $variant): bool
+    {
+        self::validateVariant($variant);
+
+        return in_array($variant, [self::REGULER, self::KINERJA], true);
+    }
+
+    /**
+     * Menentukan apakah akses BKU bulan Juli-Desember wajib menunggu penerimaan Tahap 2 (atau pagu penuh).
+     */
+    public static function requiresTahap2ForSemester2(string $variant): bool
+    {
+        self::validateVariant($variant);
+
+        return in_array($variant, [self::REGULER, self::KINERJA], true);
+    }
+
+    /**
+     * Menentukan apakah perencanaan RKAS memakai target pembagian 50%/50% per semester.
+     */
+    public static function enforcesHalfYearSplit(string $variant): bool
+    {
+        self::validateVariant($variant);
+
+        return $variant !== self::BOSDA;
+    }
+
+    /**
+     * Menentukan apakah periode realisasi Tahap 1 vs Tahap 2 di laporan memakai cutoff tanggal terima Tahap 2.
+     */
+    public static function usesDynamicTahapDateCutoff(string $variant): bool
+    {
+        self::validateVariant($variant);
+
+        return $variant === self::BOSDA;
     }
 
     // ─── Route Resolution ──────────────────────────────────────────
@@ -495,8 +533,7 @@ class VariantConfig
             'rkas_perubahan' => [
                 self::REGULER => RkasPerubahan::class,
                 self::KINERJA => KinerjaRkasPerubahan::class,
-                self::BOSDA => BosdaRkasPerubahan::class,
-                // Silpa and KinerjaSilpa may not have perubahan
+                // Silpa, KinerjaSilpa, and Bosda do not use RKAS Perubahan
             ],
 
             // ── Penatausahaan ───────────────────────────────
@@ -642,7 +679,6 @@ class VariantConfig
             'rekaman_perubahan' => [
                 self::REGULER => RekamanPerubahan::class,
                 self::KINERJA => KinerjaRekamanPerubahan::class,
-                self::BOSDA => BosdaRekamanPerubahan::class,
             ],
         ];
     }

@@ -117,6 +117,8 @@ export default function Bku({
     const [isEditMode, setIsEditMode] = useState(false);
     const [editingBkuId, setEditingBkuId] = useState<number | null>(null);
     const [originalJenisTransaksi, setOriginalJenisTransaksi] = useState<string>('');
+    const [originalEditVolumes, setOriginalEditVolumes] = useState<Record<number, number>>({});
+    const originalEditSeedRef = useRef<Record<number, number>>({});
 
     const [isTarikTunaiOpen, setIsTarikTunaiOpen] = useState(false);
     const [isSetorTunaiOpen, setIsSetorTunaiOpen] = useState(false);
@@ -621,17 +623,59 @@ export default function Bku({
             if (isDifferent) {
                 setData('items', consolidated);
             }
+
+            // Sinkronkan peta volume awal per canonical ID untuk validasi non-blocking saat mode edit
+            const seedVolumes = originalEditSeedRef.current;
+            const nextOriginalVolumes: Record<number, number> = { ...seedVolumes };
+            fetchedRkasItems.forEach((r: any) => {
+                const canonicalId = Number(r.id);
+                const candidateIds = Array.from(
+                    new Set<number>([
+                        canonicalId,
+                        ...(Array.isArray(r.rkas_ids) ? r.rkas_ids.map((rid: any) => Number(rid)) : []),
+                    ].filter((id) => id > 0)),
+                );
+                const sumOrig = candidateIds.reduce((sum, rid) => sum + (seedVolumes[rid] || 0), 0);
+                if (sumOrig > 0) {
+                    nextOriginalVolumes[canonicalId] = sumOrig;
+                }
+            });
+            setOriginalEditVolumes((prev) => {
+                const prevKeys = Object.keys(prev);
+                const nextKeys = Object.keys(nextOriginalVolumes);
+                if (
+                    prevKeys.length === nextKeys.length &&
+                    nextKeys.every((k) => prev[Number(k)] === nextOriginalVolumes[Number(k)])
+                ) {
+                    return prev;
+                }
+                return nextOriginalVolumes;
+            });
         }
     }, [fetchedRkasItems, isEditMode]);
 
+    const getOriginalVolumeForItem = (rkasId: number): number => {
+        if (!isEditMode) return 0;
+        return originalEditVolumes[Number(rkasId)] || 0;
+    };
 
+    const isItemVolumeBlocked = (item: { rkas_id: number; volume: number; sisa_volume_limit?: number }): boolean => {
+        const maxAvail = Number(item.sisa_volume_limit || 0);
+        const vol = Number(item.volume || 0);
+        if (vol <= maxAvail) return false;
+        if (isEditMode) {
+            const origVol = getOriginalVolumeForItem(Number(item.rkas_id));
+            if (origVol > 0 && vol <= origVol) {
+                return false;
+            }
+        }
+        return true;
+    };
 
     // Validation for Volume Limit
     const hasVolumeError = useMemo(() => {
-        return data.items.some(item => {
-            return (item.volume > (item.sisa_volume_limit || 0));
-        });
-    }, [data.items]);
+        return data.items.some((item) => isItemVolumeBlocked(item));
+    }, [data.items, isEditMode, originalEditVolumes]);
 
     // Derived Data for Dropdowns
     const uniqueActivities = fetchedActivities;
@@ -1030,6 +1074,8 @@ export default function Bku({
         setIsEditMode(false);
         setEditingBkuId(null);
         setOriginalJenisTransaksi('');
+        setOriginalEditVolumes({});
+        originalEditSeedRef.current = {};
         resetSiplahPickerState();
         clearStep1Errors();
         reset();
@@ -1044,6 +1090,8 @@ export default function Bku({
         setIsEditMode(false);
         setEditingBkuId(null);
         setOriginalJenisTransaksi('');
+        setOriginalEditVolumes({});
+        originalEditSeedRef.current = {};
         resetSiplahPickerState();
         clearStep1Errors();
         setCurrentStep(1);
@@ -1629,6 +1677,8 @@ export default function Bku({
         }
         if (item.type === 'penerimaan') {
             return safeString('Penerimaan Dana').includes(lowerQuery) ||
+                safeString(item.sumber_dana).includes(lowerQuery) ||
+                safeString(item.is_dana_lainnya ? 'dana lainnya' : '').includes(lowerQuery) ||
                 safeString(item.jumlah_dana).includes(lowerQuery) ||
                 safeString(format(parseLocalDate(item.tanggal_terima), 'd MMM yyyy', { locale: id })).includes(lowerQuery);
         }
@@ -1690,6 +1740,15 @@ export default function Bku({
             kegiatan_id: String(d.kode_kegiatan_id || item.kode_kegiatan_id || ''),
             rekening_id: String(d.rekening_belanja_id || item.rekening_belanja_id || '')
         }));
+
+        const seedVolumes: Record<number, number> = {};
+        mappedItems.forEach((mi: any) => {
+            if (mi.rkas_id > 0) {
+                seedVolumes[mi.rkas_id] = (seedVolumes[mi.rkas_id] || 0) + Number(mi.volume || 0);
+            }
+        });
+        originalEditSeedRef.current = seedVolumes;
+        setOriginalEditVolumes(seedVolumes);
 
         const isNoEntity = !!(item.nama_penerima_pembayaran && !item.nama_toko);
 
@@ -2496,11 +2555,23 @@ export default function Bku({
                                                                 </span>
                                                             </div>
                                                         </div>
-                                                        {(getItem(item.id)?.volume || 0) > item.sisa_volume && (
-                                                            <p className="mt-1 text-[10.5px] font-semibold text-rose-500">
-                                                                Jumlah melebihi volume yang tersedia!
-                                                            </p>
-                                                        )}
+                                                        {(() => {
+                                                            const selectedVol = Number(getItem(item.id)?.volume || 0);
+                                                            if (selectedVol <= item.sisa_volume) return null;
+                                                            const origVol = getOriginalVolumeForItem(item.id);
+                                                            if (isEditMode && origVol > 0 && selectedVol <= origVol) {
+                                                                return (
+                                                                    <p className="mt-1 text-[10.5px] font-semibold text-amber-600 dark:text-amber-400">
+                                                                        Melebihi sisa volume RKAS saat ini (Maks: {item.sisa_volume}), tetapi tetap dapat dilanjutkan karena tidak menambah volume transaksi ({origVol}).
+                                                                    </p>
+                                                                );
+                                                            }
+                                                            return (
+                                                                <p className="mt-1 text-[10.5px] font-semibold text-rose-500">
+                                                                    Jumlah melebihi volume yang tersedia!
+                                                                </p>
+                                                            );
+                                                        })()}
                                                         <p className="mt-1.5 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
                                                             Sisa volume kumulatif: <span className="font-bold text-slate-700 dark:text-slate-200">{item.sisa_volume} {item.satuan}</span>
                                                         </p>
@@ -3231,9 +3302,24 @@ export default function Bku({
                                                             <svg className="w-5 h-5 mr-3 text-slate-400 rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
                                                             </svg>
-                                                            <span>
-                                                                Anda telah mencatatkan <span className="font-bold">penerimaan dana {formatCurrency(item.jumlah_dana)}</span> pada {format(parseLocalDate(item.tanggal_terima), 'd MMM yyyy', { locale: id })}
-                                                            </span>
+                                                            <div className="flex flex-wrap items-center gap-2">
+                                                                {item.is_dana_lainnya && (
+                                                                    <span className="rounded-md bg-amber-100/90 px-2 py-0.5 text-[9.5px] font-extrabold text-amber-800 ring-1 ring-amber-300/70 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-400/25">
+                                                                        Dana Lainnya
+                                                                    </span>
+                                                                )}
+                                                                <span>
+                                                                    {item.is_dana_lainnya ? (
+                                                                        <>
+                                                                            Anda telah mencatatkan <span className="font-bold">{item.sumber_dana} ({formatCurrency(item.jumlah_dana)})</span> pada {format(parseLocalDate(item.tanggal_terima), 'd MMM yyyy', { locale: id })}
+                                                                        </>
+                                                                    ) : (
+                                                                        <>
+                                                                            Anda telah mencatatkan <span className="font-bold">penerimaan dana {formatCurrency(item.jumlah_dana)}</span> pada {format(parseLocalDate(item.tanggal_terima), 'd MMM yyyy', { locale: id })}
+                                                                        </>
+                                                                    )}
+                                                                </span>
+                                                            </div>
                                                         </div>
                                                     </td>
                                                     <td className="px-6 py-4 text-right">

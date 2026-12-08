@@ -23,6 +23,7 @@ use App\Http\Controllers\DokumenController;
 use App\Http\Controllers\IntegrasiController;
 use App\Http\Controllers\KodeKegiatanController;
 use App\Http\Controllers\KwitansiController;
+use App\Http\Controllers\KwitansiPerjisController;
 use App\Http\Controllers\LaporanPenutupanKasController;
 use App\Http\Controllers\LphController;
 use App\Http\Controllers\NotificationController;
@@ -48,6 +49,8 @@ use App\Http\Controllers\SkSuratController;
 use App\Http\Controllers\Sp2bController;
 use App\Http\Controllers\SpkController;
 use App\Http\Controllers\SpmthController;
+use App\Http\Controllers\SppdController;
+use App\Http\Controllers\SppdPerjisController;
 use App\Http\Controllers\SptjController;
 use App\Http\Controllers\StsController;
 use App\Http\Controllers\SuratPesananController;
@@ -470,6 +473,38 @@ Route::get('/rekening-koran/{id}/custom/{template}/docx', [RekeningKoranControll
 Route::resource('rekening-koran', RekeningKoranController::class)
     ->parameters(['rekening-koran' => 'id'])
     ->except(['create', 'edit', 'show']);
+
+// SPPD & Kwitansi Perjis (Perjalanan Dinas) API & Routes
+Route::get('/sppd-perjis', [SppdPerjisController::class, 'index'])->name('sppd-perjis.index');
+Route::get('/api/sppd-perjis/tahun', [SppdPerjisController::class, 'getTahunAnggaran'])->name('api.sppd-perjis.tahun');
+Route::get('/api/sppd-perjis/bku-options', [SppdPerjisController::class, 'getBkuOptions'])->name('api.sppd-perjis.bku-options');
+Route::get('/api/sppd-perjis/ptk-options', [SppdPerjisController::class, 'getPtkOptions'])->name('api.sppd-perjis.ptk-options');
+Route::get('/api/sppd-perjis/defaults', [SppdPerjisController::class, 'getDefaults'])->name('api.sppd-perjis.defaults');
+
+Route::get('/api/sppd/search', [SppdController::class, 'search'])->name('api.sppd.search');
+Route::get('/sppd/download-all', [SppdController::class, 'downloadAll'])->name('sppd.download-all');
+Route::get('/sppd/download-all-custom/{template}', [SppdController::class, 'downloadAllCustom'])->whereNumber('template')->name('sppd.custom.download-all');
+Route::get('/sppd/{id}/preview', [SppdController::class, 'previewPdf'])->whereNumber('id')->name('sppd.preview');
+Route::get('/sppd/{id}/pdf', [SppdController::class, 'generatePdf'])->whereNumber('id')->name('sppd.pdf');
+Route::get('/sppd/{id}/custom/{template}/preview', [SppdController::class, 'previewCustomPdf'])->whereNumber(['id', 'template'])->name('sppd.custom.preview');
+Route::get('/sppd/{id}/custom/{template}/pdf', [SppdController::class, 'generateCustomPdf'])->whereNumber(['id', 'template'])->name('sppd.custom.pdf');
+Route::get('/sppd/{id}/custom/{template}/docx', [SppdController::class, 'generateCustomDocx'])->whereNumber(['id', 'template'])->name('sppd.custom.docx');
+Route::post('/sppd', [SppdController::class, 'store'])->name('sppd.store');
+Route::put('/sppd/{id}', [SppdController::class, 'update'])->whereNumber('id')->name('sppd.update');
+Route::delete('/sppd/{id}', [SppdController::class, 'destroy'])->whereNumber('id')->name('sppd.destroy');
+
+Route::get('/api/kwitansi-perjis/search', [KwitansiPerjisController::class, 'search'])->name('api.kwitansi-perjis.search');
+Route::get('/api/kwitansi-perjis/sppd-options', [KwitansiPerjisController::class, 'getSppdOptions'])->name('api.kwitansi-perjis.sppd-options');
+Route::get('/kwitansi-perjis/download-all', [KwitansiPerjisController::class, 'downloadAll'])->name('kwitansi-perjis.download-all');
+Route::get('/kwitansi-perjis/download-all-custom/{template}', [KwitansiPerjisController::class, 'downloadAllCustom'])->whereNumber('template')->name('kwitansi-perjis.custom.download-all');
+Route::get('/kwitansi-perjis/{id}/preview', [KwitansiPerjisController::class, 'previewPdf'])->whereNumber('id')->name('kwitansi-perjis.preview');
+Route::get('/kwitansi-perjis/{id}/pdf', [KwitansiPerjisController::class, 'generatePdf'])->whereNumber('id')->name('kwitansi-perjis.pdf');
+Route::get('/kwitansi-perjis/{id}/custom/{template}/preview', [KwitansiPerjisController::class, 'previewCustomPdf'])->whereNumber(['id', 'template'])->name('kwitansi-perjis.custom.preview');
+Route::get('/kwitansi-perjis/{id}/custom/{template}/pdf', [KwitansiPerjisController::class, 'generateCustomPdf'])->whereNumber(['id', 'template'])->name('kwitansi-perjis.custom.pdf');
+Route::get('/kwitansi-perjis/{id}/custom/{template}/docx', [KwitansiPerjisController::class, 'generateCustomDocx'])->whereNumber(['id', 'template'])->name('kwitansi-perjis.custom.docx');
+Route::post('/kwitansi-perjis', [KwitansiPerjisController::class, 'store'])->name('kwitansi-perjis.store');
+Route::put('/kwitansi-perjis/{id}', [KwitansiPerjisController::class, 'update'])->whereNumber('id')->name('kwitansi-perjis.update');
+Route::delete('/kwitansi-perjis/{id}', [KwitansiPerjisController::class, 'destroy'])->whereNumber('id')->name('kwitansi-perjis.destroy');
 
 // Tanda Terima API & Routes
 Route::get('/api/tanda-terima/tahun', [TandaTerimaController::class, 'getTahunAnggaran'])->name('api.tanda-terima.tahun');

@@ -709,11 +709,11 @@ export default function MobileBkuView({
                                             index={idx}
                                             tone="mint"
                                             icon={<ArrowDownLeft className="h-5 w-5" />}
-                                            title="Penerimaan Dana BOSP"
-                                            subtitle={item.sumber_dana || 'Masuk ke Rekening Bank'}
+                                            title={item.is_dana_lainnya ? (item.sumber_dana || 'Dana Lainnya') : 'Penerimaan Dana BOSP'}
+                                            subtitle={item.is_dana_lainnya ? 'Dana Lainnya (Kas Bank)' : (item.sumber_dana || 'Masuk ke Rekening Bank')}
                                             amount={`+${formatCurrency(item.jumlah_dana)}`}
                                             amountTone="positive"
-                                            meta="Penerimaan"
+                                            meta={item.is_dana_lainnya ? 'Dana Lainnya' : 'Penerimaan'}
                                             onClick={() => setSelectedItem(item)}
                                             showChevron
                                         />
@@ -878,7 +878,7 @@ export default function MobileBkuView({
                         ? selectedItem.type === 'saldo_awal'
                             ? `Dana SiLPA ${selectedItem.silpa_tahun}`
                             : selectedItem.type === 'penerimaan'
-                              ? 'Penerimaan Dana'
+                              ? (selectedItem.is_dana_lainnya ? (selectedItem.sumber_dana || 'Dana Lainnya') : 'Penerimaan Dana')
                               : selectedItem.type === 'penarikan'
                                 ? 'Tarik Tunai'
                                 : selectedItem.type === 'setor'

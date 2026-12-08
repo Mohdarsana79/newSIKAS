@@ -61,6 +61,8 @@ export const KOP_PELENGKAP_DOCS: KopDocOptionItem[] = [
     { key: 'pelengkap_surat_pesanan', label: 'Surat Pesanan (SP)', desc: 'Surat pesanan barang/jasa ke penyedia' },
     { key: 'pelengkap_bap', label: 'BAP (Berita Acara Pembayaran)', desc: 'Berita acara pembayaran & lampiran foto dokumentasi' },
     { key: 'pelengkap_spk', label: 'SPK (Surat Perintah Kerja)', desc: 'Surat perintah kerja pengadaan barang/jasa ke penyedia' },
+    { key: 'pelengkap_sppd', label: 'SPPD (Surat Perintah Perjalanan Dinas)', desc: 'Formulir SPPD halaman 1 & lembar visum perjalanan dinas' },
+    { key: 'pelengkap_kwitansi_perjis', label: 'Kwitansi Perjis (Perjalanan Dinas)', desc: 'Rincian biaya & kwitansi perjalanan dinas (Perjis)' },
     { key: 'laporan_sptj', label: 'SPTJ', desc: 'Surat Pernyataan Tanggung Jawab Mutlak' },
     { key: 'laporan_spmth', label: 'SPMTH', desc: 'Surat Pernyataan Telah Menerima Hibah' },
     { key: 'laporan_sp2b', label: 'SP2B', desc: 'Surat Permintaan Pengesahan Belanja' },

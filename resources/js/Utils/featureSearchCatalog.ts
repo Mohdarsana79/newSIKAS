@@ -28,6 +28,7 @@ export type FeatureIconKey =
     | 'surat_pesanan'
     | 'bap'
     | 'spk'
+    | 'sppd_perjis'
     | 'rekening_koran'
     | 'dokumen'
     | 'sk_surat'
@@ -219,6 +220,16 @@ const VARIANT_MODULE_TEMPLATES: VariantModuleTemplate[] = [
         tone: 'sky',
         moduleKey: 'spk',
         keywords: ['spk', 'surat perintah kerja', 'rincian pekerjaan', 'ppn 12', 'dpp pph', 'spj'],
+    },
+    {
+        idPrefix: 'sppd_perjis',
+        baseTitle: 'SPPD & Perjis',
+        descriptionPrefix: 'Buat SPPD, hitung otomatis Kwitansi Perjalanan Dinas (Perjis), dan kustom Word',
+        routeSuffix: 'sppd-perjis.index',
+        iconKey: 'sppd_perjis',
+        tone: 'lime',
+        moduleKey: 'sppd_perjis',
+        keywords: ['sppd', 'perjis', 'perjalanan dinas', 'kwitansi perjis', 'uang harian', 'visum'],
     },
     {
         idPrefix: 'rekening_koran',
@@ -499,6 +510,17 @@ export const FEATURE_SEARCH_ITEMS: FeatureSearchItem[] = [
         keywords: ['spk', 'surat perintah kerja', 'rincian pekerjaan', 'ppn 12', 'dpp', 'spj'],
         moduleKey: 'spk',
         action: { type: 'route', routeName: 'spk.index' },
+    },
+    {
+        id: 'sppd_perjis',
+        title: 'SPPD & Perjis',
+        description: 'Buat SPPD, hitung otomatis Kwitansi Perjalanan Dinas (Perjis), dan kustom template Word.',
+        category: 'Fitur Pelengkap',
+        iconKey: 'sppd_perjis',
+        tone: 'lime',
+        keywords: ['sppd', 'perjis', 'perjalanan dinas', 'kwitansi perjis', 'uang harian', 'penginapan', 'visum'],
+        moduleKey: 'sppd_perjis',
+        action: { type: 'route', routeName: 'sppd-perjis.index' },
     },
     {
         id: 'rekening_koran',

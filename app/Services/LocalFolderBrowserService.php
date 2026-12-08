@@ -594,7 +594,7 @@ class LocalFolderBrowserService
         if (! in_array($ext, BackupChunkUploadService::ALLOWED_EXTENSIONS, true)) {
             return [
                 'success' => false,
-                'message' => 'Ekstensi berkas harus .rsv, .btb, atau .sql.',
+                'message' => 'Ekstensi berkas harus .rsv, .btb, .sql, atau .zip.',
             ];
         }
 

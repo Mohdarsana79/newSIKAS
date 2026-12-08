@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
 use App\Services\BukuKasService;
+use App\Services\LaporanTahapDateResolver;
 use App\Services\SpjTemplateService;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
@@ -189,6 +190,8 @@ class Sp2bController extends Controller
             $saldoAwal = 0;
             $pendapatan = 0;
 
+            $isEmptyRange = false;
+
             if ($jenisPeriode === 'bulan') {
                 $startDate = Carbon::create($tahun, $bulan, 1)->format('Y-m-d');
                 $endDate = Carbon::create($tahun, $bulan, 1)->endOfMonth()->format('Y-m-d');
@@ -215,25 +218,37 @@ class Sp2bController extends Controller
                     ->sum('jumlah_dana');
 
             } else {
-                // Define dates based on Tahap
-                $startDate = $tahap == '1' ? "$tahun-01-01" : "$tahun-07-01";
-                $endDate = $tahap == '1' ? "$tahun-06-30" : "$tahun-12-31";
-                $startMonth = $tahap == '1' ? 1 : 7;
+                // Define dates based on Tahap (dinamis untuk BOS Daerah, Jan-Jun/Jul-Des untuk BOSP)
+                $range = app(LaporanTahapDateResolver::class)->resolve($this->variant, $penganggaran->id, (int) $tahun, $tahap);
+                $isEmptyRange = $range['is_empty'] || ! $range['start'] || ! $range['end'];
+                $startDate = $range['start'];
+                $endDate = $range['end'];
 
-                // Getting previous balance
-                $sisaTunaiSebelum = $bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $startMonth);
-                $sisaBankSebelum = $bukuKasService->hitungSaldoBankSebelumBulan($penganggaran->id, $startMonth);
-                $saldoAwal = $sisaTunaiSebelum + $sisaBankSebelum;
+                if (VariantConfig::usesDynamicTahapDateCutoff($this->variant)) {
+                    if ((string) $tahap === '1' || $isEmptyRange) {
+                        $saldoAwal = 0;
+                    } else {
+                        $saldoAwal = $bukuKasService->hitungSaldoTunaiSampaiTanggal($penganggaran->id, $startDate, false)
+                            + $bukuKasService->hitungSaldoBankSampaiTanggal($penganggaran->id, $startDate, false);
+                    }
+                } else {
+                    $startMonth = $tahap == '1' ? 1 : 7;
 
-                // Tambahkan Saldo Awal (Luncuran) jika Tahap 1
-                if ($tahap == '1') {
-                    $tahap1Option = VariantConfig::sumberDanaTahap1($this->variant);
-                    if ($tahap1Option) {
-                        $penerimaanAwal = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                            ->where('sumber_dana', $tahap1Option)
-                            ->first();
-                        if ($penerimaanAwal && $penerimaanAwal->saldo_awal) {
-                            $saldoAwal += $penerimaanAwal->saldo_awal;
+                    // Getting previous balance
+                    $sisaTunaiSebelum = $bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $startMonth);
+                    $sisaBankSebelum = $bukuKasService->hitungSaldoBankSebelumBulan($penganggaran->id, $startMonth);
+                    $saldoAwal = $sisaTunaiSebelum + $sisaBankSebelum;
+
+                    // Tambahkan Saldo Awal (Luncuran) jika Tahap 1
+                    if ($tahap == '1') {
+                        $tahap1Option = VariantConfig::sumberDanaTahap1($this->variant);
+                        if ($tahap1Option) {
+                            $penerimaanAwal = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                                ->where('sumber_dana', $tahap1Option)
+                                ->first();
+                            if ($penerimaanAwal && $penerimaanAwal->saldo_awal) {
+                                $saldoAwal += $penerimaanAwal->saldo_awal;
+                            }
                         }
                     }
                 }
@@ -258,12 +273,14 @@ class Sp2bController extends Controller
             }
 
             // Pengeluaran
-            $bkuExpenses = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                ->whereDate('tanggal_transaksi', '>=', $startDate)
-                ->whereDate('tanggal_transaksi', '<=', $endDate)
-                ->whereNotNull('rekening_belanja_id')
-                ->with(['rekeningBelanja', 'kodeKegiatan'])
-                ->get();
+            $bkuExpenses = $isEmptyRange
+                ? collect()
+                : ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                    ->whereDate('tanggal_transaksi', '>=', $startDate)
+                    ->whereDate('tanggal_transaksi', '<=', $endDate)
+                    ->whereNotNull('rekening_belanja_id')
+                    ->with(['rekeningBelanja', 'kodeKegiatan'])
+                    ->get();
 
             $b_pegawai = 0;
             $b_barang = 0;

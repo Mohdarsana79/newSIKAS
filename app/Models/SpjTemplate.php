@@ -23,6 +23,10 @@ class SpjTemplate extends Model
 
     public const TYPE_REKENING_KORAN = 'rekening_koran';
 
+    public const TYPE_SPPD = 'sppd';
+
+    public const TYPE_KWITANSI_PERJIS = 'kwitansi_perjis';
+
     public const TYPE_SPMTH = 'spmth';
 
     public const TYPE_SPTJ = 'sptj';
@@ -83,12 +87,20 @@ class SpjTemplate extends Model
     public const DEFAULT_CUSTOM_VALUE_TYPES = self::REKAPITULASI_TYPES;
 
     /** @var array<int, string> */
+    public const SPPD_PERJIS_TYPES = [
+        self::TYPE_SPPD,
+        self::TYPE_KWITANSI_PERJIS,
+    ];
+
+    /** @var array<int, string> */
     public const CUSTOM_FORM_TYPES = [
         self::TYPE_BAST,
         self::TYPE_SURAT_PESANAN,
         self::TYPE_BAP,
         self::TYPE_SPK,
         self::TYPE_REKENING_KORAN,
+        self::TYPE_SPPD,
+        self::TYPE_KWITANSI_PERJIS,
         self::TYPE_SPMTH,
         self::TYPE_SPTJ,
         self::TYPE_SP2B,
@@ -103,6 +115,8 @@ class SpjTemplate extends Model
         self::TYPE_BAP,
         self::TYPE_SPK,
         self::TYPE_REKENING_KORAN,
+        self::TYPE_SPPD,
+        self::TYPE_KWITANSI_PERJIS,
         self::TYPE_SPMTH,
         self::TYPE_SPTJ,
         self::TYPE_SP2B,
@@ -166,6 +180,8 @@ class SpjTemplate extends Model
             self::TYPE_BAP => 'BAP (Berita Acara Pembayaran)',
             self::TYPE_SPK => 'SPK (Surat Perintah Kerja)',
             self::TYPE_REKENING_KORAN => 'Rekening Koran',
+            self::TYPE_SPPD => 'SPPD (Surat Perintah Perjalanan Dinas)',
+            self::TYPE_KWITANSI_PERJIS => 'Kwitansi Perjis (Perjalanan Dinas)',
             self::TYPE_SPMTH => 'SPMTH',
             self::TYPE_SPTJ => 'SPTJ',
             self::TYPE_SP2B => 'SP2B',

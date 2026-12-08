@@ -488,12 +488,12 @@ export default function MobilePenatausahaanIndexView({
                                 <span
                                     className={cn(
                                         'rounded-full px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wider',
-                                        activeItem?.has_tahap_2
+                                        (activeItem?.has_tahap_2_record ?? activeItem?.has_tahap_2)
                                             ? 'bg-lime-400/20 text-lime-200'
                                             : 'bg-white/10 text-emerald-100/75',
                                     )}
                                 >
-                                    {activeItem?.has_tahap_2 ? 'T2 Aktif' : 'Tahap 1'}
+                                    {(activeItem?.has_tahap_2_record ?? activeItem?.has_tahap_2) ? 'T2 Aktif' : 'Tahap 1'}
                                 </span>
                             </div>
                             <div className="mt-2.5">
@@ -506,7 +506,7 @@ export default function MobilePenatausahaanIndexView({
                                         : `${progressStats.activeOpen} Bulan Aktif`}
                                 </p>
                                 <p className="mt-0.5 text-[10px] font-semibold text-emerald-100/80">
-                                    {activeItem?.has_tahap_2 ? 'Tahap 2 terbuka' : 'Menunggu Tahap 2'}
+                                    {(activeItem?.has_tahap_2_record ?? activeItem?.has_tahap_2) ? 'Tahap 2 terbuka' : 'Menunggu Tahap 2'}
                                 </p>
                             </div>
                         </motion.button>

@@ -131,6 +131,7 @@ class PenganggaranController extends Controller
             'can_create' => $canCreate,
             'referensi_stats_per_year' => $referensiStatsPerYear,
             'supports_arkas' => VariantConfig::supportsArkas($this->variant),
+            'supports_rkas_perubahan' => VariantConfig::supportsRkasPerubahan($this->variant),
         ]);
     }
 

@@ -627,7 +627,7 @@ class BukuBankController extends Controller
 
             $items[] = [
                 'tanggal' => $p->tanggal_terima,
-                'uraian' => 'Terima Dana '.$p->sumber_dana,
+                'uraian' => $p->is_dana_lainnya ? trim((string) $p->sumber_dana) : 'Terima Dana '.$p->sumber_dana,
                 'no_bukti' => '',
                 'kode_kegiatan' => '',
                 'kode_rekening' => '',

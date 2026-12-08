@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Config\VariantConfig;
+use App\Models\KwitansiPerjis;
 use App\Models\KwitansiTemplate;
 use App\Models\RekeningKoran;
 use App\Models\RekeningKoranArsip;
@@ -10,11 +11,11 @@ use App\Models\SekolahProfile;
 use App\Models\SpjExternalAttachment;
 use App\Models\SpjPrintPreset;
 use App\Models\SpjTemplate;
+use App\Models\Sppd;
 use App\Support\OfficialIdLabel;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
-use Illuminate\Support\Facades\Storage;
 
 class SpjPrintManifestService
 {
@@ -419,6 +420,8 @@ class SpjPrintManifestService
             'surat_pesanan' => [],
             'bap' => [],
             'spk' => [],
+            'sppd' => [],
+            'kwitansi_perjis' => [],
             'rekening_koran' => [],
             'sp2b' => [],
             'sptj' => [],
@@ -1762,11 +1765,146 @@ class SpjPrintManifestService
             'chunks' => $spkChunks,
         ];
 
+        // 7. SPPD — Surat Perintah Perjalanan Dinas
+        $sppdTemplates = array_merge([
+            ['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null],
+        ], $customTemplates['sppd'] ?? []);
+
+        $sppdChunks = [];
+        $sppdRecords = Schema::hasTable('sppds')
+            ? Sppd::query()
+                ->forVariant($variant)
+                ->where('tahun_anggaran', $tahun)
+                ->whereBetween('tanggal_berangkat', [$startDate, $endDate])
+                ->orderBy('tanggal_berangkat')
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        foreach ($sppdRecords as $index => $sppd) {
+            $defaultUrl = $this->variantRoute($variant, 'sppd.preview', [
+                'id' => $sppd->id,
+                'paperSize' => $paperSize,
+            ]);
+            $urlsByTemplate = ['default' => $defaultUrl];
+            foreach ($customTemplates['sppd'] ?? [] as $tpl) {
+                $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'sppd.custom.preview', [
+                    'id' => $sppd->id,
+                    'template' => $tpl['template_id'],
+                ]);
+            }
+            $labelSuffix = trim((string) ($sppd->nomor_sppd ?? '')) !== ''
+                ? $sppd->nomor_sppd.' — '.$sppd->pegawai_nama
+                : ('#'.($index + 1).' — '.$sppd->pegawai_nama);
+
+            $sppdChunks[] = [
+                'id' => 'sppd:'.$sppd->id,
+                'label' => 'SPPD — '.$labelSuffix,
+                'url' => $defaultUrl,
+                'fallback_url' => $defaultUrl,
+                'urls_by_template' => $urlsByTemplate,
+                'month' => $sppd->tanggal_berangkat ? (int) Carbon::parse($sppd->tanggal_berangkat)->month : null,
+                'is_custom_template' => false,
+            ];
+        }
+
+        $items[] = [
+            'key' => 'sppd',
+            'label' => 'SPPD (Surat Perintah Perjalanan Dinas)',
+            'chapter_key' => 'bukti_transaksi',
+            'status' => count($sppdChunks) > 0 ? 'ready' : 'empty',
+            'count' => count($sppdChunks),
+            'summary_text' => count($sppdChunks) > 0
+                ? count($sppdChunks).' dokumen SPPD siap cetak'
+                : 'Belum ada SPPD pada periode ini',
+            'shortcut_url' => $this->variantRoute($variant, 'sppd-perjis.index'),
+            'default_enabled' => count($sppdChunks) > 0,
+            'default_template' => 'default',
+            'available_templates' => $sppdTemplates,
+            'default_paper_size' => $paperSize,
+            'default_orientation' => 'portrait',
+            'default_font_size' => '10pt',
+            'print_param_schema' => 'camel',
+            'chunks' => $sppdChunks,
+        ];
+
+        // 8. Kwitansi Perjis — Rincian Biaya & Kwitansi Perjalanan Dinas
+        $perjisTemplates = array_merge([
+            ['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null],
+        ], $customTemplates['kwitansi_perjis'] ?? []);
+
+        $perjisChunks = [];
+        $perjisRecords = Schema::hasTable('kwitansi_perjis')
+            ? KwitansiPerjis::query()
+                ->forVariant($variant)
+                ->where('tahun_anggaran', $tahun)
+                ->where(function ($q) use ($startDate, $endDate) {
+                    $q->whereBetween('tanggal_kwitansi', [$startDate, $endDate])
+                        ->orWhere(function ($q2) use ($startDate, $endDate) {
+                            $q2->whereNull('tanggal_kwitansi')
+                                ->whereBetween('tanggal_berangkat', [$startDate, $endDate]);
+                        });
+                })
+                ->orderBy('tanggal_kwitansi')
+                ->orderBy('tanggal_berangkat')
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        foreach ($perjisRecords as $index => $perjis) {
+            $defaultUrl = $this->variantRoute($variant, 'kwitansi-perjis.preview', [
+                'id' => $perjis->id,
+                'paperSize' => $paperSize,
+            ]);
+            $urlsByTemplate = ['default' => $defaultUrl];
+            foreach ($customTemplates['kwitansi_perjis'] ?? [] as $tpl) {
+                $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'kwitansi-perjis.custom.preview', [
+                    'id' => $perjis->id,
+                    'template' => $tpl['template_id'],
+                ]);
+            }
+            $labelSuffix = trim((string) ($perjis->peserta_nama ?? '')) !== ''
+                ? $perjis->peserta_nama.' ('.$perjis->nomor_rincian.')'
+                : ('#'.($index + 1));
+
+            $dateRef = $perjis->tanggal_kwitansi ?: $perjis->tanggal_berangkat;
+
+            $perjisChunks[] = [
+                'id' => 'kwitansi_perjis:'.$perjis->id,
+                'label' => 'Kwitansi Perjis — '.$labelSuffix,
+                'url' => $defaultUrl,
+                'fallback_url' => $defaultUrl,
+                'urls_by_template' => $urlsByTemplate,
+                'month' => $dateRef ? (int) Carbon::parse($dateRef)->month : null,
+                'is_custom_template' => false,
+            ];
+        }
+
+        $items[] = [
+            'key' => 'kwitansi_perjis',
+            'label' => 'Kwitansi Perjis (Perjalanan Dinas)',
+            'chapter_key' => 'bukti_transaksi',
+            'status' => count($perjisChunks) > 0 ? 'ready' : 'empty',
+            'count' => count($perjisChunks),
+            'summary_text' => count($perjisChunks) > 0
+                ? count($perjisChunks).' dokumen Kwitansi Perjis siap cetak'
+                : 'Belum ada Kwitansi Perjis pada periode ini',
+            'shortcut_url' => $this->variantRoute($variant, 'sppd-perjis.index').'?tab=kwitansi',
+            'default_enabled' => count($perjisChunks) > 0,
+            'default_template' => 'default',
+            'available_templates' => $perjisTemplates,
+            'default_paper_size' => $paperSize,
+            'default_orientation' => 'portrait',
+            'default_font_size' => '10pt',
+            'print_param_schema' => 'camel',
+            'chunks' => $perjisChunks,
+        ];
+
         return [
             'key' => 'bukti_transaksi',
             'roman' => 'IV',
             'title' => 'Bukti Transaksi & Pengadaan',
-            'subtitle' => 'Kwitansi, Tanda Terima, BAST, Surat Pesanan, BAP, dan SPK',
+            'subtitle' => 'Kwitansi, Tanda Terima, BAST, Surat Pesanan, BAP, SPK, SPPD, dan Kwitansi Perjis',
             'items' => $items,
         ];
     }

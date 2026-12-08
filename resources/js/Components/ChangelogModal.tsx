@@ -29,6 +29,7 @@ import {
     Sparkles,
     Upload,
     UserCheck,
+    Wallet,
     Wrench,
     X,
 } from 'lucide-react';
@@ -51,6 +52,36 @@ interface ChangelogEntry {
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     // Pembaruan Fitur (Terbaru di paling atas)
     {
+        id: 'sppd-dan-kwitansi-perjis',
+        kind: 'update',
+        tag: 'Pelengkap',
+        title: 'Modul SPPD & Kwitansi Perjalanan Dinas (Perjis)',
+        description:
+            'Modul baru SPPD (Poin 1–10 & Lembar Visum) dan Kwitansi Perjis lintas 5 varian bergaya Neo-Bento dengan perhitungan biaya & terbilang otomatis, pilihan transaksi BKU berbentuk tabel, format Rupiah, Custom Template Word (.docx), serta pengaturan ukuran kertas & font saat unduh PDF satuan maupun unduh semua.',
+        icon: Receipt,
+        isNew: true,
+    },
+    {
+        id: 'penerimaan-dana-lainnya',
+        kind: 'update',
+        tag: 'Penatausahaan',
+        title: 'Pencatatan Penerimaan Dana Lainnya (Kas Bank)',
+        description:
+            'Opsi baru pada modal Daftar Penerimaan Dana lintas 5 varian untuk mencatat dana lainnya yang tidak diketahui asalnya dan telah dikembalikan ke kas bank (uraian bebas, tanggal dana, nominal Rupiah). Otomatis tercatat di BKU, BKP Bank, dan BKP Umum tanpa mengganggu pemenuhan pagu Tahap 1/Tahap 2.',
+        icon: Wallet,
+        isNew: true,
+    },
+    {
+        id: 'bosda-revisi-skema',
+        kind: 'update',
+        tag: 'BOSDA',
+        title: 'Penyesuaian Skema Varian BOS Daerah (BOSDA)',
+        description:
+            'BOSDA kini memakai 1 dokumen RKAS per tahun (tanpa RKAS Perubahan & tanpa SiLPA/Saldo Awal), perencanaan fleksibel 12 bulan tanpa kuncian 50%/50%, tidak memblokir BKU Juli–Desember meski Tahap 1 cair di semester II, serta batas periode laporan SPMTH/SPTJ/SP2B/LPH dinamis mengikuti tanggal terima Tahap 2.',
+        icon: Layers,
+        isNew: true,
+    },
+    {
         id: 'pbd-arkas-module',
         kind: 'update',
         tag: 'PBD & ARKAS',
@@ -58,7 +89,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Impor Excel Rapor Pendidikan lengkap persis format asli (Laporan Rapor, 2.2 Prioritas, 2.1 Keseluruhan), analisis AI, penyusunan RKJP, dan Lembar Kerja ARKAS terintegrasi beserta ekspor PDF dan Workbook Excel.',
         icon: Sparkles,
-        isNew: true,
     },
     {
         id: 'pbd-ssh-dual-uraian',
@@ -68,7 +98,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Pemetaan item SSH ARKAS Tools (nomor rekening belanja, satuan, dan batas atas harga), pengisian otomatis Kegiatan ARKAS dari kode kegiatan, serta dua tampilan uraian (SSH & SIKAS) berkode rekening dengan opsi cetak PDF.',
         icon: Database,
-        isNew: true,
     },
     {
         id: 'ui-modal-neo-bento',
@@ -78,7 +107,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Pembaruan seluruh modal SK & Surat (termasuk Buat/Edit Surat 2-kolom fullscreen) serta form fullscreen RKJP/ARKAS bergaya Neo-Bento, lengkap dengan input format Rupiah Indonesia (344.000) dan textarea yang dapat di-resize.',
         icon: LayoutGrid,
-        isNew: true,
     },
     {
         id: 'external-storage-db-backup',
@@ -307,6 +335,26 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     },
     // Perbaikan & Optimasi (Terbaru di paling atas)
     {
+        id: 'fix-backup-database-rsv',
+        kind: 'fix',
+        tag: 'Backup',
+        title: 'Perbaikan Format Backup Database Ekstensi .rsv',
+        description:
+            'Mengubah kontainer arsip backup database manual dan auto-backup menjadi format biner khusus .rsv agar ekstensi berkas tidak berubah menjadi .zip saat dikirim lewat WhatsApp, sambil tetap kompatibel untuk restore berkas backup lama.',
+        icon: HardDrive,
+        isNew: true,
+    },
+    {
+        id: 'fix-bku-edit-validasi-volume',
+        kind: 'fix',
+        tag: 'Penatausahaan',
+        title: 'Perbaikan Validasi Volume Saat Edit Pembelanjaan BKU',
+        description:
+            'Memperbaiki perhitungan kuota volume FIFO pada modal Edit Pembelanjaan BKU agar pengubahan Nomor Nota atau rincian belanja tidak lagi keliru memblokir simpan dengan peringatan "Jumlah melebihi volume yang tersedia!".',
+        icon: CheckCircle2,
+        isNew: true,
+    },
+    {
         id: 'fix-fullscreen-modal-zoom-height',
         kind: 'fix',
         tag: 'Antarmuka',
@@ -314,7 +362,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Mengatasi pemotongan tinggi modal fullscreen (max-h-screen/100dvh) pada mode skala 80% desktop di modul PBD ARKAS dan SK & Surat agar tombol simpan menempel rapi di tepi bawah layar dan form bebas terpotong.',
         icon: LayoutGrid,
-        isNew: true,
     },
     {
         id: 'fix-pbd-ai-rkjp-dan-validasi',
@@ -324,7 +371,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Memperbaiki kegagalan 422 saat AI menyusun draf RKJP dengan pemulihan JSON terpotong, mengunci Uraian ARKAS dan No. Rekening sebagai read-only sesuai pilihan SSH, serta menambahkan validasi eksplisit sebelum simpan.',
         icon: CheckCircle2,
-        isNew: true,
     },
     {
         id: 'fix-uraian-bku-arkas',
@@ -465,7 +511,7 @@ function ChangelogBentoCard({ entry }: { entry: ChangelogEntry }) {
 
 export default function ChangelogModal() {
     const { flash, systemUpdate } = usePage<PageProps<{ flash?: { show_changelog?: boolean } }>>().props;
-    const currentVersion = systemUpdate?.currentVersion || '2026.34';
+    const currentVersion = systemUpdate?.currentVersion || '2026.36';
     const [isOpen, setIsOpen] = useState(false);
     const [activeTab, setActiveTab] = useState<ChangelogTab>('all');
     const [searchQuery, setSearchQuery] = useState('');
@@ -639,7 +685,7 @@ export default function ChangelogModal() {
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Cari fitur (mis. PBD, SSH, SK Surat, BOSDA, ARKAS)..."
+                                placeholder="Cari fitur (mis. SPPD, Dana Lainnya, RSV, BOSDA, PBD)..."
                                 className="min-h-[42px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 py-1.5 pl-9 pr-9 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-[38px] dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
                             />
                             {searchQuery && (

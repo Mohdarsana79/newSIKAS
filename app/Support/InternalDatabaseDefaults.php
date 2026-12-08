@@ -15,7 +15,7 @@ class InternalDatabaseDefaults
 
     public static function port(): string
     {
-        return '5438';
+        return '5432';
     }
 
     public static function database(): string

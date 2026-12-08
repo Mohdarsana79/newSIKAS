@@ -58,17 +58,23 @@ class PenatausahaanController extends Controller
         $statusPerTahun = [];
         $tahap1 = VariantConfig::sumberDanaTahap1($this->variant);
         $tahap2 = VariantConfig::sumberDanaTahap2($this->variant);
+        $requiresTahap2ForSemester2 = VariantConfig::requiresTahap2ForSemester2($this->variant);
         foreach ($penganggaranList as $penganggaran) {
             $statusPerTahun[$penganggaran->tahun_anggaran] = $penganggaran->getBulanStatus();
 
-            if (! $tahap2) {
+            $standardPenerimaanDanas = $penganggaran->penerimaanDanas->reject(
+                fn ($pd) => (bool) ($pd->is_dana_lainnya ?? false)
+            );
+            $hasTahap2Record = $tahap2 !== null && $standardPenerimaanDanas->contains('sumber_dana', $tahap2);
+            $penganggaran->has_tahap_2_record = $hasTahap2Record;
+
+            if (! $requiresTahap2ForSemester2 || ! $tahap2) {
                 $penganggaran->has_tahap_2 = true;
 
                 continue;
             }
 
-            $hasTahap2Record = $penganggaran->penerimaanDanas->contains('sumber_dana', $tahap2);
-            $totalDanaTercatat = $penganggaran->penerimaanDanas->sum(function ($pd) use ($tahap1) {
+            $totalDanaTercatat = $standardPenerimaanDanas->sum(function ($pd) use ($tahap1) {
                 $dana = (float) ($pd->jumlah_dana ?? 0);
                 $saldoAwal = ($tahap1 !== null && $pd->sumber_dana === $tahap1)
                     ? (float) ($pd->saldo_awal ?? 0)
@@ -174,6 +180,7 @@ class PenatausahaanController extends Controller
             'variant' => $var,
             'routePrefix' => VariantConfig::routePrefix($var),
             'supportsArkas' => VariantConfig::supportsArkas($var),
+            'requiresTahap2ForSemester2' => VariantConfig::requiresTahap2ForSemester2($var),
             'sumberDanaOptions' => VariantConfig::sumberDanaOptions($var),
             'sumberDanaTahap1' => VariantConfig::sumberDanaTahap1($var),
             'sumberDanaTahap2' => VariantConfig::sumberDanaTahap2($var),

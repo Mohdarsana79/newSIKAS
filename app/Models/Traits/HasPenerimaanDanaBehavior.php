@@ -18,6 +18,7 @@ trait HasPenerimaanDanaBehavior
         $this->fillable = array_unique(array_merge($this->fillable ?? [], [
             $this->penganggaranForeignKey(),
             'sumber_dana',
+            'is_dana_lainnya',
             'tanggal_terima',
             'jumlah_dana',
             'saldo_awal',
@@ -25,6 +26,7 @@ trait HasPenerimaanDanaBehavior
         ]));
 
         $this->casts = array_merge($this->casts ?? [], [
+            'is_dana_lainnya' => 'boolean',
             'tanggal_terima' => 'date',
             'jumlah_dana' => 'decimal:2',
             'saldo_awal' => 'decimal:2',

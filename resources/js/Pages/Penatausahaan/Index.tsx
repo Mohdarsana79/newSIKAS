@@ -24,6 +24,7 @@ import MobilePenatausahaanIndexView from '@/Components/Mobile/MobilePenatausahaa
 interface PenerimaanRecord {
     id: number;
     sumber_dana: string;
+    is_dana_lainnya?: boolean;
     tanggal_terima: string;
     jumlah_dana: number | string;
     saldo_awal?: number | string | null;
@@ -73,6 +74,24 @@ function formatRupiahTextInput(amount: number): string {
     return 'Rp ' + new Intl.NumberFormat('id-ID').format(Math.round(amount));
 }
 
+function formatRupiahKeystroke(rawValue: string): string {
+    const value = rawValue.replace(/[^,\d]/g, '');
+    if (!value) return '';
+
+    const split = value.split(',');
+    const sisa = split[0].length % 3;
+    let rupiah = split[0].substr(0, sisa);
+    const ribuan = split[0].substr(sisa).match(/\d{3}/gi);
+
+    if (ribuan) {
+        const separator = sisa ? '.' : '';
+        rupiah += separator + ribuan.join('.');
+    }
+
+    rupiah = split[1] !== undefined ? rupiah + ',' + split[1] : rupiah;
+    return 'Rp ' + rupiah;
+}
+
 export default function Index({ tahunList, penganggaranList, statusPerTahun, tahun }: any) {
     const { canWrite: canWriteModule } = usePermission();
     const canWrite = canWriteModule('penatausahaan');
@@ -107,6 +126,26 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
         jumlah_dana: '',
         saldo_awal: '',
         tanggal_saldo_awal: ''
+    });
+
+    // Form khusus Penerimaan Dana Lainnya (dikembalikan ke kas bank)
+    const [showDanaLainnyaForm, setShowDanaLainnyaForm] = useState(false);
+    const [confirmDeleteDanaLainnyaId, setConfirmDeleteDanaLainnyaId] = useState<number | null>(null);
+    const [deletingDanaLainnyaId, setDeletingDanaLainnyaId] = useState<number | null>(null);
+    const {
+        data: danaLainnyaData,
+        setData: setDanaLainnyaData,
+        post: postDanaLainnya,
+        processing: processingDanaLainnya,
+        errors: danaLainnyaErrors,
+        reset: resetDanaLainnya,
+        clearErrors: clearDanaLainnyaErrors,
+    } = useForm({
+        penganggaran_id: '',
+        is_dana_lainnya: true,
+        sumber_dana: '',
+        tanggal_terima: '',
+        jumlah_dana: '',
     });
 
     useEffect(() => {
@@ -153,9 +192,27 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
               : null;
 
     const recordedSumberDanaSet = useMemo(
-        () => new Set(penerimaanData.map((item) => item.sumber_dana)),
+        () => new Set(penerimaanData.filter((item) => !item.is_dana_lainnya).map((item) => item.sumber_dana)),
         [penerimaanData],
     );
+
+    const activePenganggaranYear = useMemo(() => {
+        const found = penganggaranList?.find((p: any) => p.id === currentPenganggaranId);
+        const parsed = found?.tahun_anggaran ? parseInt(String(found.tahun_anggaran), 10) : NaN;
+        return Number.isFinite(parsed) ? parsed : undefined;
+    }, [penganggaranList, currentPenganggaranId]);
+
+    const activeYearBounds = useMemo(() => {
+        if (!activePenganggaranYear) {
+            return { minDate: undefined, maxDate: undefined, startMonth: undefined, endMonth: undefined };
+        }
+        return {
+            minDate: new Date(activePenganggaranYear, 0, 1),
+            maxDate: new Date(activePenganggaranYear, 11, 31),
+            startMonth: new Date(activePenganggaranYear, 0),
+            endMonth: new Date(activePenganggaranYear, 11),
+        };
+    }, [activePenganggaranYear]);
 
     const hasTahap2Recorded = Boolean(sumberDanaTahap2 && recordedSumberDanaSet.has(sumberDanaTahap2));
     const allStagesRecorded =
@@ -287,11 +344,20 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
         resetArkasPenerimaanState();
         setIsModalOpen(true);
         setShowCreateForm(false);
+        setShowDanaLainnyaForm(false);
+        setConfirmDeleteDanaLainnyaId(null);
         reset();
+        resetDanaLainnya();
         clearErrors();
+        clearDanaLainnyaErrors();
         if (currentPenganggaranId) {
             // We need to set it AFTER reset
             setData((data) => ({ ...data, penganggaran_id: String(currentPenganggaranId) }));
+            setDanaLainnyaData((prev) => ({
+                ...prev,
+                penganggaran_id: String(currentPenganggaranId),
+                is_dana_lainnya: true,
+            }));
             fetchPenerimaanData(currentPenganggaranId);
         }
     };
@@ -300,7 +366,11 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
         resetArkasPenerimaanState();
         setIsModalOpen(false);
         setShowCreateForm(false);
+        setShowDanaLainnyaForm(false);
+        setConfirmDeleteDanaLainnyaId(null);
         reset();
+        resetDanaLainnya();
+        clearDanaLainnyaErrors();
     };
 
     const handleCreateClick = () => {
@@ -365,24 +435,45 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
         }).format(date);
     };
 
+    const submitDanaLainnya = (e: React.FormEvent) => {
+        e.preventDefault();
+        if (!canWrite || !currentPenganggaranId) return;
+        postDanaLainnya(vroute('penerimaan-dana.store'), {
+            preserveScroll: true,
+            onSuccess: () => {
+                resetArkasPenerimaanState();
+                resetDanaLainnya();
+                clearDanaLainnyaErrors();
+                setShowDanaLainnyaForm(false);
+                setDanaLainnyaData((prev) => ({
+                    ...prev,
+                    penganggaran_id: String(currentPenganggaranId),
+                    is_dana_lainnya: true,
+                }));
+                fetchPenerimaanData(currentPenganggaranId);
+                router.reload({ only: ['penganggaranList', 'statusPerTahun'] });
+            },
+        });
+    };
+
+    const handleDeleteDanaLainnya = (id: number) => {
+        if (!canWrite || deletingDanaLainnyaId !== null) return;
+        setDeletingDanaLainnyaId(id);
+        router.delete(vroute('penerimaan-dana.destroy', id), {
+            preserveScroll: true,
+            onSuccess: () => {
+                setConfirmDeleteDanaLainnyaId(null);
+                fetchPenerimaanData(currentPenganggaranId);
+                router.reload({ only: ['penganggaranList', 'statusPerTahun'] });
+            },
+            onFinish: () => {
+                setDeletingDanaLainnyaId(null);
+            },
+        });
+    };
+
     const handleCurrencyChange = (e: any, field: 'jumlah_dana' | 'saldo_awal') => {
-        let value = e.target.value.replace(/[^,\d]/g, '');
-        if (value) {
-            const split = value.split(',');
-            const sisa = split[0].length % 3;
-            let rupiah = split[0].substr(0, sisa);
-            const ribuan = split[0].substr(sisa).match(/\d{3}/gi);
-
-            if (ribuan) {
-                const separator = sisa ? '.' : '';
-                rupiah += separator + ribuan.join('.');
-            }
-
-            rupiah = split[1] !== undefined ? rupiah + ',' + split[1] : rupiah;
-            setData(field, 'Rp ' + rupiah);
-        } else {
-            setData(field, '');
-        }
+        setData(field, formatRupiahKeystroke(String(e.target.value ?? '')));
     };
 
 
@@ -649,7 +740,7 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                         </button>
                     </div>
 
-                    <div className="px-6 py-5">
+                    <div className="sikas-scroll max-h-[calc(100dvh-10rem)] overflow-y-auto px-6 py-5">
                         {arkasPenerimaanFeedback && (
                             <div
                                 role={arkasPenerimaanFeedback.type === 'error' ? 'alert' : 'status'}
@@ -776,13 +867,20 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                             <div key={item.id} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4 transition hover:border-slate-200 dark:border-white/5 dark:bg-white/[0.02] dark:hover:border-white/10">
                                                 <div className="flex items-start justify-between gap-3">
                                                     <div className="min-w-0">
-                                                        <div className="flex items-center gap-2">
+                                                        <div className="flex flex-wrap items-center gap-2">
                                                             <h4 className="text-[13px] font-extrabold text-slate-900 dark:text-white">
-                                                                {item.sumber_dana} {new Date(item.tanggal_terima).getFullYear()}
+                                                                {item.is_dana_lainnya
+                                                                    ? item.sumber_dana
+                                                                    : `${item.sumber_dana} ${new Date(item.tanggal_terima).getFullYear()}`}
                                                             </h4>
                                                             <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[9px] font-extrabold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-300 dark:ring-emerald-500/20">
                                                                 Tercatat
                                                             </span>
+                                                            {item.is_dana_lainnya && (
+                                                                <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[9px] font-extrabold text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/20">
+                                                                    Dana Lainnya
+                                                                </span>
+                                                            )}
                                                         </div>
                                                         <p className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
                                                             <span>Diterima: {formatDate(item.tanggal_terima)}</span>
@@ -793,6 +891,38 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                                         <span className="text-sikas-num text-[14px] font-extrabold text-slate-900 dark:text-white">
                                                             {formatCurrency(item.jumlah_dana)}
                                                         </span>
+                                                        {canWrite && item.is_dana_lainnya && (
+                                                            <div className="mt-2 flex items-center gap-1.5">
+                                                                {confirmDeleteDanaLainnyaId === item.id ? (
+                                                                    <>
+                                                                        <button
+                                                                            type="button"
+                                                                            disabled={deletingDanaLainnyaId === item.id}
+                                                                            onClick={() => handleDeleteDanaLainnya(item.id)}
+                                                                            className="rounded-lg bg-rose-600 px-2 py-1 text-[10px] font-extrabold text-white transition hover:bg-rose-700 disabled:opacity-60"
+                                                                        >
+                                                                            {deletingDanaLainnyaId === item.id ? 'Menghapus...' : 'Ya, Hapus'}
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            disabled={deletingDanaLainnyaId === item.id}
+                                                                            onClick={() => setConfirmDeleteDanaLainnyaId(null)}
+                                                                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 transition hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                                                                        >
+                                                                            Batal
+                                                                        </button>
+                                                                    </>
+                                                                ) : (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setConfirmDeleteDanaLainnyaId(item.id)}
+                                                                        className="rounded-lg border border-rose-200/80 bg-rose-50/70 px-2 py-1 text-[10px] font-bold text-rose-600 transition hover:bg-rose-100 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300 dark:hover:bg-rose-500/20"
+                                                                    >
+                                                                        Hapus
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 </div>
                                                 {item.saldo_awal && Number(item.saldo_awal) > 0 && (
@@ -857,6 +987,106 @@ export default function Index({ tahunList, penganggaranList, statusPerTahun, tah
                                         </div>
                                     </button>
                                 ))}
+
+                                {/* Dana Lainnya / Pengembalian ke Kas Bank */}
+                                {canWrite && (
+                                    <div className="mt-4 rounded-2xl border border-amber-200/80 bg-amber-50/45 p-4 dark:border-amber-500/20 dark:bg-amber-500/[0.06]">
+                                        <label className="flex cursor-pointer items-start gap-3">
+                                            <input
+                                                type="checkbox"
+                                                checked={showDanaLainnyaForm}
+                                                onChange={(e) => {
+                                                    const checked = e.target.checked;
+                                                    setShowDanaLainnyaForm(checked);
+                                                    clearDanaLainnyaErrors();
+                                                    if (checked) {
+                                                        setDanaLainnyaData((prev) => ({
+                                                            ...prev,
+                                                            penganggaran_id: currentPenganggaranId ? String(currentPenganggaranId) : prev.penganggaran_id,
+                                                            is_dana_lainnya: true,
+                                                        }));
+                                                    }
+                                                }}
+                                                className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-brand-600 focus:ring-lime-400 dark:border-white/20 dark:bg-white/5"
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <span className="block text-[12px] font-bold leading-snug text-slate-800 dark:text-slate-100">
+                                                    Centang apa bila anda memiliki dana lainnya yang tidak di ketahui asalnya dan sudah di kembalikan ke kas bank
+                                                </span>
+                                                <span className="mt-0.5 block text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                                    Otomatis dicatat pada halaman BKU, BKP Bank, dan BKP Umum sesuai keterangan yang Anda isi.
+                                                </span>
+                                            </div>
+                                        </label>
+
+                                        {showDanaLainnyaForm && (
+                                            <form onSubmit={submitDanaLainnya} className="mt-4 space-y-3.5 border-t border-amber-200/70 pt-4 dark:border-amber-500/20">
+                                                <div>
+                                                    <InputLabel htmlFor="dana_lainnya_uraian" value="Keterangan Penerimaan Lainnya" required />
+                                                    <TextInput
+                                                        id="dana_lainnya_uraian"
+                                                        type="text"
+                                                        className="mt-1 block w-full text-[12.5px] font-semibold"
+                                                        value={danaLainnyaData.sumber_dana}
+                                                        onChange={(e) => setDanaLainnyaData('sumber_dana', e.target.value)}
+                                                        placeholder="Contoh: Saldo Kas Tak Di Ketahui"
+                                                        required
+                                                    />
+                                                    <InputError message={danaLainnyaErrors.sumber_dana} className="mt-1.5" />
+                                                </div>
+
+                                                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                                                    <div>
+                                                        <InputLabel htmlFor="dana_lainnya_tanggal" value="Tanggal Dana" required />
+                                                        <DatePicker
+                                                            id="dana_lainnya_tanggal"
+                                                            value={danaLainnyaData.tanggal_terima}
+                                                            onChange={(date) => setDanaLainnyaData('tanggal_terima', date ? format(date, 'yyyy-MM-dd') : '')}
+                                                            className="mt-1"
+                                                            placeholder="Pilih Tanggal Dana"
+                                                            minDate={activeYearBounds.minDate}
+                                                            maxDate={activeYearBounds.maxDate}
+                                                            startMonth={activeYearBounds.startMonth}
+                                                            endMonth={activeYearBounds.endMonth}
+                                                        />
+                                                        <InputError message={danaLainnyaErrors.tanggal_terima} className="mt-1.5" />
+                                                    </div>
+
+                                                    <div>
+                                                        <InputLabel htmlFor="dana_lainnya_jumlah" value="Jumlah Penerimaan" required />
+                                                        <TextInput
+                                                            id="dana_lainnya_jumlah"
+                                                            type="text"
+                                                            className="mt-1 block w-full text-sikas-num text-[13px] font-bold"
+                                                            value={danaLainnyaData.jumlah_dana}
+                                                            onChange={(e: any) =>
+                                                                setDanaLainnyaData('jumlah_dana', formatRupiahKeystroke(String(e.target.value ?? '')))
+                                                            }
+                                                            placeholder="Rp 0"
+                                                            required
+                                                        />
+                                                        <InputError message={danaLainnyaErrors.jumlah_dana} className="mt-1.5" />
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex justify-end pt-1">
+                                                    <PrimaryButton
+                                                        type="submit"
+                                                        disabled={
+                                                            processingDanaLainnya ||
+                                                            !currentPenganggaranId ||
+                                                            !danaLainnyaData.sumber_dana.trim() ||
+                                                            !danaLainnyaData.tanggal_terima ||
+                                                            !danaLainnyaData.jumlah_dana
+                                                        }
+                                                    >
+                                                        {processingDanaLainnya ? 'Menyimpan...' : 'Simpan Dana Lainnya'}
+                                                    </PrimaryButton>
+                                                </div>
+                                            </form>
+                                        )}
+                                    </div>
+                                )}
 
                                 <div className="mt-6 flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-white/5">
                                     <SecondaryButton onClick={closeModal}>Tutup</SecondaryButton>
