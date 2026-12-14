@@ -34,7 +34,7 @@ Saat ini belum ada tampilan khusus yang merekapitulasi **total penerimaan pembay
 
 Mengikuti aturan penguncian Tahap di Rincian Pencairan:
 - **RKAS Awal** (`reguler`, `kinerja`, `bosda`): hanya **Tahap 1** (`Januari`–`Juni`). Permintaan `?tahap=2` otomatis diarahkan ke Tahap 1.
-- **RKAS Perubahan** (`reguler`, `kinerja`, `silpa`, `kinerja_silpa`): hanya **Tahap 2** (`Juli`–`Desember`). Permintaan `?tahap=1` otomatis diarahkan ke Tahap 2. (Varian `bosda` tidak memiliki RKAS Perubahan dan tetap dilindungi middleware `RkasPerubahanController`).
+- **RKAS Perubahan** (`reguler`, `kinerja`): hanya **Tahap 2** (`Juli`–`Desember`). Permintaan `?tahap=1` otomatis diarahkan ke Tahap 2. (Varian `silpa`, `kinerja_silpa`, dan `bosda` tidak menggunakan RKAS Perubahan dan tetap dilindungi middleware `RkasPerubahanController`).
 - **SiLPA RKAS** (`silpa`, `kinerja_silpa` pada `rkas`): mendukung **Tahap 1** maupun **Tahap 2**.
 - **Filter Bulan**: `Semua` (seluruh bulan dalam tahap aktif) atau salah satu dari 6 bulan pada tahap aktif. Pergantian Tahap mereset Bulan ke `Semua`.
 
@@ -57,6 +57,7 @@ Dikelola terpusat pada `App\Services\RkasPaymentDetailService`:
    - Jika `nomor_rekening` dan `nama_penerima` keduanya kosong, baris dimasukkan ke grup khusus `Belum Diisi / Tanpa Rekening` (`key = '__unassigned__'`, `is_unassigned = true`).
    - Selain itu, baris digabungkan menurut kunci ternormalisasi `(nomor_rekening tanpa spasi/strip lowercase, nama_penerima spasi tunggal lowercase)`.
    - Urutan default: penerima yang sudah terisi diurutkan berdasarkan `penghasilan` terbesar (tie-breaker nama penerima A–Z), dan grup `Belum Diisi / Tanpa Rekening` selalu ditempatkan di urutan paling bawah.
+   - Pengguna juga dapat mengurutkan kolom `Rekening`, `Nama`, `Penghasilan`, `Pajak`, dan `Diterima Bersih` (dengan grup `Belum Diisi / Tanpa Rekening` tetap berada di baris paling bawah).
 4. **Kolom Tabel Utama**:
    - `Nomor`
    - `Rekening` (menampilkan nomor rekening + badge `Bank`)
