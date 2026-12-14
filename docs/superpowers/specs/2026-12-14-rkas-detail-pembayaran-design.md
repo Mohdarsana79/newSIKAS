@@ -52,9 +52,10 @@ Dikelola terpusat pada `App\Services\RkasPaymentDetailService`:
    - `pajak` = `pot_ppn + pot_pph23 + pot_pph21`
    - `diterima` (Neto) = `penghasilan - pajak`
    - `uraian` item mengikuti mode tampilan (`uraian_gabungan` bila ada, lalu `uraian_arkas` saat mode ARKAS aktif, atau `uraian`).
-3. **Pengelompokan Penerima & Rekening**:
+3. **Pengelompokan & Resolusi Penerima / Rekening**:
    - Nilai `nomor_rekening`, `nama_penerima`, `bank`, `jabatan` di-trim dan nilai `'-'` dianggap kosong.
-   - Jika `nomor_rekening` dan `nama_penerima` keduanya kosong, baris dimasukkan ke grup khusus `Belum Diisi / Tanpa Rekening` (`key = '__unassigned__'`, `is_unassigned = true`).
+   - Bila baris RKAS Perubahan belum memiliki nama dan nomor rekening secara langsung (misalnya hasil `salinDariRkas` atau perubahan hanya pada sebagian bulan), identitas penerima diwariskan mengikuti urutan prioritas paritas `TabRincianPencairan`: (1) grup `uraian_gabungan` pada tabel & tahap aktif, (2) baris `rkas` Murni yang cocok pada bulan sama, tahap sama, atau lintas bulan (pencocokan eksak harga satuan lebih dulu, lalu longgar pada `kode_rekening_id + uraian`), (3) bulan lain dari item yang sama di tabel aktif. Nilai bruto (`penghasilan`) dan pajak tetap dibaca strictly dari baris tabel aktif.
+   - Jika setelah fallback `nomor_rekening` dan `nama_penerima` keduanya tetap kosong, baris dimasukkan ke grup khusus `Belum Diisi / Tanpa Rekening` (`key = '__unassigned__'`, `is_unassigned = true`).
    - Selain itu, baris digabungkan menurut kunci ternormalisasi `(nomor_rekening tanpa spasi/strip lowercase, nama_penerima spasi tunggal lowercase)`.
    - Urutan default: penerima yang sudah terisi diurutkan berdasarkan `penghasilan` terbesar (tie-breaker nama penerima A–Z), dan grup `Belum Diisi / Tanpa Rekening` selalu ditempatkan di urutan paling bawah.
    - Pengguna juga dapat mengurutkan kolom `Rekening`, `Nama`, `Penghasilan`, `Pajak`, dan `Diterima Bersih` (dengan grup `Belum Diisi / Tanpa Rekening` tetap berada di baris paling bawah).
