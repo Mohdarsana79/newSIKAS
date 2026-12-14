@@ -143,7 +143,7 @@ PENYEBAB SELISIH:
 LANGKAH REMEDIASI BERTAHAP:
 ${steps || 'Tidak ada tindakan diperlukan.'}
 
-Dibuat otomatis oleh SIKAS AI DeepSeek Suite`;
+Dibuat otomatis oleh SIKAS AI Suite`;
 
         navigator.clipboard.writeText(text);
         setCopied(true);
@@ -273,7 +273,7 @@ Dibuat otomatis oleh SIKAS AI DeepSeek Suite`;
                                         </h3>
                                         <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pastel-lavender px-2 py-0.5 text-[10px] font-extrabold text-brand-700 dark:bg-brand-500/20 dark:text-brand-300">
                                             <Sparkles className="h-2.5 w-2.5" />
-                                            DeepSeek-V3
+                                            {aiAnalysis?.provider_label || 'SIKAS AI Engine'}
                                         </span>
                                     </div>
                                     <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
@@ -327,7 +327,7 @@ Dibuat otomatis oleh SIKAS AI DeepSeek Suite`;
                                         Memindai Database ARKAS &amp; Menghitung Diff...
                                     </h4>
                                     <p className="mt-1 max-w-sm text-[11.5px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
-                                        DeepSeek-V3 sedang memverifikasi integritas pagu RKAS, status tutup buku 12 bulan, dan mendeteksi risiko penimpaan data.
+                                        Mesin AI sedang memverifikasi integritas pagu RKAS, status tutup buku 12 bulan, dan mendeteksi risiko penimpaan data.
                                     </p>
                                     <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
                                         {['SQLCipher ARKAS', 'Pagu RKAS', 'BKU 12 Bulan'].map((step) => (

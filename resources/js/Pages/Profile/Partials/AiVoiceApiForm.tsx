@@ -357,6 +357,9 @@ export default function AiVoiceApiForm({ className = '' }: { className?: string 
                                 autoComplete="off"
                             />
                             <InputError message={errors.gemini_api_key} className="mt-1.5" />
+                            <p className="mt-1.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                                Kunci API Gemini ini juga dipakai bersama untuk fitur Gemini LLM di kartu Konfigurasi Provider AI.
+                            </p>
 
                             <div className="mt-3 flex flex-wrap items-center gap-2">
                                 <SecondaryButton

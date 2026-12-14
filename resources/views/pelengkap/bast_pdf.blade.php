@@ -107,7 +107,7 @@
 
         .signature-table td {
             width: 50%;
-            vertical-align: bottom;
+            vertical-align: top;
             text-align: center;
         }
 
@@ -134,7 +134,11 @@
     <div class="subtitle">Nomor: {{ $bast->nomor_bast ?? '_______________________' }}</div>
 
     <div class="content">
-        <p>Pada hari ini, ________________ tanggal ________________ bulan ________________ tahun ________________, yang bertanda tangan di bawah ini:</p>
+        @if(! empty($kosongkanTanggal))
+            <p>Pada hari ini, ________________ tanggal ________________ bulan ________________ tahun ________________, yang bertanda tangan di bawah ini:</p>
+        @else
+            <p>Pada hari ini, <strong>{{ $hariBast }}</strong> tanggal <strong>{{ $tanggalTerbilang }}</strong> bulan <strong>{{ $bulanBast }}</strong> tahun <strong>{{ $tahunTerbilang }}</strong>, yang bertanda tangan di bawah ini:</p>
+        @endif
 
         <p><strong>1. PIHAK PERTAMA (Yang Menyerahkan)</strong></p>
         <table class="identity-table">
@@ -244,15 +248,30 @@
         <div class="signature-area">
             <table class="signature-table">
                 <tr>
-                    <td style="font-weight: bold;">
-                        PIHAK PERTAMA
-                        <div style="height: 48px;"></div>
-                        _________________________ 
+                    <td>
+                        <div style="font-weight: bold;">PIHAK PERTAMA</div>
+                        <div style="height: 56px;"></div>
+                        @if(! empty($kosongkanTtd))
+                            <div style="font-weight: bold;">_________________________</div>
+                        @else
+                            <div style="font-weight: bold; text-decoration: underline;">
+                                {{ $ttdPihakPertamaNama !== '' ? $ttdPihakPertamaNama : '_________________________' }}
+                            </div>
+                        @endif
                     </td>
-                    <td style="font-weight: bold;">
-                        PIHAK KEDUA
-                        <div style="height: 48px;"></div>
-                        _________________________ 
+                    <td>
+                        <div style="font-weight: bold;">PIHAK KEDUA</div>
+                        <div style="height: 56px;"></div>
+                        @if(! empty($kosongkanTtd))
+                            <div style="font-weight: bold;">_________________________</div>
+                        @else
+                            <div style="font-weight: bold; text-decoration: underline;">
+                                {{ $ttdPihakKeduaNama !== '' ? $ttdPihakKeduaNama : '_________________________' }}
+                            </div>
+                            @if(! empty($ttdPihakKeduaNip))
+                                <div style="margin-top: 2px;">{{ $ttdPihakKeduaNip }}</div>
+                            @endif
+                        @endif
                     </td>
                 </tr>
             </table>

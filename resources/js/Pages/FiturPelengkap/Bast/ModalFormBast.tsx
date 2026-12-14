@@ -73,11 +73,14 @@ export default function ModalFormBast({
         bku_id: '',
         nomor_bast: '',
         tanggal_bast: '',
+        kosongkan_tanggal_pdf: false,
+        kosongkan_ttd_pdf: false,
         pihak_pertama_nama: '',
         pihak_pertama_jabatan: '',
         pihak_pertama_instansi: '',
         pihak_pertama_alamat: '',
         pihak_kedua_nama: '',
+        pihak_kedua_nip: '',
         pihak_kedua_jabatan: '',
         pihak_kedua_instansi: '',
         pihak_kedua_alamat: '',
@@ -97,11 +100,14 @@ export default function ModalFormBast({
                     bku_id: bkuFk || '',
                     nomor_bast: editData.nomor_bast || '',
                     tanggal_bast: editData.tanggal_bast_raw || editData.tanggal || '',
+                    kosongkan_tanggal_pdf: Boolean(editData.kosongkan_tanggal_pdf),
+                    kosongkan_ttd_pdf: Boolean(editData.kosongkan_ttd_pdf),
                     pihak_pertama_nama: editData.pihak_pertama_nama || '',
                     pihak_pertama_jabatan: editData.pihak_pertama_jabatan || '',
                     pihak_pertama_instansi: editData.pihak_pertama_instansi || '',
                     pihak_pertama_alamat: editData.pihak_pertama_alamat || '',
                     pihak_kedua_nama: editData.pihak_kedua_nama || '',
+                    pihak_kedua_nip: editData.pihak_kedua_nip || '',
                     pihak_kedua_jabatan: editData.pihak_kedua_jabatan || '',
                     pihak_kedua_instansi: editData.pihak_kedua_instansi || '',
                     pihak_kedua_alamat: editData.pihak_kedua_alamat || '',
@@ -118,11 +124,14 @@ export default function ModalFormBast({
                     bku_id: '',
                     nomor_bast: '',
                     tanggal_bast: '',
+                    kosongkan_tanggal_pdf: false,
+                    kosongkan_ttd_pdf: false,
                     pihak_pertama_nama: '',
                     pihak_pertama_jabatan: 'Pimpinan',
                     pihak_pertama_instansi: '',
                     pihak_pertama_alamat: '',
                     pihak_kedua_nama: '',
+                    pihak_kedua_nip: '',
                     pihak_kedua_jabatan: 'Kepala Sekolah',
                     pihak_kedua_instansi: 'Sekolah',
                     pihak_kedua_alamat: '',
@@ -182,6 +191,7 @@ export default function ModalFormBast({
                 pihak_pertama_instansi: selected.pihak_pertama_instansi,
                 pihak_pertama_alamat: selected.pihak_pertama_alamat,
                 pihak_kedua_nama: selected.pihak_kedua_nama,
+                pihak_kedua_nip: selected.pihak_kedua_nip || '',
                 pihak_kedua_instansi: selected.pihak_kedua_instansi,
                 pihak_kedua_alamat: selected.pihak_kedua_alamat,
             }));
@@ -408,6 +418,56 @@ export default function ModalFormBast({
                                         />
                                     </div>
                                 </div>
+
+                                <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
+                                    <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-3 transition hover:border-brand-300 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-lime-400/40">
+                                        <input
+                                            type="checkbox"
+                                            checked={data.kosongkan_tanggal_pdf}
+                                            onChange={(e) =>
+                                                setData((prev) => ({
+                                                    ...prev,
+                                                    kosongkan_tanggal_pdf: e.target.checked,
+                                                }))
+                                            }
+                                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20 dark:bg-white/5"
+                                        />
+                                        <div className="min-w-0">
+                                            <span className="block text-[12px] font-bold text-slate-800 dark:text-white">
+                                                Kosongkan hari, tanggal, bulan, dan tahun untuk ditulis tangan
+                                            </span>
+                                            <span className="mt-0.5 block text-[10.5px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
+                                                {data.kosongkan_tanggal_pdf
+                                                    ? 'Pada PDF & Preview akan tampil garis kosong (________________) sehingga dapat ditulis tangan setelah dicetak.'
+                                                    : 'Sistem otomatis mengisi hari, tanggal, bulan, dan tahun dalam ejaan terbilang sesuai Tanggal BAST.'}
+                                            </span>
+                                        </div>
+                                    </label>
+
+                                    <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-slate-200/80 bg-white/90 px-3.5 py-3 transition hover:border-brand-300 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-lime-400/40">
+                                        <input
+                                            type="checkbox"
+                                            checked={data.kosongkan_ttd_pdf}
+                                            onChange={(e) =>
+                                                setData((prev) => ({
+                                                    ...prev,
+                                                    kosongkan_ttd_pdf: e.target.checked,
+                                                }))
+                                            }
+                                            className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20 dark:bg-white/5"
+                                        />
+                                        <div className="min-w-0">
+                                            <span className="block text-[12px] font-bold text-slate-800 dark:text-white">
+                                                Kosongkan kolom tanda tangan (TTD) untuk ditulis tangan
+                                            </span>
+                                            <span className="mt-0.5 block text-[10.5px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
+                                                {data.kosongkan_ttd_pdf
+                                                    ? 'Pada kolom TTD PIHAK PERTAMA dan PIHAK KEDUA hanya tampil garis kosong (_________________________).'
+                                                    : 'Sistem otomatis mengisi nama PIHAK PERTAMA serta nama dan NIP PIHAK KEDUA pada kolom TTD.'}
+                                            </span>
+                                        </div>
+                                    </label>
+                                </div>
                             </div>
 
                             {/* Pihak Pertama & Kedua */}
@@ -477,6 +537,16 @@ export default function ModalFormBast({
                                                 type="text"
                                                 value={data.pihak_kedua_nama}
                                                 onChange={(e) => setData({ ...data, pihak_kedua_nama: e.target.value })}
+                                                className="mt-1.5"
+                                            />
+                                        </div>
+                                        <div>
+                                            <InputLabel>NIP / Identitas (Opsional)</InputLabel>
+                                            <TextInput
+                                                type="text"
+                                                value={data.pihak_kedua_nip}
+                                                onChange={(e) => setData({ ...data, pihak_kedua_nip: e.target.value })}
+                                                placeholder="Otomatis dari Kepala Sekolah (kosongkan jika tidak ada)"
                                                 className="mt-1.5"
                                             />
                                         </div>

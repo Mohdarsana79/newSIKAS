@@ -9,7 +9,8 @@ use App\Models\PbdRaporRecommendation;
 use App\Models\PbdRkjpItem;
 use App\Models\RefBarang;
 use App\Models\RefSatuan;
-use App\Services\Ai\DeepSeekService;
+use App\Models\User;
+use App\Services\Ai\AiLlmService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -17,7 +18,7 @@ use Illuminate\Support\Facades\Log;
 class PbdAiPlannerService
 {
     public function __construct(
-        protected DeepSeekService $deepSeek,
+        protected AiLlmService $aiLlm,
     ) {}
 
     /**
@@ -25,7 +26,7 @@ class PbdAiPlannerService
      *
      * @return array{success: bool, data?: array<string, mixed>, message?: string}
      */
-    public function analyzeRapor(string $apiKey, PbdPlan $plan): array
+    public function analyzeRapor(User $user, PbdPlan $plan): array
     {
         $indicators = $plan->indicators()->get();
         $recommendations = $plan->recommendations()
@@ -97,7 +98,7 @@ PROMPT;
             ."INDIKATOR UTAMA CAPAIAN BAIK (HIJAU):\n".($baikLines ?: '- Tidak ada')."\n\n"
             ."REKOMENDASI PRIORITAS KEMENDIKDASMEN (2.2):\n".($rekomLines ?: '- Tidak tersedia');
 
-        $res = $this->deepSeek->callChat($apiKey, [
+        $res = $this->aiLlm->callChatForUser($user, [
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user', 'content' => $userPrompt],
         ], [
@@ -154,7 +155,7 @@ PROMPT;
      * @param  array{focus?: string, max_items?: int, catatan_sekolah?: string}  $options
      * @return array{success: bool, items?: array<int, array<string, mixed>>, message?: string}
      */
-    public function suggestRkjpDraft(string $apiKey, PbdPlan $plan, array $options = []): array
+    public function suggestRkjpDraft(User $user, PbdPlan $plan, array $options = []): array
     {
         $focus = in_array(($options['focus'] ?? ''), ['kurang', 'kurang_sedang', 'semua'], true)
             ? $options['focus']
@@ -256,7 +257,7 @@ PROMPT;
             .($catatanSekolah !== '' ? "Catatan Khusus Sekolah: {$catatanSekolah}\n" : '')
             ."\nDATA REKOMENDASI & INDIKATOR RAPOR:\n{$contextBlock}";
 
-        $res = $this->deepSeek->callChat($apiKey, [
+        $res = $this->aiLlm->callChatForUser($user, [
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user', 'content' => $userPrompt],
         ], [
@@ -336,7 +337,7 @@ PROMPT;
      * @param  array{catatan_anggaran?: string}  $options
      * @return array{success: bool, items?: array<int, array<string, mixed>>, total_estimasi?: float, message?: string}
      */
-    public function suggestArkasDraft(string $apiKey, PbdPlan $plan, array $rkjpItemIds = [], array $options = []): array
+    public function suggestArkasDraft(User $user, PbdPlan $plan, array $rkjpItemIds = [], array $options = []): array
     {
         $query = $plan->rkjpItems()
             ->with('recommendation')
@@ -448,7 +449,7 @@ PROMPT;
             .($sshCatalogBlock !== '' ? "KATALOG SSH ARKAS RESMI (GUNAKAN SEBAGAI ACUAN URAIAN ARKAS, KODE REKENING & BATAS ATAS):\n{$sshCatalogBlock}\n\n" : '')
             .($kodeRefBlock !== '' ? "REFERENSI KODE KEGIATAN ARKAS:\n{$kodeRefBlock}" : '');
 
-        $res = $this->deepSeek->callChat($apiKey, [
+        $res = $this->aiLlm->callChatForUser($user, [
             ['role' => 'system', 'content' => $systemPrompt],
             ['role' => 'user', 'content' => $userPrompt],
         ], [

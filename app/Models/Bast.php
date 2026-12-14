@@ -13,6 +13,8 @@ class Bast extends Model
 
     protected $casts = [
         'custom_variables' => 'array',
+        'kosongkan_tanggal_pdf' => 'boolean',
+        'kosongkan_ttd_pdf' => 'boolean',
     ];
 
     public function sekolah()

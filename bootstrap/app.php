@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\ExternalStorageNotReadyException;
+use App\Http\Middleware\BlockScraperBots;
 use App\Http\Middleware\CheckNpsnLicense;
 use App\Http\Middleware\DetectVariant;
 use App\Http\Middleware\EnforceModulePermissions;
@@ -8,6 +9,7 @@ use App\Http\Middleware\EnsureRole;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RecordUserActivity;
 use App\Http\Middleware\ResolveViteHotAssetMode;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -23,6 +25,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->web(prepend: [
+            BlockScraperBots::class,
             ResolveViteHotAssetMode::class,
         ]);
 
@@ -32,6 +35,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
             CheckNpsnLicense::class,
             RecordUserActivity::class,
             EnforceModulePermissions::class,
+            SecurityHeaders::class,
         ]);
 
         $middleware->alias([

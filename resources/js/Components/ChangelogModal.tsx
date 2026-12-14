@@ -19,12 +19,14 @@ import {
     Image,
     Layers,
     LayoutGrid,
+    Lock,
     Megaphone,
     MessageSquarePlus,
     Moon,
     Printer,
     Receipt,
     Search,
+    ShieldCheck,
     Smartphone,
     Sparkles,
     Upload,
@@ -52,6 +54,46 @@ interface ChangelogEntry {
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     // Pembaruan Fitur (Terbaru di paling atas)
     {
+        id: 'multi-provider-ai',
+        kind: 'update',
+        tag: 'AI & Profil',
+        title: 'Multi-Provider AI (DeepSeek, Google Gemini & 9router / AI Lokal)',
+        description:
+            'Kini Anda dapat memilih penyedia AI antara DeepSeek, Google Gemini (menggunakan Gemini API Key yang sama dengan Suara TTS), atau 9router / AI Lokal (Ollama, LM Studio, dan endpoint OpenAI-compatible) pada Pengaturan Profil—lengkap dengan provider cadangan (fallback), pewarisan otomatis konfigurasi Bendahara, serta tombol Uji Model langsung.',
+        icon: Sparkles,
+        isNew: true,
+    },
+    {
+        id: 'keamanan-sistem',
+        kind: 'update',
+        tag: 'Keamanan',
+        title: 'Peningkatan Keamanan Sistem & Perlindungan Anti AI Robot',
+        description:
+            'Peningkatan sistem keamanan dari serangan dan pencegahan AI robot.',
+        icon: ShieldCheck,
+        isNew: true,
+    },
+    {
+        id: 'penerbitan-cek-tabungan',
+        kind: 'update',
+        tag: 'Rekapitulasi',
+        title: 'Pencatatan Penerbitan Cek Tabungan (5 Varian)',
+        description:
+            'Penambahan tombol & modal Penerbitan Cek opsional per tahun anggaran di halaman Rekapitulasi lintas 5 varian dengan input multi-card (Mutasi Debit & Mutasi Kredit) yang otomatis tercatat ke BKP Bank, BKP Umum, perhitungan saldo berjalan, serta ekspor PDF, Excel, dan Word.',
+        icon: Wallet,
+        isNew: true,
+    },
+    {
+        id: 'tambah-kegiatan-2-bku',
+        kind: 'update',
+        tag: 'BKU',
+        title: 'Tambah Kegiatan Belanja pada Nomor Nota yang Sama',
+        description:
+            'Penambahan tombol "+ Tambah Kegiatan" pada BKU untuk mencatat lebih dari satu kegiatan belanja dalam Nomor Nota yang sama, lengkap dengan mode edit terpadu, perhitungan pajak terintegrasi per kegiatan, serta pencegahan duplikasi kombinasi Nota + Kegiatan + Rekening.',
+        icon: Wallet,
+        isNew: true,
+    },
+    {
         id: 'sppd-dan-kwitansi-perjis',
         kind: 'update',
         tag: 'Pelengkap',
@@ -59,7 +101,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Modul baru SPPD (Poin 1–10 & Lembar Visum) dan Kwitansi Perjis lintas 5 varian bergaya Neo-Bento dengan perhitungan biaya & terbilang otomatis, pilihan transaksi BKU berbentuk tabel, format Rupiah, Custom Template Word (.docx), serta pengaturan ukuran kertas & font saat unduh PDF satuan maupun unduh semua.',
         icon: Receipt,
-        isNew: true,
     },
     {
         id: 'penerimaan-dana-lainnya',
@@ -69,7 +110,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Opsi baru pada modal Daftar Penerimaan Dana lintas 5 varian untuk mencatat dana lainnya yang tidak diketahui asalnya dan telah dikembalikan ke kas bank (uraian bebas, tanggal dana, nominal Rupiah). Otomatis tercatat di BKU, BKP Bank, dan BKP Umum tanpa mengganggu pemenuhan pagu Tahap 1/Tahap 2.',
         icon: Wallet,
-        isNew: true,
     },
     {
         id: 'bosda-revisi-skema',
@@ -79,7 +119,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'BOSDA kini memakai 1 dokumen RKAS per tahun (tanpa RKAS Perubahan & tanpa SiLPA/Saldo Awal), perencanaan fleksibel 12 bulan tanpa kuncian 50%/50%, tidak memblokir BKU Juli–Desember meski Tahap 1 cair di semester II, serta batas periode laporan SPMTH/SPTJ/SP2B/LPH dinamis mengikuti tanggal terima Tahap 2.',
         icon: Layers,
-        isNew: true,
     },
     {
         id: 'pbd-arkas-module',
@@ -335,6 +374,36 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     },
     // Perbaikan & Optimasi (Terbaru di paling atas)
     {
+        id: 'fix-keamanan-2fa-otp-sanitasi',
+        kind: 'fix',
+        tag: 'Keamanan',
+        title: 'Penguatan Keamanan 2FA, Reset Sandi OTP & Sanitasi Dokumen',
+        description:
+            'Kode keamanan login 2FA kini disimpan aman dalam bentuk hash satu arah dengan pembatasan percobaan gagal (anti brute-force), penguatan OTP reset kata sandi (hash token, batas salah 5x, dan kebijakan kata sandi kuat), sanitasi XSS laporan AI RKAS & unggahan logo SVG Kop Surat, proteksi Zip Slip & allowlist biner restore backup, penjagaan injeksi konfigurasi .env, serta isolasi varian pada ekspor PDF Audit BKU.',
+        icon: Lock,
+        isNew: true,
+    },
+    {
+        id: 'fix-ai-model-tidak-tersedia',
+        kind: 'fix',
+        tag: 'AI',
+        title: 'Penanganan Error Model AI Tidak Tersedia (9router & Provider AI)',
+        description:
+            'Mengganti pesan error teknis HTTP 503/404 menjadi panduan berbahasa Indonesia yang jelas ketika model AI sudah tidak tersedia atau tidak ditemukan, lengkap dengan pintasan menuju Pengaturan AI dari Copilot Drawer.',
+        icon: AlertCircle,
+        isNew: true,
+    },
+    {
+        id: 'fix-bast',
+        kind: 'fix',
+        tag: 'BAST',
+        title: 'Opsi Tulis Tangan Tanggal & Kolom TTD serta NIP Pihak Kedua BAST',
+        description:
+            'Menambahkan opsi "Kosongkan hari, tanggal, bulan, & tahun (tulis tangan)" dan "Kosongkan kolom tanda tangan / TTD (tulis tangan)" pada cetak BAST lintas 5 varian (selaras ke Template Word kustom), serta kolom NIP/Identitas Pihak Kedua otomatis dari Kepala Sekolah.',
+        icon: FileCheck2,
+        isNew: true,
+    },
+    {
         id: 'fix-backup-database-rsv',
         kind: 'fix',
         tag: 'Backup',
@@ -342,7 +411,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Mengubah kontainer arsip backup database manual dan auto-backup menjadi format biner khusus .rsv agar ekstensi berkas tidak berubah menjadi .zip saat dikirim lewat WhatsApp, sambil tetap kompatibel untuk restore berkas backup lama.',
         icon: HardDrive,
-        isNew: true,
     },
     {
         id: 'fix-bku-edit-validasi-volume',
@@ -352,7 +420,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Memperbaiki perhitungan kuota volume FIFO pada modal Edit Pembelanjaan BKU agar pengubahan Nomor Nota atau rincian belanja tidak lagi keliru memblokir simpan dengan peringatan "Jumlah melebihi volume yang tersedia!".',
         icon: CheckCircle2,
-        isNew: true,
     },
     {
         id: 'fix-fullscreen-modal-zoom-height',
@@ -511,7 +578,7 @@ function ChangelogBentoCard({ entry }: { entry: ChangelogEntry }) {
 
 export default function ChangelogModal() {
     const { flash, systemUpdate } = usePage<PageProps<{ flash?: { show_changelog?: boolean } }>>().props;
-    const currentVersion = systemUpdate?.currentVersion || '2026.36';
+    const currentVersion = systemUpdate?.currentVersion || '2026.37';
     const [isOpen, setIsOpen] = useState(false);
     const [activeTab, setActiveTab] = useState<ChangelogTab>('all');
     const [searchQuery, setSearchQuery] = useState('');

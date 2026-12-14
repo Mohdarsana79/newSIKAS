@@ -67,9 +67,15 @@ class HandleInertiaRequests extends Middleware
                     ];
                 },
             ],
-            'systemUpdate' => fn () => app(SystemUpdaterService::class)->getSharedUpdateSummary(),
-            'arkasStatus' => fn () => app(ArkasEngineService::class)->getSharedStatusSummary(),
-            'externalStorage' => fn () => app(ExternalStorageService::class)->getSharedStatus(),
+            'systemUpdate' => fn () => $request->user()
+                ? app(SystemUpdaterService::class)->getSharedUpdateSummary()
+                : null,
+            'arkasStatus' => fn () => $request->user()
+                ? app(ArkasEngineService::class)->getSharedStatusSummary()
+                : null,
+            'externalStorage' => fn () => $request->user()
+                ? app(ExternalStorageService::class)->getSharedStatus()
+                : null,
             'sekolah' => function () {
                 try {
                     if (! Schema::hasTable('sekolahs')) {

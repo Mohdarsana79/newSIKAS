@@ -353,7 +353,7 @@ export function PbdAiStatusBanners({
                 <div className="flex items-center gap-2.5 rounded-2xl border border-amber-300/70 bg-pastel-amber/75 px-3.5 py-2.5 text-[12px] font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
                     <AlertTriangle className="h-4 w-4 shrink-0" />
                     <span>
-                        API Key DeepSeek belum diatur. Silakan atur terlebih dahulu di{' '}
+                        Provider AI belum diatur. Silakan atur terlebih dahulu di{' '}
                         <Link href={route('profile.edit')} className="font-extrabold underline">
                             Profil Akun
                         </Link>

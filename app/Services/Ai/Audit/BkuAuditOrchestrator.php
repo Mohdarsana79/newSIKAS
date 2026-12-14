@@ -6,6 +6,8 @@ use App\Config\VariantConfig;
 use App\Models\BkuAuditLog;
 use App\Models\SekolahProfile;
 use App\Models\User;
+use App\Services\Ai\AiLlmService;
+use App\Services\Ai\AiProviderResolver;
 use App\Services\Ai\Audit\Scanners\BhmAuditScanner;
 use App\Services\Ai\Audit\Scanners\BhpAuditScanner;
 use App\Services\Ai\Audit\Scanners\BkpBaAuditScanner;
@@ -28,12 +30,22 @@ class BkuAuditOrchestrator
 
     protected BukuKasService $bukuKasService;
 
+    protected AiLlmService $aiLlmService;
+
+    protected AiProviderResolver $aiProviderResolver;
+
     protected array $scanners = [];
 
-    public function __construct(DeepSeekService $deepSeekService, BukuKasService $bukuKasService)
-    {
+    public function __construct(
+        DeepSeekService $deepSeekService,
+        BukuKasService $bukuKasService,
+        ?AiLlmService $aiLlmService = null,
+        ?AiProviderResolver $aiProviderResolver = null
+    ) {
         $this->deepSeekService = $deepSeekService;
         $this->bukuKasService = $bukuKasService;
+        $this->aiLlmService = $aiLlmService ?? app(AiLlmService::class);
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
 
         // Inisialisasi scanner registry untuk 11 tab
         $this->scanners = [
@@ -181,23 +193,23 @@ class BkuAuditOrchestrator
             $defaultSummary = "Berdasarkan hasil penelaahan audit forensik pada {$tabTitle} ({$periodeLabel}), ditemukan {$strRincian} yang memerlukan tindak lanjut perbaikan sebelum pemeriksaan BPK RI / Inspektorat Daerah. Skor kepatuhan ditetapkan secara deterministik sebesar {$deterministicScore} dari 100.";
         }
 
-        // 3. Periksa Kunci API DeepSeek Pengguna & Panggil AI Narrator
-        $apiKey = $user->deepseek_api_key;
+        // 3. Periksa Konfigurasi AI Pengguna & Panggil AI Narrator
+        $aiSummary = $this->aiProviderResolver->activeSummaryFor($user);
         $sekolah = SekolahProfile::first();
-        $model = $user->deepseek_model_reasoner ?: 'deepseek-reasoner';
 
         $finalScore = $deterministicScore; // SELALU TERKUNCI DARI SISTEM (ANTI-FLUKTUASI)
         $finalSummary = $defaultSummary;
         $finalFindings = $systemFindings;
         $reasoningTrace = null;
+        $providerUsed = null;
+        $modelUsed = 'deterministic-engine';
 
-        if (empty($apiKey)) {
-            $reasoningTrace = 'Hasil audit dihitung menggunakan mesin deterministik sistem internal (Kunci API DeepSeek belum dikonfigurasi).';
+        if (! $aiSummary['configured']) {
+            $reasoningTrace = 'Hasil audit dihitung menggunakan mesin deterministik sistem internal (Provider AI belum dikonfigurasi).';
         } else {
-            // Panggil DeepSeek Reasoner sebagai Auditor Narrator / Konsultan
-            $reasoningResult = $this->callDeepSeekReasoning(
-                $apiKey,
-                $model,
+            // Panggil AI Reasoner sebagai Auditor Narrator / Konsultan
+            $reasoningResult = $this->callAiReasoning(
+                $user,
                 $scanner,
                 $preScan,
                 $penganggaran,
@@ -210,6 +222,8 @@ class BkuAuditOrchestrator
             if ($reasoningResult['success']) {
                 $aiData = $reasoningResult['data'];
                 $reasoningTrace = $reasoningResult['reasoning_trace'] ?? null;
+                $providerUsed = $reasoningResult['provider_used'] ?? $aiSummary['provider'];
+                $modelUsed = $reasoningResult['model_used'] ?? ($aiSummary['reasoner_model'] ?: 'ai-reasoner');
 
                 // 1. Gunakan Executive Summary dari AI jika tersedia
                 if (! empty($aiData['executive_summary']) && is_string($aiData['executive_summary'])) {
@@ -273,7 +287,8 @@ class BkuAuditOrchestrator
                 'periode_label' => $periodeLabel,
                 'total_transaksi' => count($preScan['transactions'] ?? []),
                 'summary_financial' => $preScan['summary'] ?? [],
-                'model_used' => ! empty($apiKey) ? $model : 'deterministic-engine',
+                'provider_used' => $providerUsed,
+                'model_used' => $modelUsed,
                 'reasoning_trace' => $reasoningTrace,
             ],
         ]);
@@ -288,11 +303,10 @@ class BkuAuditOrchestrator
     }
 
     /**
-     * Memanggil DeepSeek Reasoning Engine dengan payload spesifik tab
+     * Memanggil AI Reasoning Engine dengan payload spesifik tab
      */
-    protected function callDeepSeekReasoning(
-        string $apiKey,
-        string $model,
+    protected function callAiReasoning(
+        User $user,
         TabAuditScannerInterface $scanner,
         array $preScan,
         $penganggaran,
@@ -330,13 +344,12 @@ class BkuAuditOrchestrator
             ['role' => 'user', 'content' => "Berikut data {$tabTitle} untuk diaudit forensik:\n".json_encode($userPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)],
         ];
 
-        $response = $this->deepSeekService->callReasoner($apiKey, $messages, [
-            'model' => $model,
+        $response = $this->aiLlmService->callReasonerForUser($user, $messages, [
             'timeout' => 90,
         ]);
 
         if (! $response['success']) {
-            Log::warning("DeepSeek call failed for tab {$tabTitle}: ".($response['message'] ?? ''));
+            Log::warning("AI audit call failed for tab {$tabTitle}: ".($response['message'] ?? ''));
 
             return [
                 'success' => false,
@@ -352,7 +365,7 @@ class BkuAuditOrchestrator
         $parsedJson = json_decode($rawContent, true);
 
         if (! is_array($parsedJson) || (! isset($parsedJson['executive_summary']) && ! isset($parsedJson['findings']) && ! isset($parsedJson['enriched_findings']))) {
-            Log::error("Failed to parse DeepSeek JSON for {$tabTitle}: ".$rawContent);
+            Log::error("Failed to parse AI audit JSON for {$tabTitle}: ".$rawContent);
 
             return [
                 'success' => false,
@@ -363,6 +376,8 @@ class BkuAuditOrchestrator
         return [
             'success' => true,
             'data' => $parsedJson,
+            'provider_used' => $response['provider_used'] ?? null,
+            'model_used' => $response['model_used'] ?? null,
             'reasoning_trace' => $response['reasoning_content'] ?? null,
         ];
     }

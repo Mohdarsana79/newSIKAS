@@ -22,6 +22,7 @@ import PrimaryButton from '@/Components/PrimaryButton';
 import SecondaryButton from '@/Components/SecondaryButton';
 import IconTile from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
+import type { AiLlmSummary } from '@/types';
 import { cn } from '@/lib/utils';
 
 interface Finding {
@@ -146,6 +147,7 @@ export default function BkuAuditModal({
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [selectedCategory, setSelectedCategory] = useState<string>('all');
     const [expandedFinding, setExpandedFinding] = useState<string | null>(null);
+    const [aiSummary, setAiSummary] = useState<AiLlmSummary | null>(null);
 
     const currentPeriodeKey =
         periodeType === 'bulanan'
@@ -165,7 +167,7 @@ export default function BkuAuditModal({
         `Menganalisis pencatatan dan formula pada ${tabTitle}...`,
         'Memeriksa kepatuhan regulasi perpajakan & dokumen pendukung...',
         'Menguji konsistensi buku pembantu dengan BKU & rekening koran...',
-        'Penalaran forensik model DeepSeek-R1 (Chain-of-Thought)...',
+        'Penalaran forensik AI Reasoning Engine (Chain-of-Thought)...',
         'Menyusun skor kepatuhan & matriks rekomendasi BPK...',
     ];
 
@@ -189,6 +191,7 @@ export default function BkuAuditModal({
 
                 if (isMounted && response.data.success) {
                     setAuditData(response.data.audit || null);
+                    setAiSummary(response.data.ai_summary || null);
                     setSelectedCategory('all');
                     setExpandedFinding(null);
                 }
@@ -248,7 +251,7 @@ export default function BkuAuditModal({
             console.error('Audit execution error:', error);
             setErrorMessage(
                 error.response?.data?.message ||
-                    'Terjadi kesalahan saat menghubungi server audit DeepSeek.'
+                    'Terjadi kesalahan saat menghubungi layanan audit AI.'
             );
         } finally {
             setLoading(false);
@@ -362,7 +365,13 @@ export default function BkuAuditModal({
                                 <h2 className="text-[16px] font-extrabold tracking-tight text-slate-900 dark:text-white">
                                     Pra-Audit Forensik AI
                                 </h2>
-                                <StatusBadge tone="violet">DEEPSEEK-R1</StatusBadge>
+                                <StatusBadge tone="violet">
+                                    {aiSummary?.configured
+                                        ? aiSummary.source === 'bendahara'
+                                            ? `Via Bendahara · ${aiSummary.label || 'AI'}`
+                                            : aiSummary.label || 'AI REASONER'
+                                        : 'AI REASONER'}
+                                </StatusBadge>
                             </div>
                             <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs font-medium text-slate-500 dark:text-slate-400">
                                 <BookOpen className="h-3.5 w-3.5 shrink-0 text-brand-500 dark:text-brand-300" />
@@ -436,10 +445,10 @@ export default function BkuAuditModal({
                             </div>
                             <div className="text-xs">
                                 <span className="font-extrabold text-amber-900 dark:text-amber-200">
-                                    Kunci API DeepSeek Pribadi Belum Dikonfigurasi
+                                    Provider AI Belum Dikonfigurasi
                                 </span>
                                 <p className="mt-0.5 leading-relaxed text-amber-800/90 dark:text-amber-200/80">
-                                    Audit saat ini berjalan dengan <strong>Mesin Analisis Deterministik Internal</strong>. Untuk mengaktifkan penalaran mendalam AI (DeepSeek-R1), masukkan API Key Anda pada menu Profil Pengguna.
+                                    Audit saat ini berjalan dengan <strong>Mesin Analisis Deterministik Internal</strong>. Untuk mengaktifkan penalaran mendalam AI, atur provider AI (DeepSeek, Gemini, atau 9router/Lokal) pada menu Profil Pengguna.
                                 </p>
                             </div>
                         </div>

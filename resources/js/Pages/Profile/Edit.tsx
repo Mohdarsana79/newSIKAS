@@ -6,7 +6,7 @@ import IconTile from '@/Components/ui/IconTile';
 import PageHeader from '@/Components/ui/PageHeader';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import useColorMode from '@/Hooks/useColorMode';
-import { PageProps } from '@/types';
+import { AiLlmConfig, PageProps } from '@/types';
 import { Head, Link } from '@inertiajs/react';
 import {
     Brain,
@@ -21,8 +21,8 @@ import {
     Volume2,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import AiLlmProviderForm from './Partials/AiLlmProviderForm';
 import AiVoiceApiForm from './Partials/AiVoiceApiForm';
-import DeepSeekApiForm from './Partials/DeepSeekApiForm';
 import ProfileHeroCard from './Partials/ProfileHeroCard';
 import SecurityCodeForm from './Partials/SecurityCodeForm';
 import UpdatePasswordForm from './Partials/UpdatePasswordForm';
@@ -39,6 +39,7 @@ export default function Edit({
     ttsProvider = 'browser',
     hasGeminiKey = false,
     hasOpenAiKey = false,
+    aiLlmConfig,
 }: PageProps<{
     mustVerifyEmail: boolean;
     status?: string;
@@ -46,7 +47,10 @@ export default function Edit({
     ttsProvider?: 'browser' | 'edge' | 'gemini' | 'openai';
     hasGeminiKey?: boolean;
     hasOpenAiKey?: boolean;
+    aiLlmConfig?: AiLlmConfig;
 }>) {
+    const hasAiConfigured = Boolean(aiLlmConfig?.isConfigured ?? hasDeepSeekKey);
+    const activeAiSummary = aiLlmConfig?.activeSummary;
     const isNeuralVoiceActive =
         ttsProvider === 'edge' ||
         (ttsProvider === 'gemini' && hasGeminiKey) ||
@@ -68,7 +72,7 @@ export default function Edit({
         Boolean(sekolah?.nama_sekolah),
         !mustVerifyEmail || Boolean(auth.user.email_verified_at),
         Boolean(securityEnabled),
-        Boolean(hasDeepSeekKey),
+        Boolean(hasAiConfigured),
     ];
     const readinessScore = Math.round(
         (readinessChecks.filter(Boolean).length / readinessChecks.length) * 100,
@@ -114,7 +118,7 @@ export default function Edit({
                     subtitle={
                         readinessScore === 100
                             ? 'Semua proteksi 2FA, AI Copilot, & profil sekolah aktif.'
-                            : 'Aktifkan kode keamanan 2FA & AI DeepSeek untuk skor maksimal.'
+                            : 'Aktifkan kode keamanan 2FA & Provider AI untuk skor maksimal.'
                     }
                     percentage={readinessScore}
                 />
@@ -157,11 +161,17 @@ export default function Edit({
                         index={3}
                         tone="violet"
                         icon={<Brain className="h-5 w-5" />}
-                        title="AI Copilot (DeepSeek)"
-                        subtitle={hasDeepSeekKey ? 'API Key tersimpan' : 'Atur kunci API DeepSeek'}
+                        title="AI Copilot & Audit (LLM)"
+                        subtitle={
+                            hasAiConfigured
+                                ? activeAiSummary?.source === 'bendahara'
+                                    ? `Mengikuti Bendahara (${activeAiSummary.label || 'AI'})`
+                                    : `${activeAiSummary?.label || 'Provider AI'} aktif`
+                                : 'Atur DeepSeek, Gemini, atau 9router'
+                        }
                         badge={
-                            <StatusBadge tone={hasDeepSeekKey ? 'violet' : 'neutral'} dot={false}>
-                                {hasDeepSeekKey ? 'Terhubung' : 'Opsional'}
+                            <StatusBadge tone={hasAiConfigured ? 'violet' : 'neutral'} dot={false}>
+                                {hasAiConfigured ? 'Terhubung' : 'Opsional'}
                             </StatusBadge>
                         }
                         onClick={() => setActiveSheet('deepseek')}
@@ -242,10 +252,10 @@ export default function Edit({
                 <BottomSheet
                     open={activeSheet === 'deepseek'}
                     onClose={() => setActiveSheet(null)}
-                    title="Konfigurasi AI DeepSeek"
-                    subtitle="Aktifkan asisten cerdas SIKAS AI Copilot"
+                    title="Konfigurasi Provider AI (LLM)"
+                    subtitle="DeepSeek, Google Gemini, atau 9router / AI Lokal"
                 >
-                    <DeepSeekApiForm />
+                    <AiLlmProviderForm />
                 </BottomSheet>
 
                 <BottomSheet
@@ -278,7 +288,7 @@ export default function Edit({
                             Akun
                         </StatusBadge>
                     }
-                    subtitle="Kelola biodata, kata sandi, konfigurasi AI DeepSeek, dan keamanan akun pribadi Anda di satu tempat."
+                    subtitle="Kelola biodata, kata sandi, konfigurasi provider AI, dan keamanan akun pribadi Anda di satu tempat."
                 />
 
                 {/* Baris 1: Hero Identitas Pengguna + 3 Status Ringkas */}
@@ -286,7 +296,8 @@ export default function Edit({
                     <ProfileHeroCard
                         user={auth.user}
                         sekolah={sekolah}
-                        hasDeepSeekKey={Boolean(hasDeepSeekKey)}
+                        hasAiConfigured={hasAiConfigured}
+                        aiSummary={activeAiSummary}
                         isSecurityCodeEnabled={securityEnabled}
                         mustVerifyEmail={mustVerifyEmail}
                     />
@@ -312,13 +323,13 @@ export default function Edit({
                     </div>
                 </div>
 
-                {/* Baris 3: Bento Grid Asimetris 7:5 — Konfigurasi AI DeepSeek & Keamanan Akun */}
+                {/* Baris 3: Bento Grid Asimetris 7:5 — Konfigurasi Provider AI & Keamanan Akun */}
                 <div className="grid grid-cols-1 items-stretch gap-4 xl:grid-cols-12">
                     <div
                         className="animate-rise xl:col-span-7"
                         style={{ animationDelay: '170ms' }}
                     >
-                        <DeepSeekApiForm />
+                        <AiLlmProviderForm />
                     </div>
 
                     <div

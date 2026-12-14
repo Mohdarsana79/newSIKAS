@@ -12,6 +12,7 @@ import {
     TrendingUp,
     ShieldCheck
 } from 'lucide-react';
+import { extractPlainTextFromAiHtml, sanitizeAiReportHtml } from '@/Utils/sanitizeAiReportHtml';
 import { useEffect, useRef, useState } from 'react';
 
 interface RkasAiReviewModalProps {
@@ -31,7 +32,7 @@ export default function RkasAiReviewModal({
 }: RkasAiReviewModalProps) {
     const [loading, setLoading] = useState(false);
     const [analysis, setAnalysis] = useState<string | null>(null);
-    const [summary, setSummary] = useState<any>(null);
+    const [providerLabel, setProviderLabel] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
     const contentRef = useRef<HTMLDivElement>(null);
@@ -47,12 +48,18 @@ export default function RkasAiReviewModal({
 
             if (res.data.success) {
                 setAnalysis(res.data.analysis);
-                setSummary(res.data.summary);
+                setProviderLabel(res.data.provider_label || null);
             } else {
                 setError(res.data.message || 'Gagal memproses telaah anggaran.');
             }
-        } catch (err: any) {
-            setError(err.response?.data?.message || err.message || 'Terjadi kesalahan saat memanggil AI.');
+        } catch (err: unknown) {
+            if (axios.isAxiosError<{ message?: string }>(err)) {
+                setError(err.response?.data?.message || err.message || 'Terjadi kesalahan saat memanggil AI.');
+            } else if (err instanceof Error) {
+                setError(err.message);
+            } else {
+                setError('Terjadi kesalahan saat memanggil AI.');
+            }
         } finally {
             setLoading(false);
         }
@@ -84,23 +91,31 @@ export default function RkasAiReviewModal({
         };
     }, [show]);
 
-    const cleanHtml = (raw: string | null) => {
-        if (!raw) return '';
-        return raw
-            .replace(/^```(?:html)?\s*/i, '')
-            .replace(/\s*```$/i, '')
-            .trim();
-    };
+    const safeAnalysisHtml = sanitizeAiReportHtml(analysis);
 
-    const handleCopy = () => {
+    const handleCopy = async () => {
         if (!analysis) return;
-        const tempDiv = document.createElement('div');
-        tempDiv.innerHTML = cleanHtml(analysis);
-        const textContent = tempDiv.innerText || tempDiv.textContent || '';
-        
-        navigator.clipboard.writeText(textContent);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2500);
+        const textContent = extractPlainTextFromAiHtml(analysis);
+
+        try {
+            if (navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(textContent);
+            } else {
+                const textarea = document.createElement('textarea');
+                textarea.value = textContent;
+                textarea.setAttribute('readonly', '');
+                textarea.style.position = 'fixed';
+                textarea.style.opacity = '0';
+                document.body.appendChild(textarea);
+                textarea.select();
+                document.execCommand('copy');
+                document.body.removeChild(textarea);
+            }
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2500);
+        } catch {
+            // Abaikan bila izin clipboard ditolak browser
+        }
     };
 
     const handlePrint = () => {
@@ -110,13 +125,14 @@ export default function RkasAiReviewModal({
             window.print();
             return;
         }
+        printWindow.opener = null;
 
         printWindow.document.write(`
             <!DOCTYPE html>
             <html lang="id">
             <head>
                 <meta charset="UTF-8">
-                <title>Laporan Telaah Eksekutif RKAS - AI DeepSeek</title>
+                <title>Laporan Telaah Eksekutif RKAS - SIKAS AI</title>
                 <style>
                     * { box-sizing: border-box; }
                     body { font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; background: #fff; color: #111827; padding: 32px; margin: 0; line-height: 1.55; }
@@ -140,13 +156,13 @@ export default function RkasAiReviewModal({
                 <div class="header-box">
                     <div>
                         <h1 class="header-title">TELAAH EKSEKUTIF PENGANGGARAN RKAS</h1>
-                        <p class="header-sub">Sistem Informasi Keuangan Sekolah (SIKAS) • Analisis DeepSeek AI Engine</p>
+                        <p class="header-sub">Sistem Informasi Keuangan Sekolah (SIKAS) • Analisis SIKAS AI Engine</p>
                     </div>
                     <span class="badge">
                         ${isPerubahan ? 'RKAS Perubahan' : 'RKAS Murni'}
                     </span>
                 </div>
-                ${cleanHtml(analysis)}
+                ${safeAnalysisHtml}
                 <div class="footer-box">
                     Dicetak secara otomatis dari SIKAS - Dokumen Telaah Cerdas AI Eksekutif
                 </div>
@@ -179,7 +195,7 @@ export default function RkasAiReviewModal({
                                 Telaah Cerdas AI Eksekutif
                             </h2>
                             <span className="text-[11px] bg-purple-100 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1 border border-purple-200 dark:border-purple-800">
-                                <Sparkles className="w-3 h-3 text-purple-600 dark:text-purple-400" /> DeepSeek V3
+                                <Sparkles className="w-3 h-3 text-purple-600 dark:text-purple-400" /> {providerLabel || 'SIKAS AI'}
                             </span>
                             <span className="text-[11px] bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 font-semibold px-2.5 py-0.5 rounded-full border border-indigo-200 dark:border-indigo-800">
                                 {isPerubahan ? 'RKAS Perubahan' : 'RKAS Murni'}
@@ -266,12 +282,12 @@ export default function RkasAiReviewModal({
                                             Sedang Menyusun Dokumen Laporan Telaah Eksekutif RKAS...
                                         </p>
                                         <p className="text-xs text-indigo-700/80 dark:text-indigo-400/90 mt-0.5">
-                                            DeepSeek AI sedang mengkaji keseimbangan pagu, kepatuhan pos belanja, kewajaran harga SIPLAH, dan instruksi pengesahan.
+                                            AI sedang mengkaji keseimbangan pagu, kepatuhan pos belanja, kewajaran harga SIPLAH, dan instruksi pengesahan.
                                         </p>
                                     </div>
                                 </div>
                                 <span className="text-[11px] bg-indigo-200/70 dark:bg-indigo-800/60 text-indigo-900 dark:text-indigo-200 px-3 py-1 rounded-full font-bold">
-                                    DeepSeek AI Engine
+                                    SIKAS AI Engine
                                 </span>
                             </div>
 
@@ -332,7 +348,7 @@ export default function RkasAiReviewModal({
                         <article 
                             ref={contentRef}
                             className="ai-review-interactive-html space-y-6 text-gray-800 dark:text-gray-100 antialiased"
-                            dangerouslySetInnerHTML={{ __html: cleanHtml(analysis) }}
+                            dangerouslySetInnerHTML={{ __html: safeAnalysisHtml }}
                         />
                     ) : null}
                 </div>

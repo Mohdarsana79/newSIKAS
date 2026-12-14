@@ -2,14 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Config\AiProviderCatalog;
 use App\Config\TtsVoiceCatalog;
 use App\Http\Requests\ProfileUpdateRequest;
+use App\Services\Ai\AiLlmService;
+use App\Services\Ai\AiProviderResolver;
 use App\Services\Ai\DeepSeekService;
 use App\Services\Ai\NeuralTtsService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Redirect;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -18,19 +23,39 @@ class ProfileController extends Controller
     /**
      * Display the user's profile form.
      */
-    public function edit(Request $request): Response
+    public function edit(Request $request, AiProviderResolver $resolver): Response
     {
         $user = $request->user();
+        $activeProvider = $user->ai_provider ?: AiProviderCatalog::PROVIDER_DEEPSEEK;
+        $localPreset = $user->local_ai_preset ?: AiProviderCatalog::LOCAL_PRESET_9ROUTER;
 
         return Inertia::render('Profile/Edit', [
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => session('status'),
             'hasDeepSeekKey' => $user->hasDeepSeekKey(),
-            'deepseekModelReasoner' => $user->deepseek_model_reasoner ?: 'deepseek-reasoner',
-            'deepseekModelChat' => $user->deepseek_model_chat ?: 'deepseek-chat',
+            'deepseekModelReasoner' => $user->deepseek_model_reasoner ?: AiProviderCatalog::defaultReasonerModel(AiProviderCatalog::PROVIDER_DEEPSEEK),
+            'deepseekModelChat' => $user->deepseek_model_chat ?: AiProviderCatalog::defaultChatModel(AiProviderCatalog::PROVIDER_DEEPSEEK),
             'ttsProvider' => $user->tts_provider ?: 'browser',
             'hasGeminiKey' => $user->hasGeminiKey(),
             'hasOpenAiKey' => $user->hasOpenAiKey(),
+            'aiLlmConfig' => [
+                'provider' => $activeProvider,
+                'fallbackProvider' => $user->ai_fallback_provider,
+                'hasDeepSeekKey' => $user->hasDeepSeekKey(),
+                'deepseekModelChat' => $user->deepseek_model_chat ?: AiProviderCatalog::defaultChatModel(AiProviderCatalog::PROVIDER_DEEPSEEK),
+                'deepseekModelReasoner' => $user->deepseek_model_reasoner ?: AiProviderCatalog::defaultReasonerModel(AiProviderCatalog::PROVIDER_DEEPSEEK),
+                'hasGeminiKey' => $user->hasGeminiKey(),
+                'geminiModelChat' => $user->gemini_model_chat ?: AiProviderCatalog::defaultChatModel(AiProviderCatalog::PROVIDER_GEMINI),
+                'geminiModelReasoner' => $user->gemini_model_reasoner ?: AiProviderCatalog::defaultReasonerModel(AiProviderCatalog::PROVIDER_GEMINI),
+                'localPreset' => $localPreset,
+                'localBaseUrl' => $user->local_ai_base_url ?: AiProviderCatalog::localPresetBaseUrl($localPreset),
+                'localHasKey' => $user->hasLocalAiKey(),
+                'localModelChat' => $user->local_ai_model_chat ?: '',
+                'localModelReasoner' => $user->local_ai_model_reasoner ?: '',
+                'hasLocalConfig' => $user->hasLocalAiConfig(),
+                'isConfigured' => $resolver->isConfiguredFor($user),
+                'activeSummary' => $resolver->activeSummaryFor($user),
+            ],
         ]);
     }
 
@@ -82,10 +107,10 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        // Generate 6 digit random number string
-        $code = str_pad(mt_rand(0, 999999), 6, '0', STR_PAD_LEFT);
+        // Generate cryptographically secure 6-digit numeric code and store hashed copy
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
-        $user->security_code = $code;
+        $user->security_code = Hash::make($code);
         $user->save();
 
         return response()->json([
@@ -133,6 +158,144 @@ class ProfileController extends Controller
         $result = $deepSeekService->testConnection($apiKey ?? '');
 
         return response()->json($result);
+    }
+
+    /**
+     * Memperbarui pengaturan Multi-Provider AI LLM (DeepSeek, Google Gemini, dan 9router/AI Lokal).
+     */
+    public function updateAiSettings(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ai_provider' => 'required|string|in:'.implode(',', AiProviderCatalog::PROVIDERS),
+            'ai_fallback_provider' => 'nullable|string|in:'.implode(',', AiProviderCatalog::PROVIDERS),
+            'deepseek_api_key' => 'nullable|string',
+            'clear_deepseek_key' => 'nullable|boolean',
+            'deepseek_model_chat' => 'nullable|string|max:100',
+            'deepseek_model_reasoner' => 'nullable|string|max:100',
+            'gemini_api_key' => 'nullable|string',
+            'clear_gemini_key' => 'nullable|boolean',
+            'gemini_model_chat' => 'nullable|string|max:100',
+            'gemini_model_reasoner' => 'nullable|string|max:100',
+            'local_ai_preset' => 'nullable|string|in:'.implode(',', AiProviderCatalog::LOCAL_PRESETS),
+            'local_ai_base_url' => 'nullable|string|max:255',
+            'local_ai_api_key' => 'nullable|string',
+            'clear_local_ai_key' => 'nullable|boolean',
+            'local_ai_model_chat' => 'nullable|string|max:120',
+            'local_ai_model_reasoner' => 'nullable|string|max:120',
+        ]);
+
+        $rawLocalBaseUrl = trim((string) ($validated['local_ai_base_url'] ?? ''));
+        $normalizedLocalBaseUrl = null;
+        if ($rawLocalBaseUrl !== '') {
+            $normalizedLocalBaseUrl = AiLlmService::normalizeAndValidateBaseUrl($rawLocalBaseUrl);
+            if ($normalizedLocalBaseUrl === null) {
+                throw ValidationException::withMessages([
+                    'local_ai_base_url' => 'URL endpoint AI lokal tidak valid. Gunakan skema http:// atau https:// tanpa kredensial tertanam.',
+                ]);
+            }
+        }
+
+        $activeProvider = $validated['ai_provider'];
+        $localModelChat = trim((string) ($validated['local_ai_model_chat'] ?? ''));
+        if ($activeProvider === AiProviderCatalog::PROVIDER_LOCAL) {
+            $errors = [];
+            if ($normalizedLocalBaseUrl === null) {
+                $errors['local_ai_base_url'] = 'Base URL endpoint wajib diisi saat memilih 9router / AI Lokal.';
+            }
+            if ($localModelChat === '') {
+                $errors['local_ai_model_chat'] = 'Nama model chat wajib diisi saat memilih 9router / AI Lokal.';
+            }
+            if (! empty($errors)) {
+                throw ValidationException::withMessages($errors);
+            }
+        }
+
+        $fallbackProvider = $validated['ai_fallback_provider'] ?? null;
+        if ($fallbackProvider === '' || $fallbackProvider === $activeProvider) {
+            $fallbackProvider = null;
+        }
+
+        $user = $request->user();
+        $user->ai_provider = $activeProvider;
+        $user->ai_fallback_provider = $fallbackProvider;
+
+        $this->applyApiKeyUpdate($user, $request, 'deepseek_api_key', 'clear_deepseek_key');
+        $this->applyApiKeyUpdate($user, $request, 'gemini_api_key', 'clear_gemini_key');
+        $this->applyApiKeyUpdate($user, $request, 'local_ai_api_key', 'clear_local_ai_key');
+
+        $user->deepseek_model_chat = trim((string) ($validated['deepseek_model_chat'] ?? '')) ?: AiProviderCatalog::defaultChatModel(AiProviderCatalog::PROVIDER_DEEPSEEK);
+        $user->deepseek_model_reasoner = trim((string) ($validated['deepseek_model_reasoner'] ?? '')) ?: AiProviderCatalog::defaultReasonerModel(AiProviderCatalog::PROVIDER_DEEPSEEK);
+        $user->gemini_model_chat = trim((string) ($validated['gemini_model_chat'] ?? '')) ?: AiProviderCatalog::defaultChatModel(AiProviderCatalog::PROVIDER_GEMINI);
+        $user->gemini_model_reasoner = trim((string) ($validated['gemini_model_reasoner'] ?? '')) ?: AiProviderCatalog::defaultReasonerModel(AiProviderCatalog::PROVIDER_GEMINI);
+
+        $user->local_ai_preset = $validated['local_ai_preset'] ?? ($user->local_ai_preset ?: AiProviderCatalog::LOCAL_PRESET_9ROUTER);
+        $user->local_ai_base_url = $normalizedLocalBaseUrl;
+        $user->local_ai_model_chat = $localModelChat !== '' ? $localModelChat : null;
+        $localModelReasoner = trim((string) ($validated['local_ai_model_reasoner'] ?? ''));
+        $user->local_ai_model_reasoner = $localModelReasoner !== '' ? $localModelReasoner : null;
+
+        $user->save();
+
+        return Redirect::back()->with('status', 'ai-settings-updated');
+    }
+
+    /**
+     * Menguji koneksi dan memuat daftar model (atau menguji 1 model spesifik) dari provider AI LLM yang dipilih.
+     */
+    public function testAiConnection(Request $request, AiLlmService $aiLlmService, AiProviderResolver $resolver)
+    {
+        $validated = $request->validate([
+            'provider' => 'required|string|in:'.implode(',', AiProviderCatalog::PROVIDERS),
+            'mode' => 'nullable|string|in:models,model',
+            'model' => 'nullable|string|max:120',
+            'api_key' => 'nullable|string',
+            'base_url' => 'nullable|string|max:255',
+            'preset' => 'nullable|string|in:'.implode(',', AiProviderCatalog::LOCAL_PRESETS),
+        ]);
+
+        $user = $request->user();
+        $provider = $validated['provider'];
+        $apiKey = trim((string) ($validated['api_key'] ?? ''));
+
+        if ($apiKey === '') {
+            $apiKey = $resolver->savedApiKeyFor($user, $provider);
+        }
+
+        $baseUrl = trim((string) ($validated['base_url'] ?? ''));
+        if ($provider === AiProviderCatalog::PROVIDER_LOCAL && $baseUrl === '') {
+            $baseUrl = (string) ($user->local_ai_base_url ?: AiProviderCatalog::localPresetBaseUrl($validated['preset'] ?? AiProviderCatalog::LOCAL_PRESET_9ROUTER));
+        }
+
+        $params = [
+            'api_key' => $apiKey,
+            'base_url' => $baseUrl,
+            'preset' => $validated['preset'] ?? $user->local_ai_preset,
+        ];
+
+        if (($validated['mode'] ?? 'models') === 'model') {
+            $model = trim((string) ($validated['model'] ?? ''));
+            if ($model === '') {
+                $model = match ($provider) {
+                    AiProviderCatalog::PROVIDER_DEEPSEEK => (string) ($user->deepseek_model_chat ?: AiProviderCatalog::defaultChatModel($provider)),
+                    AiProviderCatalog::PROVIDER_GEMINI => (string) ($user->gemini_model_chat ?: AiProviderCatalog::defaultChatModel($provider)),
+                    AiProviderCatalog::PROVIDER_LOCAL => (string) ($user->local_ai_model_chat ?? ''),
+                    default => '',
+                };
+            }
+
+            return response()->json($aiLlmService->testModel($provider, $model, $params));
+        }
+
+        return response()->json($aiLlmService->testConnection($provider, $params));
+    }
+
+    protected function applyApiKeyUpdate($user, Request $request, string $attribute, string $clearFlag): void
+    {
+        if ($request->filled($attribute)) {
+            $user->{$attribute} = trim((string) $request->input($attribute));
+        } elseif ($request->boolean($clearFlag)) {
+            $user->{$attribute} = null;
+        }
     }
 
     /**

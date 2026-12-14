@@ -26,6 +26,7 @@ import PengesahanExportTab from './Partials/PengesahanExportTab';
 import RaporAnalysisTab from './Partials/RaporAnalysisTab';
 import RkjpTab from './Partials/RkjpTab';
 import UploadRaporModal from './Partials/UploadRaporModal';
+import type { AiLlmSummary } from '@/types';
 import type { KodeKegiatanOption, PbdPlan } from './types';
 
 interface PbdArkasPageProps {
@@ -35,6 +36,7 @@ interface PbdArkasPageProps {
     kodeKegiatanOptions: KodeKegiatanOption[];
     latestPagu: number;
     hasApiKey: boolean;
+    aiSummary?: AiLlmSummary;
 }
 
 export default function PbdArkasIndex({
@@ -44,6 +46,7 @@ export default function PbdArkasIndex({
     kodeKegiatanOptions,
     latestPagu,
     hasApiKey,
+    aiSummary,
 }: PbdArkasPageProps) {
     const { canWrite: canWriteModule } = usePermission();
     const canWrite = canWriteModule('pbd_arkas');
@@ -251,6 +254,7 @@ export default function PbdArkasIndex({
                                 plan={activePlan}
                                 canWrite={canWrite}
                                 hasApiKey={hasApiKey}
+                                aiSummary={aiSummary}
                                 onOpenUploadModal={() => setUploadModalMode('reupload')}
                                 onNotify={(type, text) => setToast({ type, text })}
                             />

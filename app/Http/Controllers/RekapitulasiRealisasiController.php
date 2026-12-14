@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Config\VariantConfig;
+use App\Models\PenerbitanCek;
 use App\Models\Penganggaran;
 use App\Models\SekolahProfile;
+use App\Services\ExternalStorageService;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -539,7 +541,9 @@ class RekapitulasiRealisasiController extends Controller
                 }
             }
 
-            $saldoSebelumnya = $totalPenerimaanSebelumnya - $totalRealisasiSebelumnya - $totalStsSebelumnya - $totalTrkSebelumnya;
+            $netCekSebelumnya = PenerbitanCek::netForMonths($this->variant, $penganggaran, (int) $tahun, $bulanSebelumnya);
+
+            $saldoSebelumnya = $totalPenerimaanSebelumnya - $totalRealisasiSebelumnya - $totalStsSebelumnya - $totalTrkSebelumnya + $netCekSebelumnya;
 
             Log::info('Perhitungan saldo periode sebelumnya:', [
                 'bulan_sebelumnya' => $bulanSebelumnya,
@@ -644,7 +648,9 @@ class RekapitulasiRealisasiController extends Controller
                 }
             }
 
-            return $totalPenerimaan - $totalSts - $totalTrk;
+            $netCekPeriodeIni = PenerbitanCek::netForMonths($this->variant, $penganggaran, (int) $tahun, $bulanTarget);
+
+            return $totalPenerimaan - $totalSts - $totalTrk + $netCekPeriodeIni;
         } catch (\Exception $e) {
             Log::error('Error hitung total penerimaan periode ini: '.$e->getMessage());
 
@@ -1282,7 +1288,7 @@ class RekapitulasiRealisasiController extends Controller
                 'defaultFont' => 'Arial',
                 'isHtml5ParserEnabled' => true,
                 'isRemoteEnabled' => true,
-                'chroot' => app(\App\Services\ExternalStorageService::class)->dompdfChrootPaths(),
+                'chroot' => app(ExternalStorageService::class)->dompdfChrootPaths(),
                 'dpi' => 150,
                 'fontHeightRatio' => 0.7,
             ]);

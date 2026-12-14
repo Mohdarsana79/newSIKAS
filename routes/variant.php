@@ -559,6 +559,8 @@ Route::get('/laporan/lph/{id}/custom/{template}/docx', [LphController::class, 'g
 // API Routes for Rekapitulasi
 Route::get('/api/rekapitulasi/pajak-settings', [RekapitulasiController::class, 'getPajakSettings'])->name('api.rekapitulasi.pajak-settings.get');
 Route::post('/api/rekapitulasi/pajak-settings', [RekapitulasiController::class, 'savePajakSettings'])->name('api.rekapitulasi.pajak-settings.save');
+Route::get('/api/rekapitulasi/penerbitan-cek/{tahun}', [RekapitulasiController::class, 'getPenerbitanCek'])->name('api.rekapitulasi.penerbitan-cek.get');
+Route::post('/api/rekapitulasi/penerbitan-cek/{tahun}', [RekapitulasiController::class, 'savePenerbitanCek'])->name('api.rekapitulasi.penerbitan-cek.save');
 Route::get('/api/bkp-bank/data', [BukuBankController::class, 'getBkpBankData'])->name('api.bkp-bank.data');
 Route::get('/api/bkp-pembantu/data', [BukuKasPembantuTunaiController::class, 'getBkpPembantuData'])->name('api.bkp-pembantu.data');
 Route::get('/api/bkp-umum/data', [BukuKasUmumController::class, 'getRekapanBkuAjax'])->name('api.bkp-umum.data');
@@ -607,7 +609,9 @@ Route::post('/api/bku-audit/run', [BkuAuditController::class, 'runAudit'])->name
 Route::get('/bku-audit/pdf/{id}', [BkuAuditController::class, 'exportPdf'])->name('bku-audit.pdf');
 
 // AI Copilot Routes
-Route::post('/api/ai/copilot/chat', [AiCopilotController::class, 'chat'])->name('api.ai.copilot.chat');
+Route::post('/api/ai/copilot/chat', [AiCopilotController::class, 'chat'])
+    ->middleware('throttle:30,1')
+    ->name('api.ai.copilot.chat');
 Route::post('/api/ai/copilot/commit', [AiCopilotController::class, 'commitTransaction'])->name('api.ai.copilot.commit');
 Route::get('/api/ai/copilot/context', [AiCopilotController::class, 'getQuickContext'])->name('api.ai.copilot.context');
 

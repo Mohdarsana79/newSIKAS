@@ -10,6 +10,7 @@ use App\Support\PdfHtmlSanitizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class SekolahProfileController extends Controller
@@ -234,6 +235,26 @@ class SekolahProfileController extends Controller
             'kop_border' => 'required|in:double,single,none',
             'kop_teks_html' => 'required|string',
         ]);
+
+        foreach (['logo_daerah', 'logo_sekolah'] as $svgField) {
+            if (! $request->hasFile($svgField)) {
+                continue;
+            }
+
+            $file = $request->file($svgField);
+            $ext = strtolower((string) $file->getClientOriginalExtension());
+            $mime = strtolower((string) ($file->getMimeType() ?? ''));
+
+            if ($ext === 'svg' || str_contains($mime, 'svg')) {
+                $realPath = $file?->isValid() ? $file->getRealPath() : false;
+                $svgContent = is_string($realPath) && $realPath !== '' ? @file_get_contents($realPath) : false;
+                if (! is_string($svgContent) || ! PdfHtmlSanitizer::isSafeSvgContent($svgContent)) {
+                    throw ValidationException::withMessages([
+                        $svgField => 'File SVG mengandung elemen atau skrip berbahaya yang tidak diizinkan. Gunakan PNG/JPG atau SVG yang bersih.',
+                    ]);
+                }
+            }
+        }
 
         $sanitizedKopHtml = PdfHtmlSanitizer::sanitizeKopHtml((string) $request->kop_teks_html);
         if ($sanitizedKopHtml === '') {

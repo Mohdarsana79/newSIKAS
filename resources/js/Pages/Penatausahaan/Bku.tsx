@@ -14,10 +14,9 @@ import DatePicker from '@/Components/DatePicker';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 import Dropdown from '@/Components/Dropdown';
-import SearchableSelect from '@/Components/SearchableSelect';
 import axios from 'axios';
 import ArkasDiagnosticModal from '@/Components/Ai/ArkasDiagnosticModal';
-import { Brain, ArrowDownToLine, ArrowUpFromLine, ArrowLeft } from 'lucide-react';
+import { Brain, ArrowDownToLine, ArrowUpFromLine, ArrowLeft, Plus } from 'lucide-react';
 import PageHeader from '@/Components/ui/PageHeader';
 import DataTable from '@/Components/ui/DataTable';
 import IconTile from '@/Components/ui/IconTile';
@@ -27,6 +26,20 @@ import KasBankTransferModal from './Partials/KasBankTransferModal';
 import DetailPembelanjaanModal from './Partials/DetailPembelanjaanModal';
 import TutupBkuModal from './Partials/TutupBkuModal';
 import LaporPajakModal, { LaporPajakInitialData } from './Partials/LaporPajakModal';
+import BkuKegiatanCardEditor from './Partials/BkuKegiatanCardEditor';
+import BkuStep3TaxSummary from './Partials/BkuStep3TaxSummary';
+import {
+    BkuKegiatanCard,
+    BkuSelectedRkasItem,
+    TARIF_PPH21_DENGAN_NPWP,
+    TARIF_PPH21_TANPA_NPWP,
+    buildKegiatanCardsFromBkuRows,
+    createEmptyKegiatanCard,
+    generateCardUid,
+    getCardItemsKey,
+    getCardSubtotal,
+    recalculateCardTaxes,
+} from './Partials/BkuMultiKegiatanTypes';
 import MobileBkuView from '@/Components/Mobile/MobileBkuView';
 
 /**
@@ -116,9 +129,12 @@ export default function Bku({
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isEditMode, setIsEditMode] = useState(false);
     const [editingBkuId, setEditingBkuId] = useState<number | null>(null);
+    const [editingBkuIds, setEditingBkuIds] = useState<number[]>([]);
     const [originalJenisTransaksi, setOriginalJenisTransaksi] = useState<string>('');
-    const [originalEditVolumes, setOriginalEditVolumes] = useState<Record<number, number>>({});
-    const originalEditSeedRef = useRef<Record<number, number>>({});
+    const [kegiatanCards, setKegiatanCards] = useState<BkuKegiatanCard[]>(() => [createEmptyKegiatanCard()]);
+    const [originalEditVolumesByCard, setOriginalEditVolumesByCard] = useState<Record<string, Record<number, number>>>({});
+    const originalEditSeedByCardRef = useRef<Record<string, Record<number, number>>>({});
+    const step2ScrollContainerRef = useRef<HTMLDivElement | null>(null);
 
     const [isTarikTunaiOpen, setIsTarikTunaiOpen] = useState(false);
     const [isSetorTunaiOpen, setIsSetorTunaiOpen] = useState(false);
@@ -185,17 +201,9 @@ export default function Bku({
     const [selectedSiplahNoBukti, setSelectedSiplahNoBukti] = useState<string | null>(null);
     const [siplahAppliedNotice, setSiplahAppliedNotice] = useState<string | null>(null);
     const siplahAbortRef = useRef<AbortController | null>(null);
-    const siplahTaxOverrideRef = useRef<{
-        itemsKey: string;
-        hasTax: boolean;
-        pajak: string;
-        persenPajak: string;
-        totalPajak: number;
-    } | null>(null);
 
     const resetSiplahPickerState = () => {
         siplahAbortRef.current?.abort();
-        siplahTaxOverrideRef.current = null;
         setSiplahArkasItems([]);
         setIsLoadingSiplahArkas(false);
         setSiplahArkasError(null);
@@ -257,29 +265,20 @@ export default function Bku({
                 void fetchArkasSiplahNotas();
             }
         } else {
-            siplahTaxOverrideRef.current = null;
+            setKegiatanCards((prev) => prev.map((c) => ({ ...c, siplah_tax_lock: null })));
             setSelectedSiplahNoBukti(null);
             setSiplahAppliedNotice(null);
         }
     };
 
     const handleApplySiplahNota = (nota: any) => {
-        const resolvedItems = Array.isArray(nota.resolved_items) ? nota.resolved_items : [];
+        const resolvedItems: BkuSelectedRkasItem[] = Array.isArray(nota.resolved_items) ? nota.resolved_items : [];
         const hasTaxFromArkas = Number(nota.total_pajak || 0) > 0 && nota.pajak && nota.pajak !== 'Tanpa Pajak';
         const resolvedPajak = hasTaxFromArkas ? String(nota.pajak) : 'PPN';
         const resolvedPersen = hasTaxFromArkas
             ? String(nota.persen_pajak || (nota.pajak === 'PPN' ? 11 : ''))
             : '';
         const resolvedTotalPajak = hasTaxFromArkas ? Number(nota.total_pajak || 0) : 0;
-
-        const appliedItemsKey = resolvedItems.map((i: any) => `${i.rkas_id}-${i.rekening_id}`).join(',');
-        siplahTaxOverrideRef.current = {
-            itemsKey: appliedItemsKey,
-            hasTax: hasTaxFromArkas,
-            pajak: resolvedPajak,
-            persenPajak: resolvedPersen,
-            totalPajak: resolvedTotalPajak,
-        };
 
         const hasNpwp = !!(nota.npwp && String(nota.npwp).trim() !== '' && String(nota.npwp).trim() !== '-');
 
@@ -306,8 +305,62 @@ export default function Bku({
             total_pajak: resolvedTotalPajak,
         }));
 
-        if (nota.kegiatan_id) setSelectedActivityId(String(nota.kegiatan_id));
-        if (nota.rekening_id) setSelectedAccountId(String(nota.rekening_id));
+        if (resolvedItems.length > 0) {
+            const groupedMap = new Map<string, BkuSelectedRkasItem[]>();
+            resolvedItems.forEach((item) => {
+                const kegId = String(item.kegiatan_id || nota.kegiatan_id || '');
+                const rekId = String(item.rekening_id || nota.rekening_id || '');
+                const key = `${kegId}-${rekId}`;
+                const existing = groupedMap.get(key) || [];
+                existing.push({ ...item, kegiatan_id: kegId, rekening_id: rekId });
+                groupedMap.set(key, existing);
+            });
+
+            const nextCards: BkuKegiatanCard[] = Array.from(groupedMap.values()).map((groupItems, idx) => {
+                const baseCard = createEmptyKegiatanCard(generateCardUid('siplah'));
+                const kegId = String(groupItems[0]?.kegiatan_id || '');
+                const rekId = String(groupItems[0]?.rekening_id || '');
+                const cardWithItems: BkuKegiatanCard = {
+                    ...baseCard,
+                    kegiatan_id: kegId,
+                    rekening_id: rekId,
+                    items: groupItems,
+                };
+                if (idx === 0) {
+                    const cardItemsKey = getCardItemsKey(cardWithItems);
+                    return {
+                        ...cardWithItems,
+                        has_tax: hasTaxFromArkas,
+                        pajak: resolvedPajak,
+                        persen_pajak: resolvedPersen,
+                        total_pajak: resolvedTotalPajak,
+                        tax_manually_edited: true,
+                        siplah_tax_lock: {
+                            itemsKey: cardItemsKey,
+                            hasTax: hasTaxFromArkas,
+                            pajak: resolvedPajak,
+                            persenPajak: resolvedPersen,
+                            totalPajak: resolvedTotalPajak,
+                        },
+                    };
+                }
+                return cardWithItems;
+            });
+
+            fetchedCardPairRef.current = {};
+            setKegiatanCards(nextCards);
+        } else {
+            const singleCard = createEmptyKegiatanCard(generateCardUid('siplah'));
+            singleCard.kegiatan_id = nota.kegiatan_id ? String(nota.kegiatan_id) : '';
+            singleCard.rekening_id = nota.rekening_id ? String(nota.rekening_id) : '';
+            singleCard.has_tax = hasTaxFromArkas;
+            singleCard.pajak = resolvedPajak;
+            singleCard.persen_pajak = resolvedPersen;
+            singleCard.total_pajak = resolvedTotalPajak;
+            singleCard.tax_manually_edited = true;
+            fetchedCardPairRef.current = {};
+            setKegiatanCards([singleCard]);
+        }
 
         clearStep1Errors();
         setSelectedSiplahNoBukti(nota.no_bukti || nota.siplah_invoice || nota.nama_toko);
@@ -419,23 +472,22 @@ export default function Bku({
     const [isReopening, setIsReopening] = useState(false);
     const [currentStep, setCurrentStep] = useState(1);
     const [isNoteConfirmationOpen, setIsNoteConfirmationOpen] = useState(false);
-    const [isDuplicateNoteModalOpen, setIsDuplicateNoteModalOpen] = useState(false);
+    const [isDuplicateCombinationModalOpen, setIsDuplicateCombinationModalOpen] = useState(false);
+    const [duplicateCombinationErrorText, setDuplicateCombinationErrorText] = useState('');
 
-    // Step 2 Local State
-    const [selectedActivityId, setSelectedActivityId] = useState<string>('');
-    const [selectedAccountId, setSelectedAccountId] = useState<string>('');
-    const [detailUraian, setDetailUraian] = useState<string>(''); // For "Uraian Belanja (Opsional)"
-    const [isGeneratingAiUraian, setIsGeneratingAiUraian] = useState<boolean>(false);
-    const [aiUraianVariantIndex, setAiUraianVariantIndex] = useState<number>(0);
+    // Step 2 Multi-Kegiatan & AI Local State
+    const [generatingAiCardUid, setGeneratingAiCardUid] = useState<string | null>(null);
+    const [aiVariantIndexByCard, setAiVariantIndexByCard] = useState<Record<string, number>>({});
     const [isAiApiKeyModalOpen, setIsAiApiKeyModalOpen] = useState<boolean>(false);
     const [aiErrorMessage, setAiErrorMessage] = useState<string>('');
 
     // API State
     const [fetchedActivities, setFetchedActivities] = useState<any[]>([]);
     const [fetchedAccounts, setFetchedAccounts] = useState<any[]>([]);
-    const [fetchedRkasItems, setFetchedRkasItems] = useState<any[]>([]);
+    const [rkasItemsByCard, setRkasItemsByCard] = useState<Record<string, any[]>>({});
+    const [loadingRkasByCard, setLoadingRkasByCard] = useState<Record<string, boolean>>({});
+    const fetchedCardPairRef = useRef<Record<string, string>>({});
     const [isLoadingActivities, setIsLoadingActivities] = useState(false);
-    const [isLoadingItems, setIsLoadingItems] = useState(false);
 
     // Search Toko State
     const [tokoResults, setTokoResults] = useState<any[]>([]);
@@ -449,222 +501,204 @@ export default function Bku({
     const [isSearchingPenerima, setIsSearchingPenerima] = useState(false);
     const penerimaSearchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    // Tax Automation State
-    const [statusPegawai, setStatusPegawai] = useState<'ASN' | 'Non-ASN' | ''>('');
-    const [golonganASN, setGolonganASN] = useState<string>('');
+    // Tax Tarif Info Modal State
     const [showTarifModal, setShowTarifModal] = useState(false);
-    const [detectedTaxes, setDetectedTaxes] = useState<{
-        is_ppn: boolean; is_pph21: boolean; is_pph22: boolean; is_pph23: boolean; is_pph4: boolean;
-    }>({ is_ppn: false, is_pph21: false, is_pph22: false, is_pph23: false, is_pph4: false });
-
-
-    // Tarif PPh 21 Non-PNS sesuai PP 58 Tahun 2023 & PMK 168 Tahun 2023
-    const TARIF_PPH21_DENGAN_NPWP = [
-        { min: 0, max: 5400000, rate: 0 },
-        { min: 5400000, max: 5650000, rate: 0.25 },
-        { min: 5650000, max: 5950000, rate: 0.5 },
-        { min: 5950000, max: 6300000, rate: 0.75 },
-        { min: 6300000, max: 6750000, rate: 1 },
-        { min: 6750000, max: 7500000, rate: 1.25 },
-        { min: 7500000, max: 8550000, rate: 1.5 },
-        { min: 8550000, max: 9650000, rate: 1.75 },
-        { min: 9650000, max: 10050000, rate: 2 },
-        { min: 10050000, max: 10350000, rate: 2.25 },
-        { min: 10350000, max: 10700000, rate: 2.5 },
-        { min: 10700000, max: 11050000, rate: 3 },
-        { min: 11050000, max: 11600000, rate: 3.5 },
-        { min: 11600000, max: 12500000, rate: 4 },
-        { min: 12500000, max: 13750000, rate: 5 },
-        { min: 13750000, max: 15100000, rate: 6 },
-    ];
-    const TARIF_PPH21_TANPA_NPWP = [
-        { min: 0, max: 5400000, rate: 0 },
-        { min: 5400000, max: 5650000, rate: 0.5 },
-        { min: 5650000, max: 5950000, rate: 1 },
-        { min: 5950000, max: 6300000, rate: 1.5 },
-        { min: 6300000, max: 6750000, rate: 2 },
-        { min: 6750000, max: 7500000, rate: 2.5 },
-        { min: 7500000, max: 8550000, rate: 3 },
-        { min: 8550000, max: 9650000, rate: 3.5 },
-        { min: 9650000, max: 10050000, rate: 4 },
-        { min: 10050000, max: 10350000, rate: 4.5 },
-        { min: 10350000, max: 10700000, rate: 5 },
-        { min: 10700000, max: 11050000, rate: 6 },
-        { min: 11050000, max: 11600000, rate: 7 },
-        { min: 11600000, max: 12500000, rate: 8 },
-        { min: 12500000, max: 13750000, rate: 10 },
-        { min: 13750000, max: 15100000, rate: 12 },
-    ];
-
-    // Helper: Cari tarif PPh 21 Non-ASN berdasarkan total transaksi
-    const getTarifPPh21NonASN = (totalTransaksi: number, hasNpwp: boolean) => {
-        const tarif = hasNpwp ? TARIF_PPH21_DENGAN_NPWP : TARIF_PPH21_TANPA_NPWP;
-        for (const t of tarif) {
-            if (totalTransaksi >= t.min && totalTransaksi < t.max) return t.rate;
-        }
-        // Jika lebih dari batas maksimal, gunakan tarif tertinggi
-        return tarif[tarif.length - 1].rate;
-    };
 
     // Fetch Activities and Accounts on Modal Open
     useEffect(() => {
         if (isModalOpen && bulan && tahun) {
             setIsLoadingActivities(true);
             const params: any = { tahun, bulan };
-            if (isEditMode && editingBkuId) {
-                params.exclude_bku_id = editingBkuId;
+            const activeExcludeIds = editingBkuIds.length > 0 ? editingBkuIds : editingBkuId ? [editingBkuId] : [];
+            if (isEditMode && activeExcludeIds.length > 0) {
+                params.exclude_bku_id = activeExcludeIds.join(',');
             }
-            axios.get(vroute('api.bku.kegiatan-rekening'), { params })
-                .then(res => {
+            axios
+                .get(vroute('api.bku.kegiatan-rekening'), { params })
+                .then((res) => {
                     if (res.data.success) {
                         setFetchedActivities(res.data.kegiatan_list);
                         setFetchedAccounts(res.data.rekening_list);
                     }
                 })
-                .catch(err => {
-                    console.error("Error fetching activities:", err);
+                .catch((err) => {
+                    console.error('Error fetching activities:', err);
                     setFetchedActivities([]);
                     setFetchedAccounts([]);
                 })
                 .finally(() => setIsLoadingActivities(false));
         }
-    }, [isModalOpen, bulan, tahun, isEditMode, editingBkuId]);
+    }, [isModalOpen, bulan, tahun, isEditMode, editingBkuId, editingBkuIds]);
 
-    // Fetch Uraian Items when Account selected
+    // Fetch RKAS Uraian Items per KegiatanCard when its kegiatan_id + rekening_id change
     useEffect(() => {
-        if (selectedActivityId && selectedAccountId) {
-            setIsLoadingItems(true);
-            const params: any = { kegiatan_id: selectedActivityId };
-            if (isEditMode && editingBkuId) {
-                params.exclude_bku_id = editingBkuId;
-            }
-            axios.get(vroute('api.bku.uraian', { tahun, bulan, rekeningId: selectedAccountId }), {
-                params: params
-            })
-                .then(res => {
-                    if (res.data.success) {
-                        setFetchedRkasItems(res.data.data);
-                    } else {
-                        setFetchedRkasItems([]);
-                    }
-                })
-                .catch(err => {
-                    console.error("Error fetching uraian:", err);
-                    setFetchedRkasItems([]);
-                })
-                .finally(() => setIsLoadingItems(false));
-        } else {
-            setFetchedRkasItems([]);
+        if (!isModalOpen) {
+            fetchedCardPairRef.current = {};
+            setRkasItemsByCard({});
+            setLoadingRkasByCard({});
+            return;
         }
-    }, [selectedActivityId, selectedAccountId, tahun, bulan, isEditMode, editingBkuId]);
 
-    // When fetchedRkasItems updates during edit mode, consolidate multi-month details into their group ID,
-    // sync sisa_volume_limit, and enrich uraian_arkas
-    useEffect(() => {
-        if (isEditMode && fetchedRkasItems.length > 0 && data.items.length > 0) {
-            const consolidated: any[] = [];
-            const groupedIndexByRkasId = new Map<number, number>();
+        const activeUids = new Set(kegiatanCards.map((c) => c.uid));
+        Object.keys(fetchedCardPairRef.current).forEach((uid) => {
+            if (!activeUids.has(uid)) {
+                delete fetchedCardPairRef.current[uid];
+            }
+        });
 
-            data.items.forEach((item: any) => {
-                const itemIdNum = Number(item.rkas_id) || 0;
-                const matchingRkas = itemIdNum > 0
-                    ? fetchedRkasItems.find((r: any) => {
-                        if (Number(r.id) === itemIdNum) return true;
-                        return Array.isArray(r.rkas_ids) && r.rkas_ids.some((rid: any) => Number(rid) === itemIdNum);
-                    })
-                    : undefined;
+        const excludeIds = editingBkuIds.length > 0 ? editingBkuIds : editingBkuId ? [editingBkuId] : [];
+        const excludeParam = isEditMode && excludeIds.length > 0 ? excludeIds.join(',') : '';
 
-                if (matchingRkas) {
-                    const canonicalId = Number(matchingRkas.id);
-                    const resolvedArkasUraian =
-                        (typeof matchingRkas.uraian_arkas === 'string' && matchingRkas.uraian_arkas.trim() !== ''
-                            ? matchingRkas.uraian_arkas.trim()
-                            : '') ||
-                        (typeof item.uraian_arkas === 'string' ? item.uraian_arkas : '');
+        kegiatanCards.forEach((card) => {
+            const pairKey =
+                card.kegiatan_id && card.rekening_id
+                    ? `${card.kegiatan_id}-${card.rekening_id}-${excludeParam}`
+                    : '';
 
-                    if (groupedIndexByRkasId.has(canonicalId)) {
-                        const existingIdx = groupedIndexByRkasId.get(canonicalId)!;
-                        const existing = consolidated[existingIdx];
-                        const mergedVolume = Number(existing.volume || 0) + Number(item.volume || 0);
-                        consolidated[existingIdx] = {
-                            ...existing,
-                            volume: mergedVolume,
-                            total: mergedVolume * Number(existing.harga_satuan || matchingRkas.harga_satuan || 0),
-                            sisa_volume_limit: Number(matchingRkas.sisa_volume || 0),
-                            uraian_arkas: resolvedArkasUraian || existing.uraian_arkas || '',
-                        };
-                    } else {
-                        groupedIndexByRkasId.set(canonicalId, consolidated.length);
-                        consolidated.push({
-                            ...item,
-                            rkas_id: canonicalId,
-                            sisa_volume_limit: Number(matchingRkas.sisa_volume || 0),
-                            uraian_arkas: resolvedArkasUraian,
-                        });
-                    }
-                } else {
-                    consolidated.push({
-                        ...item,
-                        rkas_id: itemIdNum,
+            if (!pairKey) {
+                if (fetchedCardPairRef.current[card.uid]) {
+                    delete fetchedCardPairRef.current[card.uid];
+                    setRkasItemsByCard((prev) => {
+                        const next = { ...prev };
+                        delete next[card.uid];
+                        return next;
                     });
                 }
-            });
-
-            const isDifferent =
-                consolidated.length !== data.items.length ||
-                consolidated.some(
-                    (item, idx) =>
-                        (Number(item.rkas_id) || 0) !== (Number(data.items[idx]?.rkas_id) || 0) ||
-                        (Number(item.volume) || 0) !== (Number(data.items[idx]?.volume) || 0) ||
-                        (Number(item.sisa_volume_limit) || 0) !== (Number(data.items[idx]?.sisa_volume_limit) || 0) ||
-                        String(item.uraian_arkas || '') !== String(data.items[idx]?.uraian_arkas || ''),
-                );
-
-            if (isDifferent) {
-                setData('items', consolidated);
+                return;
             }
 
-            // Sinkronkan peta volume awal per canonical ID untuk validasi non-blocking saat mode edit
-            const seedVolumes = originalEditSeedRef.current;
-            const nextOriginalVolumes: Record<number, number> = { ...seedVolumes };
-            fetchedRkasItems.forEach((r: any) => {
-                const canonicalId = Number(r.id);
-                const candidateIds = Array.from(
-                    new Set<number>([
-                        canonicalId,
-                        ...(Array.isArray(r.rkas_ids) ? r.rkas_ids.map((rid: any) => Number(rid)) : []),
-                    ].filter((id) => id > 0)),
-                );
-                const sumOrig = candidateIds.reduce((sum, rid) => sum + (seedVolumes[rid] || 0), 0);
-                if (sumOrig > 0) {
-                    nextOriginalVolumes[canonicalId] = sumOrig;
-                }
-            });
-            setOriginalEditVolumes((prev) => {
-                const prevKeys = Object.keys(prev);
-                const nextKeys = Object.keys(nextOriginalVolumes);
-                if (
-                    prevKeys.length === nextKeys.length &&
-                    nextKeys.every((k) => prev[Number(k)] === nextOriginalVolumes[Number(k)])
-                ) {
-                    return prev;
-                }
-                return nextOriginalVolumes;
-            });
-        }
-    }, [fetchedRkasItems, isEditMode]);
+            if (fetchedCardPairRef.current[card.uid] === pairKey) {
+                return;
+            }
 
-    const getOriginalVolumeForItem = (rkasId: number): number => {
-        if (!isEditMode) return 0;
-        return originalEditVolumes[Number(rkasId)] || 0;
-    };
+            fetchedCardPairRef.current[card.uid] = pairKey;
+            setLoadingRkasByCard((prev) => ({ ...prev, [card.uid]: true }));
 
-    const isItemVolumeBlocked = (item: { rkas_id: number; volume: number; sisa_volume_limit?: number }): boolean => {
+            const params: any = { kegiatan_id: card.kegiatan_id };
+            if (excludeParam) {
+                params.exclude_bku_id = excludeParam;
+            }
+
+            axios
+                .get(vroute('api.bku.uraian', { tahun, bulan, rekeningId: card.rekening_id }), { params })
+                .then((res) => {
+                    if (fetchedCardPairRef.current[card.uid] !== pairKey) return;
+                    const fetchedList: any[] = res.data?.success && Array.isArray(res.data.data) ? res.data.data : [];
+
+                    setRkasItemsByCard((prev) => ({ ...prev, [card.uid]: fetchedList }));
+
+                    if (isEditMode && fetchedList.length > 0) {
+                        // Konsolidasi multi-bulan detail ke canonical RKAS ID & sinkronkan sisa_volume_limit per card
+                        setKegiatanCards((prevCards) =>
+                            prevCards.map((c) => {
+                                if (c.uid !== card.uid || c.items.length === 0) return c;
+                                const consolidated: BkuSelectedRkasItem[] = [];
+                                const groupedIndexByRkasId = new Map<number, number>();
+
+                                c.items.forEach((item) => {
+                                    const itemIdNum = Number(item.rkas_id) || 0;
+                                    const matchingRkas =
+                                        itemIdNum > 0
+                                            ? fetchedList.find((r: any) => {
+                                                  if (Number(r.id) === itemIdNum) return true;
+                                                  return (
+                                                      Array.isArray(r.rkas_ids) &&
+                                                      r.rkas_ids.some((rid: any) => Number(rid) === itemIdNum)
+                                                  );
+                                              })
+                                            : undefined;
+
+                                    if (matchingRkas) {
+                                        const canonicalId = Number(matchingRkas.id);
+                                        const resolvedArkasUraian =
+                                            (typeof matchingRkas.uraian_arkas === 'string' &&
+                                            matchingRkas.uraian_arkas.trim() !== ''
+                                                ? matchingRkas.uraian_arkas.trim()
+                                                : '') || (typeof item.uraian_arkas === 'string' ? item.uraian_arkas : '');
+
+                                        if (groupedIndexByRkasId.has(canonicalId)) {
+                                            const existingIdx = groupedIndexByRkasId.get(canonicalId)!;
+                                            const existing = consolidated[existingIdx];
+                                            const mergedVolume = Number(existing.volume || 0) + Number(item.volume || 0);
+                                            consolidated[existingIdx] = {
+                                                ...existing,
+                                                volume: mergedVolume,
+                                                total:
+                                                    mergedVolume *
+                                                    Number(existing.harga_satuan || matchingRkas.harga_satuan || 0),
+                                                sisa_volume_limit: Number(matchingRkas.sisa_volume || 0),
+                                                uraian_arkas: resolvedArkasUraian || existing.uraian_arkas || '',
+                                            };
+                                        } else {
+                                            groupedIndexByRkasId.set(canonicalId, consolidated.length);
+                                            consolidated.push({
+                                                ...item,
+                                                rkas_id: canonicalId,
+                                                sisa_volume_limit: Number(matchingRkas.sisa_volume || 0),
+                                                uraian_arkas: resolvedArkasUraian,
+                                            });
+                                        }
+                                    } else {
+                                        consolidated.push({ ...item, rkas_id: itemIdNum });
+                                    }
+                                });
+
+                                const isDifferent =
+                                    consolidated.length !== c.items.length ||
+                                    consolidated.some(
+                                        (item, idx) =>
+                                            (Number(item.rkas_id) || 0) !== (Number(c.items[idx]?.rkas_id) || 0) ||
+                                            (Number(item.volume) || 0) !== (Number(c.items[idx]?.volume) || 0) ||
+                                            (Number(item.sisa_volume_limit) || 0) !==
+                                                (Number(c.items[idx]?.sisa_volume_limit) || 0) ||
+                                            String(item.uraian_arkas || '') !== String(c.items[idx]?.uraian_arkas || ''),
+                                    );
+
+                                return isDifferent ? { ...c, items: consolidated } : c;
+                            }),
+                        );
+
+                        const seedVolumes = originalEditSeedByCardRef.current[card.uid] || {};
+                        const nextOriginalVolumes: Record<number, number> = { ...seedVolumes };
+                        fetchedList.forEach((r: any) => {
+                            const canonicalId = Number(r.id);
+                            const candidateIds = Array.from(
+                                new Set<number>(
+                                    [
+                                        canonicalId,
+                                        ...(Array.isArray(r.rkas_ids) ? r.rkas_ids.map((rid: any) => Number(rid)) : []),
+                                    ].filter((id) => id > 0),
+                                ),
+                            );
+                            const sumOrig = candidateIds.reduce((sum, rid) => sum + (seedVolumes[rid] || 0), 0);
+                            if (sumOrig > 0) {
+                                nextOriginalVolumes[canonicalId] = sumOrig;
+                            }
+                        });
+                        setOriginalEditVolumesByCard((prev) => ({ ...prev, [card.uid]: nextOriginalVolumes }));
+                    }
+                })
+                .catch((err) => {
+                    console.error('Error fetching uraian:', err);
+                    if (fetchedCardPairRef.current[card.uid] === pairKey) {
+                        setRkasItemsByCard((prev) => ({ ...prev, [card.uid]: [] }));
+                    }
+                })
+                .finally(() => {
+                    setLoadingRkasByCard((prev) => ({ ...prev, [card.uid]: false }));
+                });
+        });
+    }, [kegiatanCards, isModalOpen, tahun, bulan, isEditMode, editingBkuId, editingBkuIds]);
+
+    const isCardItemVolumeBlocked = (
+        cardUid: string,
+        item: { rkas_id: number; volume: number; sisa_volume_limit?: number },
+    ): boolean => {
         const maxAvail = Number(item.sisa_volume_limit || 0);
         const vol = Number(item.volume || 0);
         if (vol <= maxAvail) return false;
         if (isEditMode) {
-            const origVol = getOriginalVolumeForItem(Number(item.rkas_id));
+            const origVol = originalEditVolumesByCard[cardUid]?.[Number(item.rkas_id)] || 0;
             if (origVol > 0 && vol <= origVol) {
                 return false;
             }
@@ -672,262 +706,215 @@ export default function Bku({
         return true;
     };
 
-    // Validation for Volume Limit
     const hasVolumeError = useMemo(() => {
-        return data.items.some((item) => isItemVolumeBlocked(item));
-    }, [data.items, isEditMode, originalEditVolumes]);
+        return kegiatanCards.some((card) =>
+            card.items.some((item) => isCardItemVolumeBlocked(card.uid, item)),
+        );
+    }, [kegiatanCards, isEditMode, originalEditVolumesByCard]);
 
-    // Derived Data for Dropdowns
-    const uniqueActivities = fetchedActivities;
+    const totalSelectedItemsCount = useMemo(
+        () => kegiatanCards.reduce((sum, card) => sum + card.items.length, 0),
+        [kegiatanCards],
+    );
 
-    const availableAccounts = useMemo(() => {
-        if (!selectedActivityId) return fetchedAccounts;
-        return fetchedAccounts.filter(acc => String(acc.kegiatan_id) === String(selectedActivityId));
-    }, [selectedActivityId, fetchedAccounts]);
+    const hasEmptyKegiatanCard = useMemo(
+        () => kegiatanCards.some((card) => card.items.length === 0),
+        [kegiatanCards],
+    );
 
-    const availableRkasItems = useMemo(() => {
-        // Return all fetched items, letting the user verify availability visually if needed
-        // or ensure backend sends correct sisa_volume.
-        // If we strictly filter > 0 here and backend sends 0 or null, nothing shows.
-        if (!fetchedRkasItems) return [];
-        return fetchedRkasItems;
-    }, [fetchedRkasItems]);
-
-    // Handle Item Selection (Checkbox)
-    const handleItemSelection = (rkasItem: any, isChecked: boolean) => {
-        let newItems = [...data.items];
-        if (isChecked) {
-            // Add item
-            newItems.push({
-                rkas_id: rkasItem.id,
-                uraian: rkasItem.uraian,
-                uraian_arkas: rkasItem.uraian_arkas || '',
-                volume: rkasItem.sisa_volume || 0,
-                sisa_volume_limit: rkasItem.sisa_volume || 0,
-                satuan: rkasItem.satuan,
-                harga_satuan: rkasItem.harga_satuan,
-                total: (rkasItem.sisa_volume || 0) * rkasItem.harga_satuan,
-                kegiatan_id: selectedActivityId,
-                rekening_id: selectedAccountId
-            });
-        } else {
-            // Remove item
-            newItems = newItems.filter(i => Number(i.rkas_id) !== Number(rkasItem.id));
-        }
-        setData('items', newItems);
-    };
-
-    const handleSelectAll = (isChecked: boolean) => {
-        let newItems = [...data.items];
-        const visibleIds = availableRkasItems.map(item => Number(item.id));
-
-        if (isChecked) {
-            availableRkasItems.forEach(item => {
-                if (!newItems.some(i => Number(i.rkas_id) === Number(item.id))) {
-                    newItems.push({
-                        rkas_id: item.id,
-                        uraian: item.uraian,
-                        uraian_arkas: item.uraian_arkas || '',
-                        volume: item.sisa_volume || 0,
-                        sisa_volume_limit: item.sisa_volume || 0,
-                        satuan: item.satuan,
-                        harga_satuan: item.harga_satuan,
-                        total: (item.sisa_volume || 0) * item.harga_satuan,
-                        kegiatan_id: selectedActivityId,
-                        rekening_id: selectedAccountId
-                    });
-                }
-            });
-        } else {
-            newItems = newItems.filter(i => !visibleIds.includes(Number(i.rkas_id)));
-        }
-        setData('items', newItems);
-    };
-
-    const updateItemField = (rkasId: number, field: string, value: any) => {
-        const newItems = data.items.map(item => {
-            if (Number(item.rkas_id) === Number(rkasId)) {
-                const updatedItem = { ...item, [field]: value };
-                // Auto calc total
-                if (field === 'volume' || field === 'harga_satuan') {
-                    updatedItem.total = updatedItem.volume * updatedItem.harga_satuan;
-                }
-                return updatedItem;
-            }
-            return item;
+    const handleSelectCardActivity = (cardUid: string, activityId: string) => {
+        delete fetchedCardPairRef.current[cardUid];
+        setRkasItemsByCard((prev) => {
+            const next = { ...prev };
+            delete next[cardUid];
+            return next;
         });
-        setData('items', newItems);
+        setKegiatanCards((prev) =>
+            prev.map((c) =>
+                c.uid === cardUid
+                    ? {
+                          ...c,
+                          kegiatan_id: activityId,
+                          rekening_id: '',
+                          items: [],
+                          tax_manually_edited: false,
+                          siplah_tax_lock: null,
+                      }
+                    : c,
+            ),
+        );
+    };
+
+    const handleSelectCardAccount = (cardUid: string, accountId: string) => {
+        delete fetchedCardPairRef.current[cardUid];
+        setKegiatanCards((prev) =>
+            prev.map((c) =>
+                c.uid === cardUid
+                    ? {
+                          ...c,
+                          rekening_id: accountId,
+                          items: [],
+                          tax_manually_edited: false,
+                          siplah_tax_lock: null,
+                      }
+                    : c,
+            ),
+        );
+    };
+
+    const handleToggleCardItem = (cardUid: string, rkasItem: any, isChecked: boolean) => {
+        setKegiatanCards((prev) =>
+            prev.map((c) => {
+                if (c.uid !== cardUid) return c;
+                let newItems = [...c.items];
+                if (isChecked) {
+                    if (!newItems.some((i) => Number(i.rkas_id) === Number(rkasItem.id))) {
+                        newItems.push({
+                            rkas_id: rkasItem.id,
+                            uraian: rkasItem.uraian,
+                            uraian_arkas: rkasItem.uraian_arkas || '',
+                            volume: rkasItem.sisa_volume || 0,
+                            sisa_volume_limit: rkasItem.sisa_volume || 0,
+                            satuan: rkasItem.satuan,
+                            harga_satuan: rkasItem.harga_satuan,
+                            total: (rkasItem.sisa_volume || 0) * rkasItem.harga_satuan,
+                            kegiatan_id: c.kegiatan_id,
+                            rekening_id: c.rekening_id,
+                        });
+                    }
+                } else {
+                    newItems = newItems.filter((i) => Number(i.rkas_id) !== Number(rkasItem.id));
+                }
+                return { ...c, items: newItems };
+            }),
+        );
+    };
+
+    const handleToggleCardSelectAll = (cardUid: string, isChecked: boolean) => {
+        const visibleItems = rkasItemsByCard[cardUid] || [];
+        const visibleIds = visibleItems.map((item) => Number(item.id));
+        setKegiatanCards((prev) =>
+            prev.map((c) => {
+                if (c.uid !== cardUid) return c;
+                let newItems = [...c.items];
+                if (isChecked) {
+                    visibleItems.forEach((item) => {
+                        if (!newItems.some((i) => Number(i.rkas_id) === Number(item.id))) {
+                            newItems.push({
+                                rkas_id: item.id,
+                                uraian: item.uraian,
+                                uraian_arkas: item.uraian_arkas || '',
+                                volume: item.sisa_volume || 0,
+                                sisa_volume_limit: item.sisa_volume || 0,
+                                satuan: item.satuan,
+                                harga_satuan: item.harga_satuan,
+                                total: (item.sisa_volume || 0) * item.harga_satuan,
+                                kegiatan_id: c.kegiatan_id,
+                                rekening_id: c.rekening_id,
+                            });
+                        }
+                    });
+                } else {
+                    newItems = newItems.filter((i) => !visibleIds.includes(Number(i.rkas_id)));
+                }
+                return { ...c, items: newItems };
+            }),
+        );
+    };
+
+    const handleUpdateCardItemVolume = (cardUid: string, rkasId: number, volume: number) => {
+        setKegiatanCards((prev) =>
+            prev.map((c) => {
+                if (c.uid !== cardUid) return c;
+                return {
+                    ...c,
+                    items: c.items.map((item) =>
+                        Number(item.rkas_id) === Number(rkasId)
+                            ? { ...item, volume, total: volume * item.harga_satuan }
+                            : item,
+                    ),
+                };
+            }),
+        );
+    };
+
+    const handleAddKegiatanCard = () => {
+        setKegiatanCards((prev) => [...prev, createEmptyKegiatanCard()]);
+        setTimeout(() => {
+            if (step2ScrollContainerRef.current) {
+                step2ScrollContainerRef.current.scrollTo({
+                    top: step2ScrollContainerRef.current.scrollHeight,
+                    behavior: 'smooth',
+                });
+            }
+        }, 60);
+    };
+
+    const handleRemoveKegiatanCard = (cardUid: string) => {
+        delete fetchedCardPairRef.current[cardUid];
+        setRkasItemsByCard((prev) => {
+            const next = { ...prev };
+            delete next[cardUid];
+            return next;
+        });
+        setKegiatanCards((prev) => {
+            if (prev.length <= 1) return prev;
+            return prev.filter((c) => c.uid !== cardUid);
+        });
+    };
+
+    const handleUpdateCardState = (cardUid: string, updater: (prev: BkuKegiatanCard) => BkuKegiatanCard) => {
+        setKegiatanCards((prev) => prev.map((c) => (c.uid === cardUid ? updater(c) : c)));
     };
 
     useEffect(() => {
-        // Reset selections when modal closes or opens
         if (!isModalOpen) {
-            setSelectedActivityId('');
-            setSelectedAccountId('');
-            setDetailUraian('');
-            setStatusPegawai('');
-            setGolonganASN('');
-            setDetectedTaxes({ is_ppn: false, is_pph21: false, is_pph22: false, is_pph23: false, is_pph4: false });
+            setKegiatanCards([createEmptyKegiatanCard()]);
+            setEditingBkuIds([]);
+            setOriginalEditVolumesByCard({});
+            originalEditSeedByCardRef.current = {};
+            setRkasItemsByCard({});
+            setLoadingRkasByCard({});
+            setAiVariantIndexByCard({});
+            setGeneratingAiCardUid(null);
+            fetchedCardPairRef.current = {};
+            setIsDuplicateCombinationModalOpen(false);
+            setDuplicateCombinationErrorText('');
         }
     }, [isModalOpen]);
 
-    // Stable key dari items yang dipilih — hanya berubah saat item benar-benar ditambah/dihapus
-    const itemsKey = useMemo(() => data.items.map((i: any) => `${i.rkas_id}`).sort().join(','), [data.items]);
-    const totalTransaksi = useMemo(() => data.items.reduce((sum: number, item: any) => sum + (item.total || 0), 0), [data.items]);
+    const totalTransaksi = useMemo(
+        () => kegiatanCards.reduce((sum, card) => sum + getCardSubtotal(card), 0),
+        [kegiatanCards],
+    );
 
-    // Deteksi pajak yang berlaku (update badge) — ringan, hanya set detectedTaxes
+    const hasNpwp = !!(data.npwp && data.npwp.trim() !== '' && !data.no_npwp);
+
+    const cardsTaxFingerprint = useMemo(
+        () =>
+            kegiatanCards
+                .map(
+                    (c) =>
+                        `${c.uid}:${c.rekening_id}:${getCardItemsKey(c)}:${getCardSubtotal(c)}:${c.has_tax}:${c.pajak}:${c.persen_pajak}:${c.has_local_tax}:${c.pajak_daerah}:${c.persen_pajak_daerah}:${c.tax_manually_edited}`,
+                )
+                .join('|'),
+        [kegiatanCards],
+    );
+
+    // Hitung & deteksi otomatis pajak per KegiatanCard (PPN threshold menggunakan total seluruh nota)
     useEffect(() => {
-        if (data.items.length === 0) {
-            setDetectedTaxes({ is_ppn: false, is_pph21: false, is_pph22: false, is_pph23: false, is_pph4: false });
-            return;
-        }
-        const selectedRekeningIds = [...new Set(data.items.map((i: any) => String(i.rekening_id)))];
-        const selectedAccounts = fetchedAccounts.filter((acc: any) => selectedRekeningIds.includes(String(acc.id)));
-        setDetectedTaxes({
-            is_ppn: selectedAccounts.some((a: any) => a.is_ppn),
-            is_pph21: selectedAccounts.some((a: any) => a.is_pph21),
-            is_pph22: selectedAccounts.some((a: any) => a.is_pph22),
-            is_pph23: selectedAccounts.some((a: any) => a.is_pph23),
-            is_pph4: selectedAccounts.some((a: any) => a.is_pph4),
+        setKegiatanCards((prevCards) => {
+            let changed = false;
+            const nextCards = prevCards.map((card) => {
+                const updated = recalculateCardTaxes(card, totalTransaksi, hasNpwp, fetchedAccounts, true);
+                if (updated !== card) {
+                    changed = true;
+                }
+                return updated;
+            });
+            return changed ? nextCards : prevCards;
         });
-    }, [itemsKey, fetchedAccounts]);
-
-    // Auto-set pajak pada form — Berjalan saat items atau totalTransaksi berubah
-    useEffect(() => {
-        if (data.items.length === 0) return;
-
-        // Pertahankan pajak eksak dari nota SIPLah ARKAS yang dipilih selama daftar item belum diubah manual
-        if (siplahTaxOverrideRef.current && siplahTaxOverrideRef.current.itemsKey === itemsKey) {
-            return;
-        }
-        siplahTaxOverrideRef.current = null;
-
-        const selectedRekeningIds = [...new Set(data.items.map((i: any) => String(i.rekening_id)))];
-        const selectedAccounts = fetchedAccounts.filter((acc: any) => selectedRekeningIds.includes(String(acc.id)));
-
-        const taxes = {
-            is_ppn: selectedAccounts.some((a: any) => a.is_ppn),
-            is_pph21: selectedAccounts.some((a: any) => a.is_pph21),
-            is_pph22: selectedAccounts.some((a: any) => a.is_pph22),
-            is_pph23: selectedAccounts.some((a: any) => a.is_pph23),
-        };
-
-        setData((prev: any) => {
-            const hasNpwp = !!(prev.npwp && prev.npwp.trim() !== '' && !prev.no_npwp);
-            let newHasTax = false;
-            let newPajak = prev.pajak;
-            let newPersenPajak = prev.persen_pajak;
-
-            if (taxes.is_pph21) {
-                newHasTax = true;
-                newPajak = 'PPh 21';
-            } else if (taxes.is_pph23 && !taxes.is_pph21) {
-                if (taxes.is_ppn && totalTransaksi >= 2000000) {
-                    newHasTax = true;
-                    newPajak = 'PPN';
-                    newPersenPajak = '11';
-                } else {
-                    newHasTax = true;
-                    newPajak = 'PPh 23';
-                    newPersenPajak = hasNpwp ? '2' : '4';
-                }
-            } else if (taxes.is_pph22) {
-                newHasTax = true;
-                newPajak = 'PPh 22';
-                newPersenPajak = hasNpwp ? '1.5' : '3';
-            } else if (taxes.is_ppn && totalTransaksi >= 2000000) {
-                newHasTax = true;
-                newPajak = 'PPN';
-                newPersenPajak = '11';
-            }
-
-            const updates: any = {};
-            if (newHasTax) {
-                if (prev.has_tax !== true) updates.has_tax = true;
-                if (prev.pajak !== newPajak) updates.pajak = newPajak;
-                if (newPajak !== 'PPh 21' && prev.persen_pajak !== newPersenPajak) {
-                    updates.persen_pajak = newPersenPajak;
-                }
-            } else {
-                if (prev.has_tax !== false) {
-                    updates.has_tax = false;
-                    updates.total_pajak = 0;
-                }
-            }
-
-            // Fitur deteksi otomatis pajak daerah (PB1) dihapus sesuai permintaan.
-            // Pengguna kini dapat mencentang dan memilih PB1/SPPD secara manual tanpa di-reset atau dipaksa.
-
-            if (Object.keys(updates).length > 0) {
-                return { ...prev, ...updates };
-            }
-            return prev;
-        });
-    }, [itemsKey, totalTransaksi, fetchedAccounts]);
-
-    // Auto-set PPh 21 persen berdasarkan status pegawai & golongan
-    useEffect(() => {
-        if (!detectedTaxes.is_pph21 || data.pajak !== 'PPh 21') return;
-
-        const hasNpwp = !!(data.npwp && data.npwp.trim() !== '' && !data.no_npwp);
-
-        if (statusPegawai === 'ASN') {
-            let rate = '0';
-            if (golonganASN === 'Golongan III') rate = '5';
-            else if (golonganASN === 'Golongan IV') rate = '15';
-            setData('persen_pajak', rate);
-        } else if (statusPegawai === 'Non-ASN') {
-            const rate = getTarifPPh21NonASN(totalTransaksi, hasNpwp);
-            setData('persen_pajak', String(rate));
-        }
-    }, [statusPegawai, golonganASN]);
-
-    // Auto-calculate Tax Amount
-    useEffect(() => {
-        const totalTransaction = data.items.reduce((sum: number, item: any) => sum + (item.total || 0), 0);
-
-        const siplahTaxLock = siplahTaxOverrideRef.current;
-        if (
-            siplahTaxLock &&
-            siplahTaxLock.itemsKey === itemsKey &&
-            data.has_tax === siplahTaxLock.hasTax &&
-            data.pajak === siplahTaxLock.pajak &&
-            String(data.persen_pajak) === String(siplahTaxLock.persenPajak)
-        ) {
-            if (data.total_pajak !== siplahTaxLock.totalPajak) {
-                setData('total_pajak', siplahTaxLock.totalPajak);
-            }
-            return;
-        }
-
-        // Main Tax
-        if (data.has_tax && data.persen_pajak) {
-            let amount = 0;
-            const persen = Number(data.persen_pajak);
-            
-            if (data.pajak === 'PPN') {
-                amount = Math.floor(totalTransaction * (persen / (100 + persen)));
-            } else {
-                amount = Math.floor(totalTransaction * (persen / 100));
-            }
-
-            if (data.total_pajak !== amount) {
-                setData('total_pajak', amount);
-            }
-        } else if (!data.has_tax && data.total_pajak !== 0) {
-            setData('total_pajak', 0);
-        }
-
-        // Local Tax
-        if (data.has_local_tax && data.persen_pajak_daerah) {
-            const amount = Math.floor(totalTransaction * (Number(data.persen_pajak_daerah) / 100));
-            if (data.total_pajak_daerah !== amount) {
-                setData('total_pajak_daerah', amount);
-            }
-        } else if (!data.has_local_tax && data.total_pajak_daerah !== 0) {
-            setData('total_pajak_daerah', 0);
-        }
-    }, [data.has_tax, data.pajak, data.persen_pajak, data.has_local_tax, data.persen_pajak_daerah, data.items]);
+    }, [cardsTaxFingerprint, totalTransaksi, hasNpwp, fetchedAccounts]);
 
     // Delete Confirmation State
     const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
@@ -1073,9 +1060,13 @@ export default function Bku({
         if (!canWrite) return;
         setIsEditMode(false);
         setEditingBkuId(null);
+        setEditingBkuIds([]);
         setOriginalJenisTransaksi('');
-        setOriginalEditVolumes({});
-        originalEditSeedRef.current = {};
+        setKegiatanCards([createEmptyKegiatanCard()]);
+        setOriginalEditVolumesByCard({});
+        originalEditSeedByCardRef.current = {};
+        setRkasItemsByCard({});
+        fetchedCardPairRef.current = {};
         resetSiplahPickerState();
         clearStep1Errors();
         reset();
@@ -1089,9 +1080,13 @@ export default function Bku({
         setIsModalOpen(false);
         setIsEditMode(false);
         setEditingBkuId(null);
+        setEditingBkuIds([]);
         setOriginalJenisTransaksi('');
-        setOriginalEditVolumes({});
-        originalEditSeedRef.current = {};
+        setKegiatanCards([createEmptyKegiatanCard()]);
+        setOriginalEditVolumesByCard({});
+        originalEditSeedByCardRef.current = {};
+        setRkasItemsByCard({});
+        fetchedCardPairRef.current = {};
         resetSiplahPickerState();
         clearStep1Errors();
         setCurrentStep(1);
@@ -1206,15 +1201,6 @@ export default function Bku({
     };
 
 
-    const isNoteDuplicate = (noteNumber: string) => {
-        if (!noteNumber) return false;
-        // Cek di seluruh transaksi (allUsedNotes) bukan hanya bkuData bulan ini
-        return (allUsedNotes || []).some((item: any) => {
-            if (isEditMode && item.id === editingBkuId) return false;
-            return item.id_transaksi === noteNumber || item.nomor_nota === noteNumber;
-        });
-    };
-
     const generateNextBpu = () => {
         // Jika tidak ada lastNoteNumber, mulai dari BPU-001
         if (!lastNoteNumber) return 'BPU-001';
@@ -1244,6 +1230,55 @@ export default function Bku({
             if (element) element.focus();
         }, 0);
     };
+
+    const findDuplicateCombinationCards = (noteNumber: string): Record<string, string> => {
+        const normalizedNote = String(noteNumber || '').trim().toLowerCase();
+        if (!normalizedNote) return {};
+
+        const excludedIds = new Set<number>(
+            isEditMode
+                ? (editingBkuIds.length > 0 ? editingBkuIds : editingBkuId ? [editingBkuId] : [])
+                : [],
+        );
+
+        const conflicts: Record<string, string> = {};
+        const seenInModal = new Map<string, string>();
+
+        kegiatanCards.forEach((card) => {
+            if (!card.kegiatan_id || !card.rekening_id) return;
+            const pairKey = `${card.kegiatan_id}-${card.rekening_id}`;
+
+            if (seenInModal.has(pairKey)) {
+                const firstUid = seenInModal.get(pairKey)!;
+                conflicts[firstUid] = 'Nomor nota, kegiatan, dan rekening belanja ini sudah ada.';
+                conflicts[card.uid] = 'Nomor nota, kegiatan, dan rekening belanja ini sudah ada.';
+                return;
+            }
+            seenInModal.set(pairKey, card.uid);
+
+            const existsInDb = (allUsedNotes || []).some((n: any) => {
+                if (excludedIds.has(Number(n.id))) return false;
+                const noteA = String(n.id_transaksi || '').trim().toLowerCase();
+                const noteB = String(n.nomor_nota || '').trim().toLowerCase();
+                if (noteA !== normalizedNote && noteB !== normalizedNote) return false;
+                return (
+                    String(n.kode_kegiatan_id || '') === String(card.kegiatan_id) &&
+                    String(n.rekening_belanja_id || '') === String(card.rekening_id)
+                );
+            });
+
+            if (existsInDb) {
+                conflicts[card.uid] = 'Nomor nota, kegiatan, dan rekening belanja ini sudah ada.';
+            }
+        });
+
+        return conflicts;
+    };
+
+    const duplicateCardConflicts = useMemo(
+        () => findDuplicateCombinationCards(data.nomor_nota),
+        [kegiatanCards, data.nomor_nota, allUsedNotes, isEditMode, editingBkuId, editingBkuIds],
+    );
 
     const nextStep = () => {
         if (currentStep === 1) {
@@ -1276,13 +1311,13 @@ export default function Bku({
         }
         
         if (currentStep === 2) {
-            // Check Duplicate
-            if (data.nomor_nota && isNoteDuplicate(data.nomor_nota)) {
-                setIsDuplicateNoteModalOpen(true);
+            if (data.nomor_nota && Object.keys(duplicateCardConflicts).length > 0) {
+                setDuplicateCombinationErrorText('');
+                setIsDuplicateCombinationModalOpen(true);
                 return;
             }
 
-            // Check Empty
+            // Jika masih kosong, tampilkan konfirmasi auto-generate BPU-XXX.
             if (!data.nomor_nota) {
                 setIsNoteConfirmationOpen(true);
                 return;
@@ -1298,6 +1333,12 @@ export default function Bku({
         const nextBpu = generateNextBpu();
         setData('nomor_nota', nextBpu);
         setIsNoteConfirmationOpen(false);
+        const conflicts = findDuplicateCombinationCards(nextBpu);
+        if (Object.keys(conflicts).length > 0) {
+            setDuplicateCombinationErrorText('');
+            setIsDuplicateCombinationModalOpen(true);
+            return;
+        }
         // Lanjut ke step berikutnya setelah auto-generate
         setTimeout(() => {
             setCurrentStep(3);
@@ -1425,25 +1466,10 @@ export default function Bku({
         }
         setAlamatTokoError('');
 
-        transform((data) => {
-            // 1. Extract Unique Activity/Account Pairs
-            const pairs = new Map();
-            data.items.forEach(item => {
-                if (item.kegiatan_id && item.rekening_id) {
-                    const key = `${item.kegiatan_id}-${item.rekening_id}`;
-                    if (!pairs.has(key)) {
-                        pairs.set(key, {
-                            kegiatan_id: item.kegiatan_id,
-                            rekening_id: item.rekening_id
-                        });
-                    }
-                }
-            });
-            const uniquePairs = Array.from(pairs.values());
-
-            // 2. Map Items
-            const mappedItems = data.items.map(item => {
-                return {
+        transform((formData) => {
+            const activeCards = kegiatanCards.filter((card) => card.items.length > 0);
+            const allFlatItems = activeCards.flatMap((card) =>
+                card.items.map((item) => ({
                     id: item.rkas_id,
                     uraian_text: item.uraian,
                     uraian_arkas: item.uraian_arkas || null,
@@ -1451,31 +1477,55 @@ export default function Bku({
                     jumlah_belanja: item.total,
                     volume: item.volume,
                     harga_satuan: item.harga_satuan,
-                    kegiatan_id: item.kegiatan_id,
-                    rekening_id: item.rekening_id
-                };
-            });
+                    kegiatan_id: item.kegiatan_id || card.kegiatan_id,
+                    rekening_id: item.rekening_id || card.rekening_id,
+                })),
+            );
+
+            const kegiatanEntries = activeCards.map((card) => ({
+                bku_id: card.bku_id,
+                kegiatan_id: card.kegiatan_id,
+                rekening_id: card.rekening_id,
+                uraian_opsional: card.uraian_opsional,
+                pajak: card.has_tax ? card.pajak : null,
+                persen_pajak: card.has_tax ? card.persen_pajak : null,
+                total_pajak: card.has_tax ? card.total_pajak : 0,
+                pajak_daerah: card.has_local_tax ? card.pajak_daerah : null,
+                persen_pajak_daerah: card.has_local_tax ? card.persen_pajak_daerah : null,
+                total_pajak_daerah: card.has_local_tax ? card.total_pajak_daerah : 0,
+                uraian_items: card.items.map((item) => ({
+                    id: item.rkas_id,
+                    uraian_text: item.uraian,
+                    uraian_arkas: item.uraian_arkas || null,
+                    satuan: item.satuan,
+                    jumlah_belanja: item.total,
+                    volume: item.volume,
+                    harga_satuan: item.harga_satuan,
+                    kegiatan_id: item.kegiatan_id || card.kegiatan_id,
+                    rekening_id: item.rekening_id || card.rekening_id,
+                })),
+            }));
+
+            const firstCard = activeCards[0];
 
             return {
-                ...data,
-                uraian_opsional: detailUraian,
-                // Map frontend fields to backend validation rules
-                nama_penyedia: data.nama_toko,
-                nama_penerima: data.nama_penerima_pembayaran,
-                alamat: data.alamat_toko,
-                // Fix Casing for Validation
-                jenis_transaksi: data.jenis_transaksi === 'Tunai' ? 'tunai' : 'non-tunai',
-                // Arrays
-                kode_kegiatan_id: uniquePairs.map((p: any) => p.kegiatan_id),
-                kode_rekening_id: uniquePairs.map((p: any) => p.rekening_id),
-                uraian_items: mappedItems,
-                // Send flat structure as requested to match DB
-                pajak: data.has_tax ? data.pajak : null,
-                persen_pajak: data.persen_pajak,
-                total_pajak: data.total_pajak,
-                pajak_daerah: data.has_local_tax ? data.pajak_daerah : null,
-                persen_pajak_daerah: data.persen_pajak_daerah,
-                total_pajak_daerah: data.total_pajak_daerah,
+                ...formData,
+                uraian_opsional: firstCard?.uraian_opsional || '',
+                nama_penyedia: formData.nama_toko,
+                nama_penerima: formData.nama_penerima_pembayaran,
+                alamat: formData.alamat_toko,
+                jenis_transaksi: formData.jenis_transaksi === 'Tunai' ? 'tunai' : 'non-tunai',
+                kode_kegiatan_id: activeCards.map((c) => c.kegiatan_id),
+                kode_rekening_id: activeCards.map((c) => c.rekening_id),
+                uraian_items: allFlatItems,
+                kegiatan_entries: kegiatanEntries,
+                ...(isEditMode && editingBkuIds.length > 0 ? { sibling_bku_ids: editingBkuIds } : {}),
+                pajak: firstCard?.has_tax ? firstCard.pajak : null,
+                persen_pajak: firstCard?.has_tax ? firstCard.persen_pajak : null,
+                total_pajak: firstCard?.has_tax ? firstCard.total_pajak : 0,
+                pajak_daerah: firstCard?.has_local_tax ? firstCard.pajak_daerah : null,
+                persen_pajak_daerah: firstCard?.has_local_tax ? firstCard.persen_pajak_daerah : null,
+                total_pajak_daerah: firstCard?.has_local_tax ? firstCard.total_pajak_daerah : 0,
             };
         });
 
@@ -1484,20 +1534,17 @@ export default function Bku({
                 setJenisTransaksiError(err.jenis_transaksi);
                 setCurrentStep(1);
                 focusJenisTransaksi();
+            } else if (err?.nomor_nota) {
+                setDuplicateCombinationErrorText(String(err.nomor_nota));
+                setCurrentStep(2);
+                setIsDuplicateCombinationModalOpen(true);
             }
         };
 
         if (isEditMode && editingBkuId) {
             put(vroute('bku.update', editingBkuId), {
                 onSuccess: () => {
-                    setIsModalOpen(false);
-                    setIsEditMode(false);
-                    setEditingBkuId(null);
-                    setOriginalJenisTransaksi('');
-                    resetSiplahPickerState();
-                    clearStep1Errors();
-                    reset();
-                    setCurrentStep(1);
+                    closeModal();
                 },
                 onError: (errors: any) => {
                     console.error("Update BKU Error:", errors);
@@ -1508,12 +1555,7 @@ export default function Bku({
         } else {
             post(vroute('bku.store'), {
                 onSuccess: () => {
-                    setIsModalOpen(false);
-                    setOriginalJenisTransaksi('');
-                    resetSiplahPickerState();
-                    clearStep1Errors();
-                    reset();
-                    setCurrentStep(1);
+                    closeModal();
                 },
                 onError: (errors: any) => {
                     console.error("Store BKU Error:", errors);
@@ -1721,34 +1763,25 @@ export default function Bku({
         setEditingBkuId(item.id);
         setOriginalJenisTransaksi(normalizedJenis);
         clearStep1Errors();
-        const details = item.uraian_details || item.uraianDetails || [];
-        const kegId = item.kode_kegiatan_id || item.kode_kegiatan?.id || details[0]?.kode_kegiatan_id || '';
-        const rekId = item.rekening_belanja_id || item.rekening_belanja?.id || details[0]?.rekening_belanja_id || details[0]?.rekening_id || '';
-        setSelectedActivityId(String(kegId));
-        setSelectedAccountId(String(rekId));
-        setDetailUraian(item.uraian_opsional || '');
 
-        const mappedItems = details.map((d: any) => ({
-            rkas_id: Number(d.rkas_id || d.rkas_perubahan_id || d.kinerja_rkas_id || d.kinerja_rkas_perubahan_id || d.silpa_rkas_id || d.kinerja_silpa_rkas_id || d.bosda_rkas_id || d.bosda_rkas_perubahan_id || 0) || 0,
-            uraian: d.uraian,
-            uraian_arkas: d.uraian_arkas || '',
-            volume: Number(d.volume || 0),
-            sisa_volume_limit: Number(d.volume || 0),
-            satuan: d.satuan || '',
-            harga_satuan: Number(d.harga_satuan || 0),
-            total: Number(d.jumlah || (d.volume * d.harga_satuan) || 0),
-            kegiatan_id: String(d.kode_kegiatan_id || item.kode_kegiatan_id || ''),
-            rekening_id: String(d.rekening_belanja_id || item.rekening_belanja_id || '')
-        }));
+        // Kumpulkan semua baris BKU dengan Nomor Nota (id_transaksi) yang sama pada bulan aktif
+        const noteKey = String(item.id_transaksi || '').trim();
+        const siblingRows = noteKey
+            ? (bkuData || [])
+                  .filter(
+                      (row: any) =>
+                          !row.is_bunga_record && String(row.id_transaksi || '').trim() === noteKey,
+                  )
+                  .sort((a: any, b: any) => Number(a.id) - Number(b.id))
+            : [item];
+        const rowsToLoad = siblingRows.length > 0 ? siblingRows : [item];
 
-        const seedVolumes: Record<number, number> = {};
-        mappedItems.forEach((mi: any) => {
-            if (mi.rkas_id > 0) {
-                seedVolumes[mi.rkas_id] = (seedVolumes[mi.rkas_id] || 0) + Number(mi.volume || 0);
-            }
-        });
-        originalEditSeedRef.current = seedVolumes;
-        setOriginalEditVolumes(seedVolumes);
+        const { cards, seedVolumesByCardUid } = buildKegiatanCardsFromBkuRows(rowsToLoad);
+        fetchedCardPairRef.current = {};
+        setEditingBkuIds(rowsToLoad.map((r: any) => Number(r.id)).filter((id: number) => id > 0));
+        setKegiatanCards(cards);
+        originalEditSeedByCardRef.current = seedVolumesByCardUid;
+        setOriginalEditVolumesByCard(seedVolumesByCardUid);
 
         const isNoEntity = !!(item.nama_penerima_pembayaran && !item.nama_toko);
 
@@ -1769,7 +1802,7 @@ export default function Bku({
             tanggal_nota: item.tanggal_transaksi ? String(item.tanggal_transaksi).split(' ')[0] : '',
             id_transaksi_arkas: item.id_transaksi_arkas || '',
             nomor_nota_arkas: item.nomor_nota_arkas || '',
-            items: mappedItems,
+            items: cards.flatMap((c) => c.items),
             bebas_pajak: !item.total_pajak && !item.total_pajak_daerah,
             has_tax: !!(item.pajak && Number(item.total_pajak) > 0),
             pajak: item.pajak || 'PPN',
@@ -2263,35 +2296,41 @@ export default function Bku({
         </div>
     );
 
-    const handleGenerateAiUraian = async (isRegenerate: boolean = false) => {
-        // Cari label kegiatan dan rekening
-        const currentActivity = fetchedActivities.find(act => String(act.id || act.kode) === String(selectedActivityId));
-        const currentAccount = fetchedAccounts.find(acc => String(acc.id || acc.kode_rekening) === String(selectedAccountId));
+    const handleGenerateAiUraianForCard = async (cardUid: string, isRegenerate: boolean = false) => {
+        const targetCard = kegiatanCards.find((c) => c.uid === cardUid);
+        if (!targetCard) return;
 
-        const kegiatanText = currentActivity 
-            ? `${currentActivity.kode || ''} - ${currentActivity.uraian || ''}`.trim().replace(/^- |-$/, '') 
+        const currentActivity = fetchedActivities.find(
+            (act) => String(act.id || act.kode) === String(targetCard.kegiatan_id),
+        );
+        const currentAccount = fetchedAccounts.find(
+            (acc) => String(acc.id || acc.kode_rekening) === String(targetCard.rekening_id),
+        );
+
+        const kegiatanText = currentActivity
+            ? `${currentActivity.kode || ''} - ${currentActivity.uraian || ''}`.trim().replace(/^- |-$/, '')
             : '';
-        const rekeningText = currentAccount 
-            ? `${currentAccount.kode_rekening || ''} - ${currentAccount.rincian_objek || ''}`.trim().replace(/^- |-$/, '') 
+        const rekeningText = currentAccount
+            ? `${currentAccount.kode_rekening || ''} - ${currentAccount.rincian_objek || ''}`.trim().replace(/^- |-$/, '')
             : '';
 
         const rekananText = (data.nama_toko || data.nama_penerima_pembayaran || '').trim();
 
-        // Validasi minimal: harus ada kegiatan, rekening, atau items
-        if (!selectedActivityId && !selectedAccountId && (!data.items || data.items.length === 0)) {
+        if (!targetCard.kegiatan_id && !targetCard.rekening_id && targetCard.items.length === 0) {
             alert('Silakan pilih Jenis Kegiatan, Rekening Belanja, atau rincian item belanja terlebih dahulu agar Asisten AI dapat merumuskan uraian.');
             return;
         }
 
-        const nextVariantIndex = isRegenerate ? aiUraianVariantIndex + 1 : 0;
-        setIsGeneratingAiUraian(true);
+        const currentVariantIdx = aiVariantIndexByCard[cardUid] || 0;
+        const nextVariantIndex = isRegenerate ? currentVariantIdx + 1 : 0;
+        setGeneratingAiCardUid(cardUid);
 
         try {
             const payload = {
                 nama_rekanan: rekananText,
                 kegiatan: kegiatanText,
                 rekening: rekeningText,
-                items: (data.items || []).map((item: any) => ({
+                items: targetCard.items.map((item) => ({
                     uraian: item.uraian,
                     volume: item.volume,
                     satuan: item.satuan,
@@ -2303,26 +2342,29 @@ export default function Bku({
 
             const res = await axios.post(vroute('api.bku.ai-generate-uraian'), payload);
             if (res.data && res.data.success) {
-                setDetailUraian(res.data.uraian);
-                setAiUraianVariantIndex(nextVariantIndex);
+                handleUpdateCardState(cardUid, (prev) => ({
+                    ...prev,
+                    uraian_opsional: res.data.uraian,
+                }));
+                setAiVariantIndexByCard((prev) => ({ ...prev, [cardUid]: nextVariantIndex }));
             }
         } catch (err: any) {
             console.error('Error generating AI Uraian:', err);
             if (err.response && err.response.status === 403 && err.response.data?.error_type === 'NO_API_KEY') {
-                setAiErrorMessage(err.response.data.message || 'Kunci API DeepSeek belum dikonfigurasi pada profil Anda.');
+                setAiErrorMessage(err.response.data.message || 'Provider AI belum dikonfigurasi pada profil Anda.');
                 setIsAiApiKeyModalOpen(true);
             } else {
                 const errMsg = err.response?.data?.message || 'Gagal memanggil Asisten AI. Pastikan server terhubung.';
                 alert(errMsg);
             }
         } finally {
-            setIsGeneratingAiUraian(false);
+            setGeneratingAiCardUid(null);
         }
     };
 
     const renderStep2 = () => {
-        const isSelected = (rkasId: number) => data.items.some(i => Number(i.rkas_id) === Number(rkasId));
-        const getItem = (rkasId: number) => data.items.find(i => Number(i.rkas_id) === Number(rkasId));
+        const isNonTunai = data.jenis_transaksi === 'Nontunai';
+        const isDateInputDisabled = isNonTunai ? false : !penarikanTunais || penarikanTunais.length === 0;
 
         return (
             <div className="space-y-4">
@@ -2359,546 +2401,88 @@ export default function Bku({
                                 value={data.tanggal_nota}
                                 onChange={(date) => setData('tanggal_nota', date ? format(date, 'yyyy-MM-dd') : '')}
                                 className="mt-1"
-                                placeholder={(!penarikanTunais || penarikanTunais.length === 0) ? "Belum ada penarikan tunai" : "Pilih Tanggal"}
+                                placeholder={
+                                    isNonTunai
+                                        ? 'Pilih Tanggal'
+                                        : !penarikanTunais || penarikanTunais.length === 0
+                                          ? 'Belum ada penarikan tunai'
+                                          : 'Pilih Tanggal'
+                                }
                                 startMonth={startOfActiveMonth}
                                 endMonth={endOfActiveMonth}
-                                disabled={disabledDepositDates}
-                                inputDisabled={!penarikanTunais || penarikanTunais.length === 0}
+                                disabled={isNonTunai ? disabledWithdrawalDates : disabledDepositDates}
+                                inputDisabled={isDateInputDisabled}
                             />
                         </div>
                     </div>
                 </div>
 
-                {/* Main Card Kegiatan */}
-                <div className="rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-white/[0.02]">
-                    {/* Neo-Bento Pastel Lavender Header */}
-                    <div className="flex items-center justify-between gap-3 rounded-t-2xl border-b border-brand-500/10 bg-pastel-lavender/65 px-5 py-3.5 dark:border-brand-400/20 dark:bg-brand-500/10">
-                        <div className="flex items-center gap-2.5">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white text-[11px] font-extrabold text-brand-600 shadow-sm dark:bg-brand-500/20 dark:text-brand-300">
-                                1
-                            </span>
-                            <h3 className="text-[13px] font-extrabold tracking-tight text-slate-900 dark:text-white">Kegiatan 1</h3>
-                        </div>
-                        <StatusBadge tone="violet" dot={false}>Rincian RKAS</StatusBadge>
-                    </div>
+                {/* Daftar Kartu Kegiatan Dinamis */}
+                {kegiatanCards.map((card, index) => {
+                    const usedPairsByOtherCards = new Set<string>();
+                    kegiatanCards.forEach((other) => {
+                        if (other.uid !== card.uid && other.kegiatan_id && other.rekening_id) {
+                            usedPairsByOtherCards.add(`${other.kegiatan_id}-${other.rekening_id}`);
+                        }
+                    });
 
-                    <div className="space-y-4 p-5">
-                        {/* Kegiatan Select */}
-                        <div>
-                            <InputLabel value="Kegiatan" />
-                            <SearchableSelect
-                                value={selectedActivityId}
-                                onChange={(val) => {
-                                    setSelectedActivityId(String(val));
-                                    setSelectedAccountId(''); // Reset account when activity changes
-                                }}
-                                options={uniqueActivities}
-                                searchFields={['kode', 'uraian']}
-                                displayColumns={[
-                                    { header: 'Kode', field: 'kode', width: 'w-24' },
-                                    { header: 'Uraian Kegiatan', field: 'uraian' }
-                                ]}
-                                labelRenderer={(opt) => `${opt.kode} - ${opt.uraian}`}
-                                placeholder="Pilih Jenis Kegiatan"
-                            />
-                        </div>
+                    return (
+                        <BkuKegiatanCardEditor
+                            key={card.uid}
+                            card={card}
+                            index={index}
+                            totalCards={kegiatanCards.length}
+                            fetchedActivities={fetchedActivities}
+                            fetchedAccounts={fetchedAccounts}
+                            usedPairsByOtherCards={usedPairsByOtherCards}
+                            availableRkasItems={rkasItemsByCard[card.uid] || []}
+                            isLoadingItems={Boolean(loadingRkasByCard[card.uid]) || isLoadingActivities}
+                            showArkasUraian={showArkasUraian}
+                            isEditMode={isEditMode}
+                            originalVolumes={originalEditVolumesByCard[card.uid] || {}}
+                            isGeneratingAi={generatingAiCardUid === card.uid}
+                            formatCurrency={formatCurrency}
+                            getDisplayRkasItemUraian={getDisplayRkasItemUraian}
+                            onSelectActivity={handleSelectCardActivity}
+                            onSelectAccount={handleSelectCardAccount}
+                            onChangeUraianOpsional={(uid, val) =>
+                                handleUpdateCardState(uid, (prev) => ({ ...prev, uraian_opsional: val }))
+                            }
+                            onGenerateAiUraian={handleGenerateAiUraianForCard}
+                            onToggleItem={handleToggleCardItem}
+                            onToggleSelectAll={handleToggleCardSelectAll}
+                            onUpdateItemVolume={handleUpdateCardItemVolume}
+                            onRemoveCard={handleRemoveKegiatanCard}
+                            duplicateErrorMessage={duplicateCardConflicts[card.uid] || null}
+                        />
+                    );
+                })}
 
-                        {/* Rekening Belanja Select */}
-                        <div>
-                            <InputLabel value="Rekening Belanja" />
-                            <SearchableSelect
-                                value={selectedAccountId}
-                                onChange={(val) => setSelectedAccountId(String(val))}
-                                options={availableAccounts}
-                                searchFields={['kode_rekening', 'rincian_objek']}
-                                displayColumns={[
-                                    { header: 'Kode', field: 'kode_rekening', width: 'w-32' },
-                                    { header: 'Nama Rekening', field: 'rincian_objek' }
-                                ]}
-                                labelRenderer={(opt) => `${opt.kode_rekening} - ${opt.rincian_objek}`}
-                                placeholder={selectedActivityId ? "Pilih Rekening Belanja" : "Pilih kegiatan terlebih dahulu"}
-                                className={!selectedActivityId ? 'pointer-events-none opacity-50' : ''}
-                            />
-                        </div>
-
-                        {/* Uraian Belanja (Opsional) */}
-                        <div>
-                            <div className="mb-1.5 flex items-center justify-between gap-2">
-                                <InputLabel value="Uraian Belanja (Opsional)" className="!mb-0" />
-                                <div className="flex items-center gap-1.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => handleGenerateAiUraian(false)}
-                                        disabled={isGeneratingAiUraian}
-                                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-gradient-to-r from-brand-500 via-brand-600 to-brand-700 px-3 py-1.5 text-[10.5px] font-bold text-white shadow-sm transition-all duration-150 hover:from-brand-600 hover:via-brand-700 hover:to-brand-800 disabled:cursor-not-allowed disabled:opacity-60"
-                                        title="Buat uraian belanja otomatis menggunakan Asisten AI"
-                                    >
-                                        {isGeneratingAiUraian ? (
-                                            <>
-                                                <svg className="h-3.5 w-3.5 animate-spin text-white" fill="none" viewBox="0 0 24 24">
-                                                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                                                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" />
-                                                </svg>
-                                                <span>Menyusun Uraian...</span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <svg className="h-3.5 w-3.5 text-amber-300" fill="currentColor" viewBox="0 0 20 20">
-                                                    <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                                                </svg>
-                                                <span>Asisten AI</span>
-                                            </>
-                                        )}
-                                    </button>
-                                    {detailUraian && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleGenerateAiUraian(true)}
-                                            disabled={isGeneratingAiUraian}
-                                            className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200/90 bg-slate-100 px-2.5 py-1.5 text-[10.5px] font-bold text-slate-700 transition-colors hover:bg-slate-200 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10"
-                                            title="Buat variasi redaksi kalimat alternatif"
-                                        >
-                                            <svg className="h-3 w-3 text-brand-600 dark:text-brand-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                                            </svg>
-                                            <span>Variasi</span>
-                                        </button>
-                                    )}
-                                </div>
-                            </div>
-                            <textarea
-                                value={detailUraian}
-                                onChange={(e) => setDetailUraian(e.target.value)}
-                                className="w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-medium text-slate-800 shadow-sm transition placeholder:text-slate-400 focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:placeholder:text-slate-500 dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10"
-                                rows={2}
-                                placeholder="Detail uraian belanja (jika ada)"
-                            />
-                            <p className="mt-1.5 flex items-center text-[10.5px] font-medium text-rose-500 dark:text-rose-400">
-                                <svg className="mr-1.5 h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                Uraian akan otomatis oleh sistem menggunakan uraian rekening belanja jika uraian belanja tidak diisi
-                            </p>
-                        </div>
-
-                        {/* Items Section (Only show if Account selected) */}
-                        {selectedAccountId && (
-                            <div className="border-t border-slate-100 pt-5 dark:border-white/5">
-                                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2">
-                                        <h4 className="text-[12.5px] font-extrabold text-slate-900 dark:text-white">Uraian</h4>
-                                        {showArkasUraian && (
-                                            <span className="inline-flex items-center rounded-full bg-lime-400/20 px-2.5 py-0.5 text-[10px] font-extrabold text-lime-800 dark:bg-lime-400/15 dark:text-lime-300">
-                                                Mode Uraian Arkas
-                                            </span>
-                                        )}
-                                    </div>
-                                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200/80 bg-slate-50 px-3 py-1.5 dark:border-white/10 dark:bg-white/5">
-                                        <input
-                                            type="checkbox"
-                                            className="h-3.5 w-3.5 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20"
-                                            checked={availableRkasItems.length > 0 && availableRkasItems.every(item => data.items.some(i => Number(i.rkas_id) === Number(item.id)))}
-                                            onChange={(e) => handleSelectAll(e.target.checked)}
-                                        />
-                                        <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">Pilih semua uraian</span>
-                                    </label>
-                                </div>
-
-                                <p className="mb-4 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                                    Total RKAS: {availableRkasItems.length} | Sudah: 0 | Sisa: {availableRkasItems.length}
-                                </p>
-
-                                <div className="space-y-3">
-                                    {availableRkasItems.map((item: any) => {
-                                        const displayUraian = getDisplayRkasItemUraian(item);
-                                        return (
-                                        <div
-                                            key={item.id}
-                                            className={`rounded-2xl border p-4 transition-colors ${
-                                                isSelected(item.id)
-                                                    ? 'border-brand-300 bg-pastel-lavender/35 dark:border-brand-500/30 dark:bg-brand-500/[0.06]'
-                                                    : 'border-slate-100 bg-slate-50/50 dark:border-white/5 dark:bg-white/[0.02]'
-                                            }`}
-                                        >
-                                            <div className="flex items-start gap-3">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={isSelected(item.id)}
-                                                    onChange={(e) => handleItemSelection(item, e.target.checked)}
-                                                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20 dark:bg-white/5"
-                                                />
-                                                <div className="min-w-0 flex-1">
-                                                    <span className="block text-[12px] font-bold text-slate-800 dark:text-white">{displayUraian.primary}</span>
-                                                    {displayUraian.secondary && (
-                                                        <span className="mt-0.5 block text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                                            SIKAS: {displayUraian.secondary}
-                                                        </span>
-                                                    )}
-                                                </div>
-                                            </div>
-
-                                            {isSelected(item.id) && (
-                                                <div className="mt-3.5 grid grid-cols-1 gap-4 pl-7 md:grid-cols-2">
-                                                    <div>
-                                                        <InputLabel value="Jumlah yang akan dibelanjakan" />
-                                                        <div className="relative mt-1">
-                                                            <TextInput
-                                                                type="number"
-                                                                className="pr-24 text-sikas-num font-bold"
-                                                                value={getItem(item.id)?.volume}
-                                                                onChange={(e) => updateItemField(item.id, 'volume', parseFloat(e.target.value) || 0)}
-                                                                placeholder="0"
-                                                            />
-                                                            <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-2.5">
-                                                                <span className="rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                                                                    Maks: {item.sisa_volume}
-                                                                </span>
-                                                            </div>
-                                                        </div>
-                                                        {(() => {
-                                                            const selectedVol = Number(getItem(item.id)?.volume || 0);
-                                                            if (selectedVol <= item.sisa_volume) return null;
-                                                            const origVol = getOriginalVolumeForItem(item.id);
-                                                            if (isEditMode && origVol > 0 && selectedVol <= origVol) {
-                                                                return (
-                                                                    <p className="mt-1 text-[10.5px] font-semibold text-amber-600 dark:text-amber-400">
-                                                                        Melebihi sisa volume RKAS saat ini (Maks: {item.sisa_volume}), tetapi tetap dapat dilanjutkan karena tidak menambah volume transaksi ({origVol}).
-                                                                    </p>
-                                                                );
-                                                            }
-                                                            return (
-                                                                <p className="mt-1 text-[10.5px] font-semibold text-rose-500">
-                                                                    Jumlah melebihi volume yang tersedia!
-                                                                </p>
-                                                            );
-                                                        })()}
-                                                        <p className="mt-1.5 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                                            Sisa volume kumulatif: <span className="font-bold text-slate-700 dark:text-slate-200">{item.sisa_volume} {item.satuan}</span>
-                                                        </p>
-                                                    </div>
-
-                                                    <div>
-                                                        <InputLabel value="Harga Satuan" />
-                                                        <div className="relative mt-1">
-                                                            <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
-                                                                <span className="text-[12px] font-bold text-slate-400 dark:text-slate-500">Rp</span>
-                                                            </div>
-                                                            <TextInput
-                                                                className="!pl-10 bg-slate-100/80 text-sikas-num font-bold dark:bg-white/[0.04]"
-                                                                value={formatCurrency(item.harga_satuan).replace('Rp', '').trim()}
-                                                                readOnly
-                                                            />
-                                                        </div>
-                                                        <p className="mt-1.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">Harga tetap sesuai RKAS</p>
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                        );
-                                    })}
-
-                                    {availableRkasItems.length === 0 && (
-                                        <p className="py-4 text-center text-[11.5px] font-medium italic text-slate-400 dark:text-slate-500">Tidak ada uraian tersedia untuk rekening ini.</p>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                </div>
+                {/* Tombol Tambah Kegiatan */}
+                <button
+                    type="button"
+                    onClick={handleAddKegiatanCard}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand-400/50 bg-pastel-lavender/35 px-4 py-3 text-[12px] font-extrabold text-brand-700 transition hover:border-brand-500 hover:bg-pastel-lavender/65 dark:border-brand-400/30 dark:bg-brand-500/[0.06] dark:text-brand-300 dark:hover:border-brand-400/60 dark:hover:bg-brand-500/15"
+                >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Kegiatan ({kegiatanCards.length + 1})</span>
+                </button>
             </div>
         );
     };
 
     const renderStep3 = () => (
-        <div className="space-y-4">
-            {/* Dynamic Activity Cards */}
-            {(() => {
-                // Group selected items by Activity and Account
-                const groups: any[] = [];
-                data.items.forEach((item: any) => {
-                    // Lookup in fetched lists
-                    const activity = fetchedActivities.find(a => String(a.id) === String(item.kegiatan_id));
-                    const account = fetchedAccounts.find(a => String(a.id) === String(item.rekening_id));
-
-                    if (!activity || !account) return;
-
-                    const key = `${item.kegiatan_id}-${item.rekening_id}`;
-                    let group = groups.find((g) => g.key === key);
-
-                    if (!group) {
-                        group = {
-                            key,
-                            activity: activity,
-                            account: account,
-                            items: []
-                        };
-                        groups.push(group);
-                    }
-                    group.items.push({ ...item });
-                });
-
-                return groups.map((group, idx) => (
-                    <div key={group.key} className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white dark:border-white/10 dark:bg-white/[0.02]">
-                        <div className="flex items-center justify-between border-b border-brand-500/10 bg-pastel-lavender/65 px-5 py-3 dark:border-brand-400/20 dark:bg-brand-500/10">
-                            <div className="flex items-center gap-2.5">
-                                <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-white text-[11px] font-extrabold text-brand-600 shadow-sm dark:bg-brand-500/20 dark:text-brand-300">
-                                    {idx + 1}
-                                </span>
-                                <h4 className="text-[12.5px] font-extrabold text-slate-900 dark:text-white">
-                                    Kegiatan {idx + 1}
-                                </h4>
-                            </div>
-                            <StatusBadge tone="violet" dot={false}>Ringkasan Item</StatusBadge>
-                        </div>
-
-                        <div className="space-y-3.5 p-5">
-                            <div className="space-y-1 text-[11.5px] text-slate-600 dark:text-slate-300">
-                                <div>
-                                    <span className="font-bold text-slate-800 dark:text-white">Kegiatan:</span> {group.activity?.kode} - {group.activity?.uraian}
-                                </div>
-                                <div>
-                                    <span className="font-bold text-slate-800 dark:text-white">Rekening:</span> {group.account?.kode_rekening} - {group.account?.rincian_objek}
-                                </div>
-                            </div>
-
-                            <div className="pt-1">
-                                <div className="mb-2 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
-                                    Uraian yang dipilih
-                                </div>
-                                <div className="space-y-2.5">
-                                    {group.items.map((item: any, i: number) => {
-                                        const displayUraian = getDisplayRkasItemUraian(item);
-                                        return (
-                                        <div key={i} className="rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2.5 dark:border-white/5 dark:bg-white/[0.03]">
-                                            <div className="flex items-start justify-between gap-3">
-                                                <div className="min-w-0 flex-1">
-                                                    <div className="text-[12px] font-bold text-slate-800 dark:text-white">{displayUraian.primary}</div>
-                                                    {displayUraian.secondary && (
-                                                        <div className="mt-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                                                            SIKAS: {displayUraian.secondary}
-                                                        </div>
-                                                    )}
-                                                </div>
-                                                <span className="text-sikas-num shrink-0 text-[12px] font-extrabold text-slate-900 dark:text-white">
-                                                    {formatCurrency(item.total)}
-                                                </span>
-                                            </div>
-                                            <div className="mt-1 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
-                                                Jumlah: <span className="text-sikas-num font-semibold text-slate-600 dark:text-slate-300">{item.volume}</span> • Harga: <span className="text-sikas-num font-semibold text-slate-600 dark:text-slate-300">{formatCurrency(item.harga_satuan)}</span>
-                                            </div>
-                                        </div>
-                                        );
-                                    })}
-                                </div>
-                                <div className="mt-3.5 flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-white/5">
-                                    <span className="text-[11.5px] font-bold text-slate-500 dark:text-slate-400">Total Transaksi Kotor:</span>
-                                    <span className="text-sikas-num text-[14px] font-extrabold text-brand-600 dark:text-brand-300">
-                                        {formatCurrency(group.items.reduce((sum: number, item: any) => sum + (item.total || 0), 0))}
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                ));
-            })()}
-
-            {/* Tax Inputs - Auto Detection */}
-            <div className="space-y-3.5 rounded-2xl border border-slate-100 bg-slate-50/60 p-4 dark:border-white/5 dark:bg-white/[0.02]">
-                {/* Main Tax Checkbox */}
-                <label className="inline-flex cursor-pointer items-center gap-2.5">
-                    <input
-                        type="checkbox"
-                        checked={data.has_tax}
-                        onChange={(e) => setData('has_tax', e.target.checked)}
-                        className="h-4 w-4 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20 dark:bg-white/5"
-                    />
-                    <span className="text-[12px] font-bold text-slate-800 dark:text-white">Kenakan pajak pada pembelanjaan ini</span>
-                </label>
-
-                {/* Tax Card */}
-                {data.has_tax && (
-                    <div className="space-y-4 rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-white/[0.02]">
-                        {/* Row: Jenis Pajak + Persen + Total */}
-                        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-                            <div>
-                                <InputLabel value="Jenis Pajak" />
-                                <select
-                                    value={data.pajak}
-                                    onChange={(e) => {
-                                        siplahTaxOverrideRef.current = null;
-                                        setData('pajak', e.target.value);
-                                        // Reset status pegawai jika bukan PPh 21
-                                        if (e.target.value !== 'PPh 21') {
-                                            setStatusPegawai('');
-                                            setGolonganASN('');
-                                        }
-                                    }}
-                                    className="mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white"
-                                >
-                                    <option value="PPN">PPN</option>
-                                    <option value="PPh 21">PPh 21</option>
-                                    <option value="PPh 22">PPh 22</option>
-                                    <option value="PPh 23">PPh 23</option>
-                                    <option value="PPh 4(2)">PPh 4(2)</option>
-                                </select>
-                            </div>
-                            <div>
-                                <InputLabel value="Persen (%)" />
-                                <TextInput
-                                    type="number"
-                                    min="0"
-                                    max="100"
-                                    step="0.01"
-                                    value={data.persen_pajak}
-                                    onChange={(e) => {
-                                        siplahTaxOverrideRef.current = null;
-                                        setData('persen_pajak', e.target.value);
-                                    }}
-                                    className="mt-1 text-sikas-num font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                    placeholder="Isi persen pajak"
-                                />
-                            </div>
-                            <div>
-                                <InputLabel value="Total Pajak" />
-                                <TextInput
-                                    value={formatCurrency(data.total_pajak)}
-                                    disabled
-                                    className="mt-1 bg-slate-100/80 text-sikas-num font-bold dark:bg-white/[0.04]"
-                                />
-                            </div>
-                        </div>
-
-                        {data.is_siplah && Number(data.total_pajak || 0) > 0 && (
-                            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-pastel-mint/55 px-3.5 py-2.5 dark:border-emerald-400/25 dark:bg-emerald-500/10">
-                                <svg className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.2}>
-                                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                                </svg>
-                                <p className="text-[11px] font-semibold leading-relaxed text-emerald-800 dark:text-emerald-200">
-                                    Belanja SIPLah aktif — Pajak <strong>{formatCurrency(data.total_pajak)}</strong> akan otomatis ditandai sudah disetor (<span className="font-mono">No. Bukti: -</span>) pada tanggal transaksi saat disimpan.
-                                </p>
-                            </div>
-                        )}
-
-                        {/* PPh 21 Specific: ASN / Non-ASN */}
-                        {data.pajak === 'PPh 21' && detectedTaxes.is_pph21 && (
-                            <div className="border-t border-slate-100 pt-3.5 dark:border-white/5">
-                                <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
-                                    <div>
-                                        <InputLabel value="Status Penerima Honor" />
-                                        <select
-                                            value={statusPegawai}
-                                            onChange={(e) => {
-                                                setStatusPegawai(e.target.value as 'ASN' | 'Non-ASN' | '');
-                                                setGolonganASN('');
-                                            }}
-                                            className="mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white"
-                                        >
-                                            <option value="">-- Pilih Status --</option>
-                                            <option value="ASN">ASN (PNS)</option>
-                                            <option value="Non-ASN">Non-ASN</option>
-                                        </select>
-
-                                        {/* Non-ASN: Info card + tarif */}
-                                        {statusPegawai === 'Non-ASN' && (
-                                            <div className="mt-2.5 rounded-xl border border-amber-200/70 bg-pastel-amber/70 p-3 dark:border-amber-400/20 dark:bg-amber-400/10">
-                                                <div className="flex items-center justify-between gap-2">
-                                                    <p className="text-[11px] font-medium text-amber-800 dark:text-amber-200">
-                                                        Tarif: <strong>{data.persen_pajak}%</strong>
-                                                        {data.npwp && !data.no_npwp ? ' (NPWP)' : ' (Non-NPWP — 2x)'}
-                                                    </p>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setShowTarifModal(true)}
-                                                        className="text-[11px] font-bold text-brand-600 underline hover:text-brand-700 dark:text-brand-300 dark:hover:text-brand-200"
-                                                    >
-                                                        Info Pajak
-                                                    </button>
-                                                </div>
-                                            </div>
-                                        )}
-                                    </div>
-
-                                    {/* ASN: Pilih Golongan */}
-                                    {statusPegawai === 'ASN' && (
-                                        <div className="rounded-xl border border-sky/20 bg-pastel-sky/60 p-3.5 dark:border-sky/20 dark:bg-sky/[0.08]">
-                                            <InputLabel value="Golongan PNS" />
-                                            <select
-                                                value={golonganASN}
-                                                onChange={(e) => setGolonganASN(e.target.value)}
-                                                className="mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white"
-                                            >
-                                                <option value="">-- Pilih Golongan --</option>
-                                                <option value="Golongan I">Golongan I (0%)</option>
-                                                <option value="Golongan II">Golongan II (0%)</option>
-                                                <option value="Golongan III">Golongan III (5%)</option>
-                                                <option value="Golongan IV">Golongan IV (15%)</option>
-                                            </select>
-                                            {golonganASN && (
-                                                <p className="mt-2 text-[11px] font-medium text-blue-700 dark:text-blue-300">
-                                                    Tarif PPh 21 untuk {golonganASN}: <strong>{data.persen_pajak}%</strong>
-                                                </p>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {/* Local Tax Checkbox */}
-                <div className="border-t border-slate-100 pt-3 dark:border-white/5">
-                    <label className="inline-flex cursor-pointer items-center gap-2.5">
-                        <input
-                            type="checkbox"
-                            checked={data.has_local_tax}
-                            onChange={(e) => setData('has_local_tax', e.target.checked)}
-                            className="h-4 w-4 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20 dark:bg-white/5"
-                        />
-                        <span className="text-[12px] font-bold text-slate-800 dark:text-white">Kenakan pajak daerah pada pembelanjaan ini</span>
-                    </label>
-                </div>
-
-                {/* Local Tax Card */}
-                {data.has_local_tax && (
-                    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-white/[0.02]">
-                        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-3">
-                            <div>
-                                <InputLabel value="Jenis Pajak Daerah" />
-                                <select
-                                    value={data.pajak_daerah}
-                                    onChange={(e) => setData('pajak_daerah', e.target.value)}
-                                    className="mt-1 block w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white"
-                                >
-                                    <option value="SPPD">SPPD</option>
-                                    <option value="PB1">PB1</option>
-                                </select>
-                            </div>
-                            <div>
-                                <InputLabel value="Persen (%)" />
-                                <TextInput
-                                    type="number"
-                                    min="0"
-                                    max="100"
-                                    step="0.01"
-                                    value={data.persen_pajak_daerah}
-                                    onChange={(e) => setData('persen_pajak_daerah', e.target.value)}
-                                    className="mt-1 text-sikas-num font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                />
-                            </div>
-                            <div>
-                                <InputLabel value="Total Pajak Daerah" />
-                                <TextInput
-                                    value={formatCurrency(data.total_pajak_daerah)}
-                                    disabled
-                                    className="mt-1 bg-slate-100/80 text-sikas-num font-bold dark:bg-white/[0.04]"
-                                />
-                            </div>
-                        </div>
-                    </div>
-                )}
-            </div>
-        </div>
+        <BkuStep3TaxSummary
+            kegiatanCards={kegiatanCards}
+            fetchedActivities={fetchedActivities}
+            fetchedAccounts={fetchedAccounts}
+            isSiplah={Boolean(data.is_siplah)}
+            hasNpwp={hasNpwp}
+            formatCurrency={formatCurrency}
+            getDisplayRkasItemUraian={getDisplayRkasItemUraian}
+            onUpdateCard={handleUpdateCardState}
+            onOpenTarifModal={() => setShowTarifModal(true)}
+        />
     );
 
 
@@ -3655,7 +3239,10 @@ export default function Bku({
                         </div>
 
                         {/* Dynamic Form Content */}
-                        <div className="sikas-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pb-8 pr-1">
+                        <div
+                            ref={step2ScrollContainerRef}
+                            className="sikas-scroll mt-3.5 min-h-0 flex-1 overflow-y-auto pb-8 pr-1"
+                        >
                             {currentStep === 1 && renderStep1()}
                             {currentStep === 2 && renderStep2()}
                             {currentStep === 3 && renderStep3()}
@@ -3672,8 +3259,16 @@ export default function Bku({
                             {currentStep < 3 ? (
                                 <PrimaryButton
                                     onClick={nextStep}
-                                    disabled={currentStep === 2 && (hasVolumeError || data.items.length === 0)}
-                                    className={(currentStep === 2 && (hasVolumeError || data.items.length === 0)) ? 'cursor-not-allowed opacity-50' : ''}
+                                    disabled={
+                                        currentStep === 2 &&
+                                        (hasVolumeError || totalSelectedItemsCount === 0 || hasEmptyKegiatanCard)
+                                    }
+                                    className={
+                                        currentStep === 2 &&
+                                        (hasVolumeError || totalSelectedItemsCount === 0 || hasEmptyKegiatanCard)
+                                            ? 'cursor-not-allowed opacity-50'
+                                            : ''
+                                    }
                                 >
                                     Lanjut
                                 </PrimaryButton>
@@ -3712,20 +3307,46 @@ export default function Bku({
                 </div>
             </Modal>
 
-            {/* Modal Peringatan Nota Duplikat */}
-            <Modal show={isDuplicateNoteModalOpen} onClose={() => setIsDuplicateNoteModalOpen(false)} maxWidth="md">
+            {/* Modal Peringatan Kombinasi Nomor Nota + Kegiatan + Rekening Sudah Ada */}
+            <Modal
+                show={isDuplicateCombinationModalOpen}
+                onClose={() => setIsDuplicateCombinationModalOpen(false)}
+                maxWidth="md"
+            >
                 <div className="p-6">
-                    <div className="flex items-center gap-3 text-red-600 mb-4">
-                        <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <div className="mb-4 flex items-center gap-3 text-rose-600 dark:text-rose-400">
+                        <svg className="h-8 w-8 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
-                        <h3 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">Nomor Nota Sudah Digunakan</h3>
+                        <h3 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">
+                            Kombinasi Nomor Nota Sudah Ada
+                        </h3>
                     </div>
-                    <p className="text-sm text-slate-600 dark:text-slate-400 mb-6">
-                        Nomor nota <span className="font-bold text-red-600">{data.nomor_nota}</span> sudah pernah digunakan dalam transaksi lain. Silakan gunakan nomor nota yang berbeda.
+                    <p className="mb-4 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+                        {duplicateCombinationErrorText ||
+                            'Nomor nota, kegiatan, dan rekening belanja ini sudah ada. Anda tidak dapat melanjutkan sebelum mengubah nomor nota, kegiatan, atau rekening belanja.'}
                     </p>
+                    {Object.keys(duplicateCardConflicts).length > 0 && (
+                        <ul className="mb-5 space-y-1.5 rounded-xl border border-rose-200/80 bg-rose-50/70 p-3 text-xs font-semibold text-rose-700 dark:border-rose-500/25 dark:bg-rose-500/10 dark:text-rose-200">
+                            {kegiatanCards.map((card, idx) => {
+                                if (!duplicateCardConflicts[card.uid]) return null;
+                                const act = fetchedActivities.find((a) => String(a.id) === String(card.kegiatan_id));
+                                const acc = fetchedAccounts.find((a) => String(a.id) === String(card.rekening_id));
+                                return (
+                                    <li key={card.uid}>
+                                        • Kegiatan {idx + 1} ({data.nomor_nota}):{' '}
+                                        {act ? `${act.kode} - ${act.uraian}` : card.kegiatan_id} /{' '}
+                                        {acc ? `${acc.kode_rekening} - ${acc.rincian_objek}` : card.rekening_id}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
                     <div className="flex justify-end">
-                        <PrimaryButton onClick={() => setIsDuplicateNoteModalOpen(false)} className="!bg-rose-500 hover:!bg-rose-600">
+                        <PrimaryButton
+                            onClick={() => setIsDuplicateCombinationModalOpen(false)}
+                            className="!bg-rose-500 hover:!bg-rose-600"
+                        >
                             Mengerti
                         </PrimaryButton>
                     </div>
@@ -3740,12 +3361,12 @@ export default function Bku({
                             <Brain className="w-7 h-7 text-brand-600 dark:text-brand-300" />
                         </div>
                         <div>
-                            <h3 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">Kunci API DeepSeek Diperlukan</h3>
+                            <h3 className="text-[15px] font-extrabold tracking-tight text-slate-900 dark:text-white">Konfigurasi Provider AI Diperlukan</h3>
                             <p className="text-xs text-slate-500">Asisten AI Penulis Uraian BKU</p>
                         </div>
                     </div>
                     <p className="text-sm text-slate-600 dark:text-slate-400 mb-6 leading-relaxed">
-                        {aiErrorMessage || 'Kunci API DeepSeek belum dikonfigurasi pada profil akun Anda. Silakan masukkan API Key DeepSeek Anda pada menu Profil Pengguna untuk mengaktifkan fitur Asisten AI.'}
+                        {aiErrorMessage || 'Provider AI belum dikonfigurasi pada profil akun Anda. Silakan atur DeepSeek, Google Gemini, atau 9router/AI Lokal pada menu Profil Pengguna untuk mengaktifkan fitur Asisten AI.'}
                     </p>
                     <div className="flex justify-end gap-3">
                         <SecondaryButton onClick={() => setIsAiApiKeyModalOpen(false)}>Tutup</SecondaryButton>
@@ -4152,7 +3773,7 @@ export default function Bku({
                             className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 dark:bg-brand-950/50 dark:text-brand-300 dark:hover:bg-brand-900/50 rounded-lg border border-brand-200 dark:border-brand-800 transition"
                         >
                             <Brain className="w-4 h-4 text-brand-600 dark:text-brand-300" />
-                            Analisis Selisih AI (DeepSeek)
+                            Analisis Selisih AI
                         </button>
                         <div className="w-full sm:w-auto flex items-center justify-end gap-3">
                             <SecondaryButton onClick={() => setIsArkasMonthlyModalOpen(false)} disabled={pullingMonthlyBku}>

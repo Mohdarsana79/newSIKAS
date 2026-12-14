@@ -27,8 +27,6 @@ export default function Welcome({
     hasUsers,
     welcomeData,
 }: PageProps<{
-    laravelVersion: string;
-    phpVersion: string;
     hasUsers: boolean;
     welcomeData?: WelcomeSummaryData;
 }>) {

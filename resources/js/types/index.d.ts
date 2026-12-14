@@ -59,6 +59,40 @@ export interface SharedExternalStorage {
     updated_at: string | null;
 }
 
+export type AiLlmProviderId = 'deepseek' | 'gemini' | 'local';
+
+export type LocalAiPresetId = '9router' | 'ollama' | 'lmstudio' | 'custom';
+
+export interface AiLlmSummary {
+    configured: boolean;
+    provider: AiLlmProviderId | null;
+    label: string | null;
+    source: 'self' | 'bendahara' | null;
+    chat_model: string | null;
+    reasoner_model: string | null;
+    fallback_provider: AiLlmProviderId | null;
+    fallback_label: string | null;
+}
+
+export interface AiLlmConfig {
+    provider: AiLlmProviderId;
+    fallbackProvider: AiLlmProviderId | null;
+    hasDeepSeekKey: boolean;
+    deepseekModelChat: string;
+    deepseekModelReasoner: string;
+    hasGeminiKey: boolean;
+    geminiModelChat: string;
+    geminiModelReasoner: string;
+    localPreset: LocalAiPresetId;
+    localBaseUrl: string;
+    localHasKey: boolean;
+    localModelChat: string;
+    localModelReasoner: string;
+    hasLocalConfig: boolean;
+    isConfigured: boolean;
+    activeSummary: AiLlmSummary;
+}
+
 export type PageProps<
     T extends Record<string, unknown> = Record<string, unknown>,
 > = T & {

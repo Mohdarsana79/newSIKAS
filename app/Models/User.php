@@ -3,6 +3,7 @@
 namespace App\Models;
 
 // use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Config\AiProviderCatalog;
 use App\Config\PermissionCatalog;
 use App\Services\PermissionService;
 use Database\Factories\UserFactory;
@@ -36,6 +37,15 @@ class User extends Authenticatable
         'tts_provider',
         'gemini_api_key',
         'openai_api_key',
+        'ai_provider',
+        'ai_fallback_provider',
+        'gemini_model_chat',
+        'gemini_model_reasoner',
+        'local_ai_preset',
+        'local_ai_base_url',
+        'local_ai_api_key',
+        'local_ai_model_chat',
+        'local_ai_model_reasoner',
     ];
 
     /**
@@ -50,6 +60,7 @@ class User extends Authenticatable
         'deepseek_api_key',
         'gemini_api_key',
         'openai_api_key',
+        'local_ai_api_key',
     ];
 
     /**
@@ -67,6 +78,7 @@ class User extends Authenticatable
             'deepseek_api_key' => 'encrypted',
             'gemini_api_key' => 'encrypted',
             'openai_api_key' => 'encrypted',
+            'local_ai_api_key' => 'encrypted',
         ];
     }
 
@@ -106,6 +118,32 @@ class User extends Authenticatable
     public function hasOpenAiKey(): bool
     {
         return ! empty($this->openai_api_key);
+    }
+
+    public function hasLocalAiKey(): bool
+    {
+        return ! empty($this->local_ai_api_key);
+    }
+
+    public function hasLocalAiConfig(): bool
+    {
+        return ! empty(trim((string) $this->local_ai_base_url))
+            && ! empty(trim((string) $this->local_ai_model_chat));
+    }
+
+    public function hasProviderConfigured(string $provider): bool
+    {
+        return match ($provider) {
+            AiProviderCatalog::PROVIDER_DEEPSEEK => $this->hasDeepSeekKey(),
+            AiProviderCatalog::PROVIDER_GEMINI => $this->hasGeminiKey(),
+            AiProviderCatalog::PROVIDER_LOCAL => $this->hasLocalAiConfig(),
+            default => false,
+        };
+    }
+
+    public function hasOwnAiLlmConfigured(): bool
+    {
+        return $this->hasProviderConfigured($this->ai_provider ?: AiProviderCatalog::PROVIDER_DEEPSEEK);
     }
 
     public function resolvedTtsProvider(): string

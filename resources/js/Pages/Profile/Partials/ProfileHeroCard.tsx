@@ -1,6 +1,6 @@
 import IconTile, { IconTileTone } from '@/Components/ui/IconTile';
 import StatusBadge from '@/Components/ui/StatusBadge';
-import type { SharedSekolah, User } from '@/types';
+import type { AiLlmSummary, SharedSekolah, User } from '@/types';
 import {
     AtSign,
     Brain,
@@ -17,7 +17,9 @@ import { getRoleDisplayName } from './ProfileUiPrimitives';
 interface ProfileHeroCardProps {
     user: User;
     sekolah?: SharedSekolah | null;
-    hasDeepSeekKey: boolean;
+    hasAiConfigured?: boolean;
+    aiSummary?: AiLlmSummary;
+    hasDeepSeekKey?: boolean;
     isSecurityCodeEnabled: boolean;
     mustVerifyEmail: boolean;
 }
@@ -75,10 +77,18 @@ function HeroStatusTile({
 export default function ProfileHeroCard({
     user,
     sekolah,
-    hasDeepSeekKey,
+    hasAiConfigured,
+    aiSummary,
+    hasDeepSeekKey = false,
     isSecurityCodeEnabled,
     mustVerifyEmail,
 }: ProfileHeroCardProps) {
+    const aiReady = Boolean(hasAiConfigured ?? hasDeepSeekKey);
+    const aiTileValue = aiReady
+        ? aiSummary?.source === 'bendahara'
+            ? `Via Bendahara (${aiSummary.label || 'AI'})`
+            : aiSummary?.label || 'Terpasang'
+        : 'Belum Diatur';
     const needsVerification = mustVerifyEmail && user.email_verified_at === null;
     const initials = getInitials(user.name);
     const roleLabel = getRoleDisplayName(user);
@@ -163,12 +173,12 @@ export default function ProfileHeroCard({
                         }
                     />
                     <HeroStatusTile
-                        tone={hasDeepSeekKey ? 'violet' : 'amber'}
+                        tone={aiReady ? 'violet' : 'amber'}
                         icon={<Brain />}
-                        label="AI DeepSeek"
-                        value={hasDeepSeekKey ? 'Terpasang' : 'Belum Diatur'}
+                        label="Provider AI (LLM)"
+                        value={aiTileValue}
                         valueClassName={
-                            hasDeepSeekKey
+                            aiReady
                                 ? 'text-brand-600 dark:text-brand-300'
                                 : 'text-amber-600 dark:text-amber-300'
                         }

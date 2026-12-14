@@ -13,6 +13,7 @@ use App\Models\Penganggaran;
 use App\Models\RefBarang;
 use App\Models\RefSatuan;
 use App\Models\SekolahProfile;
+use App\Services\Ai\AiProviderResolver;
 use App\Services\Pbd\PbdAiPlannerService;
 use App\Services\Pbd\RaporPendidikanExcelParser;
 use App\Support\OfficialIdLabel;
@@ -33,7 +34,10 @@ class PbdArkasController extends Controller
     public function __construct(
         protected RaporPendidikanExcelParser $excelParser,
         protected PbdAiPlannerService $aiPlanner,
-    ) {}
+        protected ?AiProviderResolver $aiProviderResolver = null,
+    ) {
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
+    }
 
     public function index(Request $request): Response
     {
@@ -89,7 +93,8 @@ class PbdArkasController extends Controller
             'satuanOptions' => RefSatuan::activeOptions(),
             'kodeKegiatanOptions' => $kodeKegiatanOptions,
             'latestPagu' => (float) ($latestPenganggaran?->pagu_anggaran ?? 0),
-            'hasApiKey' => $request->user()?->hasDeepSeekKey() ?? false,
+            'hasApiKey' => $this->aiProviderResolver->isConfiguredFor($request->user()),
+            'aiSummary' => $this->aiProviderResolver->activeSummaryFor($request->user()),
         ]);
     }
 
@@ -590,16 +595,11 @@ class PbdArkasController extends Controller
             return response()->json(['success' => false, 'message' => 'Dokumen berstatus Final tidak dapat dianalisis ulang.'], 422);
         }
 
-        $apiKey = $request->user()?->deepseek_api_key;
-        if (empty($apiKey)) {
-            return response()->json([
-                'success' => false,
-                'error_type' => 'NO_API_KEY',
-                'message' => 'API Key DeepSeek belum diatur pada Profil Akun Anda.',
-            ], 403);
+        if ($blocked = $this->guardAiConfigured($request)) {
+            return $blocked;
         }
 
-        $result = $this->aiPlanner->analyzeRapor($apiKey, $plan);
+        $result = $this->aiPlanner->analyzeRapor($request->user(), $plan);
         if (! ($result['success'] ?? false)) {
             return response()->json($result, 422);
         }
@@ -623,13 +623,8 @@ class PbdArkasController extends Controller
             return response()->json(['success' => false, 'message' => 'Dokumen berstatus Final tidak dapat menerima draf baru.'], 422);
         }
 
-        $apiKey = $request->user()?->deepseek_api_key;
-        if (empty($apiKey)) {
-            return response()->json([
-                'success' => false,
-                'error_type' => 'NO_API_KEY',
-                'message' => 'API Key DeepSeek belum diatur pada Profil Akun Anda.',
-            ], 403);
+        if ($blocked = $this->guardAiConfigured($request)) {
+            return $blocked;
         }
 
         $validated = $request->validate([
@@ -638,7 +633,7 @@ class PbdArkasController extends Controller
             'catatan_sekolah' => 'nullable|string|max:1000',
         ]);
 
-        $result = $this->aiPlanner->suggestRkjpDraft($apiKey, $plan, $validated);
+        $result = $this->aiPlanner->suggestRkjpDraft($request->user(), $plan, $validated);
         if (! ($result['success'] ?? false)) {
             return response()->json($result, 422);
         }
@@ -652,13 +647,8 @@ class PbdArkasController extends Controller
             return response()->json(['success' => false, 'message' => 'Dokumen berstatus Final tidak dapat menerima draf baru.'], 422);
         }
 
-        $apiKey = $request->user()?->deepseek_api_key;
-        if (empty($apiKey)) {
-            return response()->json([
-                'success' => false,
-                'error_type' => 'NO_API_KEY',
-                'message' => 'API Key DeepSeek belum diatur pada Profil Akun Anda.',
-            ], 403);
+        if ($blocked = $this->guardAiConfigured($request)) {
+            return $blocked;
         }
 
         $validated = $request->validate([
@@ -668,7 +658,7 @@ class PbdArkasController extends Controller
         ]);
 
         $result = $this->aiPlanner->suggestArkasDraft(
-            $apiKey,
+            $request->user(),
             $plan,
             array_map('intval', $validated['rkjp_item_ids'] ?? []),
             ['catatan_anggaran' => $validated['catatan_anggaran'] ?? '']
@@ -810,6 +800,20 @@ class PbdArkasController extends Controller
                 $plan->arkasItems()->create($arkasRow);
             }
         }
+    }
+
+    private function guardAiConfigured(Request $request): ?JsonResponse
+    {
+        $user = $request->user();
+        if ($user && $this->aiProviderResolver->isConfiguredFor($user)) {
+            return null;
+        }
+
+        return response()->json([
+            'success' => false,
+            'error_type' => 'NO_API_KEY',
+            'message' => 'Provider AI belum diatur pada Profil Akun Anda maupun akun Bendahara.',
+        ], 403);
     }
 
     private function lockedPlanResponse(Request $request): JsonResponse|RedirectResponse

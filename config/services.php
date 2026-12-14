@@ -44,4 +44,12 @@ return [
         'base_url' => env('DEEPSEEK_BASE_URL', 'https://api.deepseek.com'),
     ],
 
+    'gemini' => [
+        'openai_base_url' => env('GEMINI_OPENAI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta/openai'),
+    ],
+
+    'local_ai' => [
+        'default_base_url' => env('LOCAL_AI_BASE_URL', 'http://localhost:20128/v1'),
+    ],
+
 ];

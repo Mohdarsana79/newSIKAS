@@ -3,7 +3,7 @@
 namespace Tests\Unit;
 
 use App\Models\User;
-use App\Services\Ai\DeepSeekService;
+use App\Services\Ai\AiLlmService;
 use Mockery;
 use Tests\TestCase;
 
@@ -49,15 +49,15 @@ class BkuAiUraianAssistantTest extends TestCase
 
         $this->actingAs($user);
 
-        $mockDeepSeek = Mockery::mock(DeepSeekService::class);
-        $mockDeepSeek->shouldReceive('callChat')
+        $mockAiLlm = Mockery::mock(AiLlmService::class);
+        $mockAiLlm->shouldReceive('callChatForUser')
             ->once()
             ->andReturn([
                 'success' => true,
                 'content' => '"Pembayaran belanja alat tulis kantor berupa Kertas HVS A4 untuk keperluan Kegiatan KBM pada Toko Sahabat Edukasi"',
             ]);
 
-        $this->app->instance(DeepSeekService::class, $mockDeepSeek);
+        $this->app->instance(AiLlmService::class, $mockAiLlm);
 
         $response = $this->postJson(route('api.bku.ai-generate-uraian'), [
             'nama_rekanan' => 'Toko Sahabat Edukasi',

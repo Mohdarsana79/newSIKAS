@@ -331,21 +331,51 @@ class NetworkAccessService
             $lines = [];
         }
 
-        $remaining = $pairs;
-        foreach ($lines as $i => $line) {
-            foreach ($remaining as $key => $val) {
-                if (str_starts_with($line, "{$key}=")) {
-                    $formatted = str_contains($val, ' ') ? '"'.$val.'"' : $val;
-                    $lines[$i] = "{$key}={$formatted}";
-                    unset($remaining[$key]);
+        $remaining = [];
+        foreach ($pairs as $key => $val) {
+            $keyStr = (string) $key;
+            $valStr = (string) $val;
+
+            if (! preg_match('/^[A-Z][A-Z0-9_]*$/', $keyStr)) {
+                throw new \InvalidArgumentException("Nama kunci konfigurasi .env tidak valid: {$keyStr}");
+            }
+
+            if (preg_match('/[\r\n\0]/', $valStr)) {
+                throw new \InvalidArgumentException("Nilai konfigurasi .env untuk {$keyStr} mengandung karakter baris baru yang tidak diizinkan.");
+            }
+
+            $remaining[$keyStr] = $valStr;
+        }
+
+        $updatedKeys = [];
+        $dedupedLines = [];
+
+        foreach ($lines as $line) {
+            $matchedKey = null;
+            foreach (array_keys($remaining) as $key) {
+                if (preg_match('/^\s*(?:export\s+)?'.preg_quote($key, '/').'\s*=/', $line)) {
+                    $matchedKey = $key;
                     break;
                 }
             }
+
+            if ($matchedKey !== null) {
+                if (! isset($updatedKeys[$matchedKey])) {
+                    $dedupedLines[] = "{$matchedKey}=".$this->formatEnvValue($remaining[$matchedKey]);
+                    $updatedKeys[$matchedKey] = true;
+                }
+
+                continue;
+            }
+
+            $dedupedLines[] = $line;
         }
 
+        $lines = $dedupedLines;
         foreach ($remaining as $key => $val) {
-            $formatted = str_contains($val, ' ') ? '"'.$val.'"' : $val;
-            $lines[] = "{$key}={$formatted}";
+            if (! isset($updatedKeys[$key])) {
+                $lines[] = "{$key}=".$this->formatEnvValue($val);
+            }
         }
 
         if (File::put($envPath, implode("\n", $lines)."\n") === false) {
@@ -365,6 +395,17 @@ class NetworkAccessService
         if (app()->configurationIsCached()) {
             Artisan::call('config:clear');
         }
+    }
+
+    protected function formatEnvValue(string $val): string
+    {
+        if (preg_match('/[\s#"\'$]/', $val)) {
+            $escaped = str_replace(['\\', '"', '$'], ['\\\\', '\\"', '\\$'], $val);
+
+            return '"'.$escaped.'"';
+        }
+
+        return $val;
     }
 
     protected function firewallRuleName(int $port): string

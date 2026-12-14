@@ -1429,18 +1429,20 @@ class SpjTemplateService extends SpjDocxTemplateEngine
         $totalAmount = $this->calculateTotalFromUraianDetails($bku);
         $terbilang = $this->convertToText($totalAmount);
 
+        $kosongkanTanggal = (bool) ($bast->kosongkan_tanggal_pdf ?? false);
         $tanggalRaw = $bast->tanggal_bast ?: $bku?->tanggal_transaksi;
         $tanggalObj = $tanggalRaw ? Carbon::parse($tanggalRaw) : null;
-        $hariIndo = $tanggalObj ? $this->formatHariIndonesia($tanggalObj->format('l')) : '________';
-        $tglAngka = $tanggalObj ? (int) $tanggalObj->format('j') : 0;
-        $tglTerbilang = $tanggalObj ? $this->convertNumberToWords($tglAngka) : '________';
-        $bulanIndo = $tanggalObj ? $this->formatBulanIndonesia($tanggalObj->format('F')) : '________';
-        $tahunAngka = $tanggalObj ? (int) $tanggalObj->format('Y') : 0;
-        $tahunTerbilang = $tanggalObj ? $this->convertNumberToWords($tahunAngka) : '________';
-        $tanggalBast = $tanggalObj ? "{$tanggalObj->format('d')} {$bulanIndo} {$tanggalObj->format('Y')}" : '-';
-        $tanggalLengkap = $tanggalObj
+        $useAutoDate = ! $kosongkanTanggal && $tanggalObj !== null;
+        $hariIndo = $useAutoDate ? $this->formatHariIndonesia($tanggalObj->format('l')) : '________________';
+        $tglAngka = $useAutoDate ? (int) $tanggalObj->format('j') : 0;
+        $tglTerbilang = $useAutoDate ? $this->convertNumberToWords($tglAngka) : '________________';
+        $bulanIndo = $useAutoDate ? $this->formatBulanIndonesia($tanggalObj->format('F')) : '________________';
+        $tahunAngka = $useAutoDate ? (int) $tanggalObj->format('Y') : 0;
+        $tahunTerbilang = $useAutoDate ? $this->convertNumberToWords($tahunAngka) : '________________';
+        $tanggalBast = $useAutoDate ? "{$tanggalObj->format('d')} {$bulanIndo} {$tanggalObj->format('Y')}" : '-';
+        $tanggalLengkap = $useAutoDate
             ? "{$hariIndo} tanggal {$tglTerbilang} bulan {$bulanIndo} tahun {$tahunTerbilang}"
-            : '________ tanggal ________ bulan ________ tahun ________';
+            : '________________ tanggal ________________ bulan ________________ tahun ________________';
 
         $uraianUtama = trim((string) ($bku?->uraian_opsional ?? '')) !== ''
             ? (string) $bku->uraian_opsional
@@ -1450,10 +1452,10 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             'nomor_bast' => (string) ($bast->nomor_bast ?: '-'),
             'tanggal_bast' => $tanggalBast,
             'hari_bast' => $hariIndo,
-            'tanggal_bast_angka' => $tanggalObj ? (string) $tglAngka : '-',
+            'tanggal_bast_angka' => $useAutoDate ? (string) $tglAngka : '-',
             'tanggal_bast_terbilang' => $tglTerbilang,
             'bulan_bast' => $bulanIndo,
-            'tahun_bast' => $tanggalObj ? (string) $tahunAngka : '-',
+            'tahun_bast' => $useAutoDate ? (string) $tahunAngka : '-',
             'tahun_bast_terbilang' => $tahunTerbilang,
             'tanggal_bast_lengkap' => $tanggalLengkap,
             'tahun_anggaran' => (string) ($penganggaran?->tahun_anggaran ?? '-'),
@@ -1467,6 +1469,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             'pihak_pertama_alamat' => (string) ($bast->pihak_pertama_alamat ?: '-'),
 
             'pihak_kedua_nama' => (string) ($bast->pihak_kedua_nama ?: '-'),
+            'pihak_kedua_nip' => (string) ($bast->pihak_kedua_nip ?: $penganggaran?->nip_kepala_sekolah ?: '-'),
             'pihak_kedua_jabatan' => (string) ($bast->pihak_kedua_jabatan ?: '-'),
             'pihak_kedua_instansi' => (string) ($bast->pihak_kedua_instansi ?: '-'),
             'pihak_kedua_alamat' => (string) ($bast->pihak_kedua_alamat ?: '-'),

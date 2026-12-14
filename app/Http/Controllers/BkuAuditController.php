@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Config\VariantConfig;
 use App\Models\BkuAuditLog;
 use App\Models\SekolahProfile;
+use App\Services\Ai\AiProviderResolver;
 use App\Services\Ai\Audit\BkuAuditOrchestrator;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -17,9 +18,14 @@ class BkuAuditController extends Controller
 
     protected BkuAuditOrchestrator $orchestrator;
 
-    public function __construct(BkuAuditOrchestrator $orchestrator)
-    {
+    protected AiProviderResolver $aiProviderResolver;
+
+    public function __construct(
+        BkuAuditOrchestrator $orchestrator,
+        ?AiProviderResolver $aiProviderResolver = null
+    ) {
         $this->orchestrator = $orchestrator;
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
 
         $this->middleware(function ($request, $next) {
             $this->variant = app()->bound('variant') ? app('variant') : 'reguler';
@@ -51,7 +57,8 @@ class BkuAuditController extends Controller
         }
 
         $user = Auth::user();
-        $hasKey = $user && $user->hasDeepSeekKey();
+        $hasKey = $this->aiProviderResolver->isConfiguredFor($user);
+        $aiSummary = $this->aiProviderResolver->activeSummaryFor($user);
 
         $audit = $this->orchestrator->getStatus($user, $this->variant, $tahun, $tabType, $periodeType, $periodeKey);
         $scanner = $this->orchestrator->getScanner($tabType);
@@ -59,6 +66,7 @@ class BkuAuditController extends Controller
         return response()->json([
             'success' => true,
             'has_api_key' => $hasKey,
+            'ai_summary' => $aiSummary,
             'tab_type' => $tabType,
             'tab_title' => $scanner->getTabTitle(),
             'periode_type' => $periodeType,
@@ -131,7 +139,7 @@ class BkuAuditController extends Controller
      */
     public function exportPdf(Request $request, $id)
     {
-        $audit = BkuAuditLog::findOrFail($id);
+        $audit = BkuAuditLog::where('variant', $this->variant)->findOrFail($id);
         $sekolah = SekolahProfile::first();
 
         $penganggaranClass = VariantConfig::getModelClass('penganggaran', $audit->variant);

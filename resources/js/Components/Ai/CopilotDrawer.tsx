@@ -1,7 +1,7 @@
 import IconTile, { IconTileTone } from '@/Components/ui/IconTile';
 import useVariantRoute from '@/Hooks/useVariantRoute';
 import type { CopilotWindowState } from '@/Layouts/AuthenticatedLayout';
-import type { PageProps } from '@/types';
+import type { AiLlmSummary, PageProps } from '@/types';
 import { Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import {
@@ -181,7 +181,10 @@ export default function CopilotDrawer({
     const [inputMessage, setInputMessage] = useState('');
     const [isSending, setIsSending] = useState(false);
     const [sendingStatus, setSendingStatus] = useState<'analyzing' | 'syncing_voice'>('analyzing');
-    const [contextData, setContextData] = useState<{ has_api_key?: boolean } | null>(null);
+    const [contextData, setContextData] = useState<{
+        has_api_key?: boolean;
+        ai_summary?: AiLlmSummary;
+    } | null>(null);
     const [committingDraftIndex, setCommittingDraftIndex] = useState<number | null>(null);
     const [promptCategory, setPromptCategory] = useState<'guide' | 'finance'>('guide');
     const [confirmingClear, setConfirmingClear] = useState(false);
@@ -398,11 +401,15 @@ export default function CopilotDrawer({
                     content:
                         response.data.message ||
                         'Maaf, terjadi kendala saat memproses instruksi.',
+                    error_type: response.data?.error_type || undefined,
                     timestamp: replyTime,
                 };
                 setMessages([...updatedMessages, errorMsg]);
             }
         } catch (error: unknown) {
+            const errorType = axios.isAxiosError(error)
+                ? (error.response?.data?.error_type as string | undefined)
+                : undefined;
             const errorMsg: Message = {
                 id: `ast_err_${Date.now()}`,
                 role: 'assistant',
@@ -410,6 +417,7 @@ export default function CopilotDrawer({
                     error,
                     'Gagal menghubungi SIKAS AI Copilot. Periksa koneksi jaringan dan API Key Anda.',
                 ),
+                error_type: errorType,
                 timestamp: formatCurrentTime(),
             };
             setMessages([...updatedMessages, errorMsg]);
@@ -470,6 +478,12 @@ export default function CopilotDrawer({
     };
 
     const hasApiKey = contextData?.has_api_key ?? true;
+    const aiSummary = contextData?.ai_summary;
+    const activeProviderBadge = aiSummary?.configured
+        ? aiSummary.source === 'bendahara'
+            ? `Bendahara · ${aiSummary.label || 'AI'}`
+            : aiSummary.label || 'AI'
+        : 'AI';
     const activePrompts = promptCategory === 'guide' ? GUIDE_PROMPTS : FINANCE_PROMPTS;
 
     return (
@@ -521,7 +535,7 @@ export default function CopilotDrawer({
                                             SIKAS AI Copilot
                                         </h4>
                                         <span className="shrink-0 rounded-full bg-lime-400 px-1.5 py-0.5 text-[8.5px] font-extrabold uppercase tracking-wider text-slate-950">
-                                            V3
+                                            {activeProviderBadge}
                                         </span>
                                         {isMinimized && messages.length > 0 && (
                                             <span className="text-sikas-num shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-bold text-lime-200">
@@ -745,9 +759,9 @@ export default function CopilotDrawer({
                                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
                                     <div className="min-w-0 leading-relaxed">
                                         <strong className="font-extrabold">
-                                            API Key Belum Terpasang:
+                                            Provider AI Belum Terpasang:
                                         </strong>{' '}
-                                        Masukkan kunci DeepSeek Anda di menu profil untuk mulai menggunakan Copilot.
+                                        Atur konfigurasi AI (DeepSeek, Gemini, atau 9router/Lokal) di menu profil untuk mulai menggunakan Copilot.
                                         <Link
                                             href={route('profile.edit')}
                                             className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-extrabold text-brand-600 shadow-sm transition hover:bg-white dark:bg-white/10 dark:text-lime-300 dark:hover:bg-white/15"
@@ -910,6 +924,20 @@ export default function CopilotDrawer({
                                                                     buttons={msg.action_buttons}
                                                                     isMaximized={isMaximized}
                                                                 />
+                                                            )}
+
+                                                        {!isUser &&
+                                                            msg.error_type ===
+                                                                'MODEL_UNAVAILABLE' && (
+                                                                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                                                                    <Link
+                                                                        href={route('profile.edit')}
+                                                                        className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-3 py-1.5 text-[10.5px] font-extrabold text-white shadow-sm transition hover:bg-brand-700 dark:bg-lime-400 dark:text-slate-950 dark:hover:bg-lime-300"
+                                                                    >
+                                                                        Ganti Model di Profil
+                                                                        <ArrowRight className="h-3 w-3" />
+                                                                    </Link>
+                                                                </div>
                                                             )}
                                                     </div>
                                                 </div>

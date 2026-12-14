@@ -11,6 +11,23 @@ class PdfHtmlSanitizer
     ];
 
     /** @var array<int, string> */
+    private const ALLOWED_AI_REPORT_TAGS = [
+        'div', 'section', 'article', 'header', 'footer', 'main', 'aside',
+        'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p', 'br', 'hr',
+        'strong', 'b', 'em', 'i', 'u', 's', 'small', 'span', 'mark',
+        'ul', 'ol', 'li', 'dl', 'dt', 'dd',
+        'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td', 'caption',
+        'blockquote', 'code', 'pre',
+    ];
+
+    /** @var array<int, string> */
+    private const DANGEROUS_HTML_TAGS = [
+        'script', 'style', 'iframe', 'object', 'embed', 'svg', 'math',
+        'form', 'input', 'textarea', 'select', 'button', 'link', 'meta',
+        'base', 'template', 'noscript', 'audio', 'video', 'source', 'canvas',
+    ];
+
+    /** @var array<int, string> */
     private const ALLOWED_CSS_PROPERTIES = [
         'text-align',
         'font-family',
@@ -82,38 +99,190 @@ class PdfHtmlSanitizer
      */
     public static function sanitizeKopHtml(string $html): string
     {
-        $cleaned = trim(self::sanitizeHtml($html));
-        if ($cleaned === '') {
-            return '';
+        return self::sanitizeDomFragment(
+            $html,
+            'sikas-kop-root',
+            self::ALLOWED_KOP_TAGS,
+            allowExtendedReportAttrs: false,
+            trimEmptyEdges: true,
+        );
+    }
+
+    /**
+     * Sanitasi output HTML laporan telaah RKAS dari AI dengan allowlist ketat tag Tailwind/tabel
+     * dan pemblokiran elemen/atribut eksekusi skrip.
+     */
+    public static function sanitizeAiReportHtml(string $html): string
+    {
+        $stripped = preg_replace('/^```(?:html)?\s*/i', '', trim($html)) ?? trim($html);
+        $stripped = preg_replace('/\s*```$/i', '', $stripped) ?? $stripped;
+
+        return self::sanitizeDomFragment(
+            $stripped,
+            'sikas-ai-root',
+            self::ALLOWED_AI_REPORT_TAGS,
+            allowExtendedReportAttrs: true,
+            trimEmptyEdges: false,
+        );
+    }
+
+    /**
+     * Memvalidasi konten berkas SVG sebelum disimpan agar bebas skrip, event handler,
+     * foreignObject, DTD/XXE, dan tautan eksternal berbahaya.
+     */
+    public static function isSafeSvgContent(string $svgContent): bool
+    {
+        $trimmed = trim($svgContent);
+        if ($trimmed === '' || preg_match('/<!\s*(DOCTYPE|ENTITY)\b/i', $trimmed)) {
+            return false;
         }
 
         $dom = new \DOMDocument('1.0', 'UTF-8');
         $prevErrors = libxml_use_internal_errors(true);
 
         try {
+            $loaded = $dom->loadXML($trimmed, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+        } finally {
+            libxml_clear_errors();
+            libxml_use_internal_errors($prevErrors);
+        }
+
+        if (! $loaded || ! $dom->documentElement instanceof \DOMElement) {
+            return false;
+        }
+
+        $rootTag = strtolower((string) ($dom->documentElement->localName ?: $dom->documentElement->tagName));
+        if ($rootTag !== 'svg') {
+            return false;
+        }
+
+        $xpath = new \DOMXPath($dom);
+        $processingInstructions = $xpath->query('//processing-instruction()');
+        if ($processingInstructions !== false && $processingInstructions->length > 0) {
+            return false;
+        }
+
+        $forbiddenTags = [
+            'script', 'foreignobject', 'iframe', 'object', 'embed', 'applet',
+            'audio', 'video', 'meta', 'link', 'base', 'form', 'input', 'button',
+            'set', 'animate', 'animatetransform', 'animatemotion', 'handler',
+        ];
+
+        $elements = $dom->getElementsByTagName('*');
+        for ($i = 0; $i < $elements->length; $i++) {
+            $el = $elements->item($i);
+            if (! $el instanceof \DOMElement) {
+                continue;
+            }
+
+            $tag = strtolower((string) ($el->localName ?: $el->tagName));
+            if (in_array($tag, $forbiddenTags, true)) {
+                return false;
+            }
+
+            if ($tag === 'style' && self::hasDangerousSvgCssOrUrls((string) $el->textContent)) {
+                return false;
+            }
+
+            foreach ($el->attributes as $attr) {
+                $attrLocal = strtolower((string) ($attr->localName ?: $attr->name));
+                $attrFull = strtolower((string) $attr->name);
+
+                if (str_starts_with($attrLocal, 'on') || str_starts_with($attrFull, 'on')) {
+                    return false;
+                }
+
+                $decoded = html_entity_decode((string) $attr->value, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                $compactVal = preg_replace('/[\x00-\x20\s]+/', '', $decoded) ?? $decoded;
+
+                if (preg_match('/(?:javascript:|vbscript:|data:text\/html|data:image\/svg\+xml|expression\(|@import)/i', $compactVal)) {
+                    return false;
+                }
+
+                if ($attrLocal === 'style' || preg_match('/url\s*\(/i', $decoded)) {
+                    if (self::hasDangerousSvgCssOrUrls($decoded)) {
+                        return false;
+                    }
+                }
+
+                if (in_array($attrLocal, ['href', 'src', 'action', 'formaction'], true) || $attrFull === 'xlink:href') {
+                    $trimmedRef = trim($decoded);
+                    if ($trimmedRef !== ''
+                        && ! str_starts_with($trimmedRef, '#')
+                        && ! preg_match('/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+\/=\s]+$/i', $trimmedRef)) {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    protected static function hasDangerousSvgCssOrUrls(string $raw): bool
+    {
+        $withoutComments = preg_replace('/\/\*.*?\*\//s', '', $raw) ?? $raw;
+        if (preg_match('/\\\\/', $withoutComments)) {
+            return true;
+        }
+
+        $compact = preg_replace('/[\x00-\x20\s]+/', '', $withoutComments) ?? $withoutComments;
+        if (preg_match('/(?:javascript:|vbscript:|expression\(|@import|behavior:|-moz-binding)/i', $compact)) {
+            return true;
+        }
+
+        if (preg_match_all('/url\s*\(([^)]*)\)/i', $withoutComments, $matches)) {
+            foreach ($matches[1] as $target) {
+                $cleanTarget = trim(preg_replace('/[\x00-\x20]+/', '', $target) ?? $target, " \t\n\r\"'");
+                if ($cleanTarget === '' || ! str_starts_with($cleanTarget, '#')) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param  array<int, string>  $allowedTags
+     */
+    protected static function sanitizeDomFragment(
+        string $html,
+        string $rootId,
+        array $allowedTags,
+        bool $allowExtendedReportAttrs,
+        bool $trimEmptyEdges,
+    ): string {
+        $cleaned = trim(self::sanitizeHtml($html));
+        if ($cleaned === '') {
+            return '';
+        }
+
+        $cleaned = preg_replace('/<\/?(?:html|head|body)\b[^>]*>/i', '', $cleaned) ?? $cleaned;
+
+        $dom = new \DOMDocument('1.0', 'UTF-8');
+        $prevErrors = libxml_use_internal_errors(true);
+
+        try {
             $dom->loadHTML(
-                '<?xml encoding="UTF-8"><div id="sikas-kop-root">'.$cleaned.'</div>',
-                LIBXML_HTML_NOIMPLIED | LIBXML_HTML_NODEFDTD | LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
+                '<!DOCTYPE html><html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"></head><body>'.$cleaned.'</body></html>',
+                LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING
             );
         } finally {
             libxml_clear_errors();
             libxml_use_internal_errors($prevErrors);
         }
 
-        $root = null;
-        foreach ($dom->childNodes as $child) {
-            if ($child instanceof \DOMElement && $child->getAttribute('id') === 'sikas-kop-root') {
-                $root = $child;
-                break;
-            }
-        }
+        $root = $dom->getElementsByTagName('body')->item(0);
 
         if (! $root instanceof \DOMElement) {
             return '';
         }
 
-        self::sanitizeNodeChildren($root, $dom);
-        self::trimEmptyEdgeNodes($root);
+        self::sanitizeNodeChildren($root, $dom, $allowedTags, $allowExtendedReportAttrs);
+        if ($trimEmptyEdges) {
+            self::trimEmptyEdgeNodes($root);
+        }
 
         $output = '';
         foreach ($root->childNodes as $child) {
@@ -123,8 +292,15 @@ class PdfHtmlSanitizer
         return trim($output);
     }
 
-    protected static function sanitizeNodeChildren(\DOMNode $parent, \DOMDocument $dom): void
-    {
+    /**
+     * @param  array<int, string>  $allowedTags
+     */
+    protected static function sanitizeNodeChildren(
+        \DOMNode $parent,
+        \DOMDocument $dom,
+        array $allowedTags = self::ALLOWED_KOP_TAGS,
+        bool $allowExtendedReportAttrs = false,
+    ): void {
         $children = [];
         foreach ($parent->childNodes as $child) {
             $children[] = $child;
@@ -144,16 +320,16 @@ class PdfHtmlSanitizer
             $tag = strtolower($child->tagName);
 
             // Hapus elemen berbahaya beserta seluruh isinya
-            if (in_array($tag, ['script', 'style', 'iframe', 'object', 'embed', 'svg', 'form', 'input', 'button', 'link', 'meta'], true)) {
+            if (in_array($tag, self::DANGEROUS_HTML_TAGS, true)) {
                 $parent->removeChild($child);
 
                 continue;
             }
 
             // Sanitasi anak terlebih dahulu sebelum keputusan unwrap
-            self::sanitizeNodeChildren($child, $dom);
+            self::sanitizeNodeChildren($child, $dom, $allowedTags, $allowExtendedReportAttrs);
 
-            if (! in_array($tag, self::ALLOWED_KOP_TAGS, true)) {
+            if (! in_array($tag, $allowedTags, true)) {
                 // Unwrap tag tidak dikenal (pertahankan teks/anak aman di dalamnya)
                 while ($child->firstChild !== null) {
                     $parent->insertBefore($child->firstChild, $child);
@@ -163,11 +339,7 @@ class PdfHtmlSanitizer
                 continue;
             }
 
-            // Hanya izinkan atribut `style` yang telah disaring propertinya
-            $safeStyle = '';
-            if ($child->hasAttribute('style')) {
-                $safeStyle = self::sanitizeInlineStyle($child->getAttribute('style'));
-            }
+            $preservedAttrs = self::extractAllowedElementAttributes($child, $allowExtendedReportAttrs);
 
             $attrNames = [];
             foreach ($child->attributes as $attr) {
@@ -177,10 +349,61 @@ class PdfHtmlSanitizer
                 $child->removeAttribute($attrName);
             }
 
-            if ($safeStyle !== '') {
-                $child->setAttribute('style', $safeStyle);
+            foreach ($preservedAttrs as $attrName => $attrValue) {
+                $child->setAttribute($attrName, $attrValue);
             }
         }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected static function extractAllowedElementAttributes(\DOMElement $element, bool $allowExtendedReportAttrs): array
+    {
+        $preserved = [];
+
+        if ($element->hasAttribute('style')) {
+            $safeStyle = self::sanitizeInlineStyle($element->getAttribute('style'));
+            if ($safeStyle !== '') {
+                $preserved['style'] = $safeStyle;
+            }
+        }
+
+        if (! $allowExtendedReportAttrs) {
+            return $preserved;
+        }
+
+        if ($element->hasAttribute('class')) {
+            $safeClasses = [];
+            foreach (preg_split('/\s+/', trim($element->getAttribute('class'))) ?: [] as $token) {
+                if ($token !== ''
+                    && preg_match('/^[a-zA-Z0-9_:\/\[\]\.\-%#!,]+$/', $token)
+                    && ! preg_match('/(?:javascript:|expression\()/i', $token)) {
+                    $safeClasses[] = $token;
+                }
+            }
+            if ($safeClasses !== []) {
+                $preserved['class'] = implode(' ', $safeClasses);
+            }
+        }
+
+        foreach (['colspan', 'rowspan'] as $spanAttr) {
+            if ($element->hasAttribute($spanAttr)) {
+                $spanVal = trim($element->getAttribute($spanAttr));
+                if (preg_match('/^\d{1,3}$/', $spanVal)) {
+                    $preserved[$spanAttr] = $spanVal;
+                }
+            }
+        }
+
+        if ($element->hasAttribute('scope')) {
+            $scopeVal = strtolower(trim($element->getAttribute('scope')));
+            if (in_array($scopeVal, ['col', 'row', 'colgroup', 'rowgroup'], true)) {
+                $preserved['scope'] = $scopeVal;
+            }
+        }
+
+        return $preserved;
     }
 
     protected static function sanitizeInlineStyle(string $rawStyle): string

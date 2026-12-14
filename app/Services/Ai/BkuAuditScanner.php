@@ -16,10 +16,20 @@ class BkuAuditScanner
 
     protected BukuKasService $bukuKasService;
 
-    public function __construct(DeepSeekService $deepSeekService, BukuKasService $bukuKasService)
-    {
+    protected AiLlmService $aiLlmService;
+
+    protected AiProviderResolver $aiProviderResolver;
+
+    public function __construct(
+        DeepSeekService $deepSeekService,
+        BukuKasService $bukuKasService,
+        ?AiLlmService $aiLlmService = null,
+        ?AiProviderResolver $aiProviderResolver = null
+    ) {
         $this->deepSeekService = $deepSeekService;
         $this->bukuKasService = $bukuKasService;
+        $this->aiLlmService = $aiLlmService ?? app(AiLlmService::class);
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
     }
 
     /**
@@ -27,13 +37,13 @@ class BkuAuditScanner
      */
     public function scan(User $user, string $variant, int $tahun, string $bulan, bool $forceRefresh = false): array
     {
-        // 1. Validasi Kunci API DeepSeek Pengguna
-        $apiKey = $user->deepseek_api_key;
-        if (empty($apiKey)) {
+        // 1. Validasi Konfigurasi Provider AI Pengguna
+        $summary = $this->aiProviderResolver->activeSummaryFor($user);
+        if (! $summary['configured']) {
             return [
                 'success' => false,
                 'error_type' => 'NO_API_KEY',
-                'message' => 'Kunci API DeepSeek belum dikonfigurasi pada profil Anda. Silakan isi terlebih dahulu di menu Profil Pengguna.',
+                'message' => 'Provider AI belum dikonfigurasi pada profil Anda maupun akun Bendahara. Silakan atur terlebih dahulu di menu Profil Pengguna.',
             ];
         }
 
@@ -88,8 +98,8 @@ class BkuAuditScanner
         // 4. Pre-Scan Deterministik (Pemeriksaan Logika Matematis & Regulasi Dasar)
         $preScan = $this->runDeterministicPreScan($variant, $penganggaran, $tahun, $bulanNormal, $bulanAngka, $bkuClass, $bastClass);
 
-        // 5. Panggil DeepSeek-R1 Reasoning Engine
-        $reasoningResult = $this->callDeepSeekAudit($apiKey, $user->deepseek_model_reasoner ?: 'deepseek-reasoner', $preScan, $penganggaran, $variant, $tahun, $bulanNormal);
+        // 5. Panggil AI Reasoning Engine
+        $reasoningResult = $this->callAiAudit($user, $preScan, $penganggaran, $variant, $tahun, $bulanNormal);
 
         if (! $reasoningResult['success']) {
             return [
@@ -99,6 +109,7 @@ class BkuAuditScanner
         }
 
         $auditData = $reasoningResult['data'];
+        $providerLabel = $reasoningResult['provider_label'] ?? ($summary['label'] ?: 'AI SIKAS');
 
         // 6. Simpan Hasil ke Database (`bku_audit_logs`)
         $sekolah = SekolahProfile::first();
@@ -118,7 +129,8 @@ class BkuAuditScanner
             'metadata' => [
                 'total_transaksi' => count($preScan['transactions']),
                 'total_pengeluaran' => $preScan['summary']['total_pengeluaran'],
-                'model_used' => $user->deepseek_model_reasoner ?: 'deepseek-reasoner',
+                'provider_used' => $reasoningResult['provider_used'] ?? $summary['provider'],
+                'model_used' => $reasoningResult['model_used'] ?? ($summary['reasoner_model'] ?: 'ai-reasoner'),
                 'reasoning_trace' => $reasoningResult['reasoning_trace'] ?? null,
             ],
         ]);
@@ -127,7 +139,7 @@ class BkuAuditScanner
             'success' => true,
             'is_cached' => false,
             'data' => $auditLog,
-            'message' => 'Pra-audit forensik berhasil diselesaikan dengan DeepSeek-R1.',
+            'message' => "Pra-audit forensik berhasil diselesaikan dengan {$providerLabel}.",
         ];
     }
 
@@ -346,9 +358,9 @@ class BkuAuditScanner
     }
 
     /**
-     * Mengirimkan data pre-scan ke DeepSeek-R1 untuk penalaran audit komprehensif
+     * Mengirimkan data pre-scan ke AI Reasoning Engine untuk penalaran audit komprehensif
      */
-    protected function callDeepSeekAudit(string $apiKey, string $model, array $preScan, $penganggaran, string $variant, int $tahun, string $bulan): array
+    protected function callAiAudit(User $user, array $preScan, $penganggaran, string $variant, int $tahun, string $bulan): array
     {
         $systemPrompt = <<<'PROMPT'
 Anda adalah Auditor Finansial Senior BPK / Inspektorat Daerah yang bertugas mengaudit pertanggungjawaban dana BOSP (Bantuan Operasional Satuan Pendidikan) sekolah di Indonesia.
@@ -398,14 +410,13 @@ PROMPT;
             ['role' => 'user', 'content' => "Berikut data BKU bulan {$bulan} {$tahun} untuk diaudit:\n".json_encode($userPayload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE)],
         ];
 
-        $response = $this->deepSeekService->callReasoner($apiKey, $messages, [
-            'model' => $model,
+        $response = $this->aiLlmService->callReasonerForUser($user, $messages, [
             'timeout' => 90,
         ]);
 
         if (! $response['success']) {
             // Jika panggilan AI gagal (misal koneksi timeout), gunakan temuan deterministik sebagai fallback cerdas
-            Log::warning("DeepSeek audit call failed: {$response['message']}. Using deterministic fallback.");
+            Log::warning("AI audit call failed: {$response['message']}. Using deterministic fallback.");
 
             $score = 100;
             foreach ($preScan['pre_findings'] as $f) {
@@ -421,6 +432,8 @@ PROMPT;
                     'findings' => $preScan['pre_findings'],
                     'rules_checked' => $preScan['rules_checked'],
                 ],
+                'provider_used' => $response['provider_used'] ?? null,
+                'model_used' => 'deterministic-fallback',
                 'reasoning_trace' => 'Fallback deterministik sistem digunakan karena kendala jaringan AI.',
             ];
         }
@@ -435,7 +448,7 @@ PROMPT;
         $parsedJson = json_decode($rawContent, true);
 
         if (! is_array($parsedJson) || ! isset($parsedJson['compliance_score'])) {
-            Log::error('Failed to parse DeepSeek JSON response: '.$rawContent);
+            Log::error('Failed to parse AI Audit JSON response: '.$rawContent);
 
             return [
                 'success' => true,
@@ -445,6 +458,9 @@ PROMPT;
                     'findings' => $preScan['pre_findings'],
                     'rules_checked' => $preScan['rules_checked'],
                 ],
+                'provider_used' => $response['provider_used'] ?? null,
+                'provider_label' => $response['provider_label'] ?? null,
+                'model_used' => $response['model_used'] ?? null,
                 'reasoning_trace' => $response['reasoning_content'] ?? null,
             ];
         }
@@ -452,6 +468,9 @@ PROMPT;
         return [
             'success' => true,
             'data' => $parsedJson,
+            'provider_used' => $response['provider_used'] ?? null,
+            'provider_label' => $response['provider_label'] ?? null,
+            'model_used' => $response['model_used'] ?? null,
             'reasoning_trace' => $response['reasoning_content'] ?? null,
         ];
     }

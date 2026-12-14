@@ -8,6 +8,8 @@ use App\Models\BukuKasUmumUraianDetail;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
 use App\Services\SpjTemplateService;
+use App\Support\IndonesianDateTextHelper;
+use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -104,11 +106,14 @@ class BastController extends Controller
                     'uraian' => $bast->bukuKasUmum->uraian_opsional ?? $bast->bukuKasUmum->uraian,
                     'tanggal' => $bast->tanggal_bast ? Carbon::parse($bast->tanggal_bast)->format('d/m/Y') : Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->format('d/m/Y'),
                     'tanggal_bast_raw' => $bast->tanggal_bast ? Carbon::parse($bast->tanggal_bast)->format('Y-m-d') : Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->format('Y-m-d'),
+                    'kosongkan_tanggal_pdf' => (bool) ($bast->kosongkan_tanggal_pdf ?? false),
+                    'kosongkan_ttd_pdf' => (bool) ($bast->kosongkan_ttd_pdf ?? false),
                     'pihak_pertama_nama' => $bast->pihak_pertama_nama,
                     'pihak_pertama_jabatan' => $bast->pihak_pertama_jabatan,
                     'pihak_pertama_instansi' => $bast->pihak_pertama_instansi,
                     'pihak_pertama_alamat' => $bast->pihak_pertama_alamat,
                     'pihak_kedua_nama' => $bast->pihak_kedua_nama,
+                    'pihak_kedua_nip' => $bast->pihak_kedua_nip ?? ($bast->penganggaran->nip_kepala_sekolah ?? ''),
                     'pihak_kedua_jabatan' => $bast->pihak_kedua_jabatan,
                     'pihak_kedua_instansi' => $bast->pihak_kedua_instansi,
                     'pihak_kedua_alamat' => $bast->pihak_kedua_alamat,
@@ -157,11 +162,14 @@ class BastController extends Controller
                 $bkuFk => 'required|exists:'.(new $this->BukuKasUmum)->getTable().',id',
                 'nomor_bast' => 'nullable|string',
                 'tanggal_bast' => 'nullable|date',
+                'kosongkan_tanggal_pdf' => 'nullable|boolean',
+                'kosongkan_ttd_pdf' => 'nullable|boolean',
                 'pihak_pertama_nama' => 'nullable|string',
                 'pihak_pertama_jabatan' => 'nullable|string',
                 'pihak_pertama_instansi' => 'nullable|string',
                 'pihak_pertama_alamat' => 'nullable|string',
                 'pihak_kedua_nama' => 'nullable|string',
+                'pihak_kedua_nip' => 'nullable|string|max:100',
                 'pihak_kedua_jabatan' => 'nullable|string',
                 'pihak_kedua_instansi' => 'nullable|string',
                 'pihak_kedua_alamat' => 'nullable|string',
@@ -193,6 +201,8 @@ class BastController extends Controller
             $bast->$bkuFk = $bukuKasUmum->id;
             $bast->nomor_bast = array_key_exists('nomor_bast', $validated) ? $validated['nomor_bast'] : null;
             $bast->tanggal_bast = array_key_exists('tanggal_bast', $validated) ? $validated['tanggal_bast'] : null;
+            $bast->kosongkan_tanggal_pdf = (bool) ($validated['kosongkan_tanggal_pdf'] ?? false);
+            $bast->kosongkan_ttd_pdf = (bool) ($validated['kosongkan_ttd_pdf'] ?? false);
 
             $bast->pihak_pertama_nama = array_key_exists('pihak_pertama_nama', $validated) ? $validated['pihak_pertama_nama'] : ($bukuKasUmum->nama_toko ?? $bukuKasUmum->nama_penerima_pembayaran);
             $bast->pihak_pertama_jabatan = array_key_exists('pihak_pertama_jabatan', $validated) ? $validated['pihak_pertama_jabatan'] : 'Pimpinan';
@@ -200,6 +210,7 @@ class BastController extends Controller
             $bast->pihak_pertama_alamat = array_key_exists('pihak_pertama_alamat', $validated) ? $validated['pihak_pertama_alamat'] : ($bukuKasUmum->alamat_toko ?? null);
 
             $bast->pihak_kedua_nama = array_key_exists('pihak_kedua_nama', $validated) ? $validated['pihak_kedua_nama'] : ($bukuKasUmum->penganggaran->kepala_sekolah ?? null);
+            $bast->pihak_kedua_nip = array_key_exists('pihak_kedua_nip', $validated) ? $validated['pihak_kedua_nip'] : ($bukuKasUmum->penganggaran->nip_kepala_sekolah ?? null);
             $bast->pihak_kedua_jabatan = array_key_exists('pihak_kedua_jabatan', $validated) ? $validated['pihak_kedua_jabatan'] : 'Kepala Sekolah';
             $bast->pihak_kedua_instansi = array_key_exists('pihak_kedua_instansi', $validated) ? $validated['pihak_kedua_instansi'] : ($bukuKasUmum->penganggaran->sekolah->nama_sekolah ?? 'Sekolah');
             $bast->pihak_kedua_alamat = array_key_exists('pihak_kedua_alamat', $validated) ? $validated['pihak_kedua_alamat'] : ($bukuKasUmum->penganggaran->sekolah->alamat ?? '-');
@@ -222,11 +233,14 @@ class BastController extends Controller
             $validated = $request->validate([
                 'nomor_bast' => 'nullable|string',
                 'tanggal_bast' => 'nullable|date',
+                'kosongkan_tanggal_pdf' => 'nullable|boolean',
+                'kosongkan_ttd_pdf' => 'nullable|boolean',
                 'pihak_pertama_nama' => 'nullable|string',
                 'pihak_pertama_jabatan' => 'nullable|string',
                 'pihak_pertama_instansi' => 'nullable|string',
                 'pihak_pertama_alamat' => 'nullable|string',
                 'pihak_kedua_nama' => 'nullable|string',
+                'pihak_kedua_nip' => 'nullable|string|max:100',
                 'pihak_kedua_jabatan' => 'nullable|string',
                 'pihak_kedua_instansi' => 'nullable|string',
                 'pihak_kedua_alamat' => 'nullable|string',
@@ -341,6 +355,7 @@ class BastController extends Controller
                     'pihak_pertama_alamat' => $bku->alamat_toko ?? '',
                     'pihak_pertama_instansi' => $bku->nama_toko ?? '',
                     'pihak_kedua_nama' => $bku->penganggaran->kepala_sekolah ?? '',
+                    'pihak_kedua_nip' => $bku->penganggaran->nip_kepala_sekolah ?? '',
                     'pihak_kedua_instansi' => $bku->penganggaran->sekolah->nama_sekolah ?? 'Sekolah',
                     'pihak_kedua_alamat' => $bku->penganggaran->sekolah->alamat ?? '',
                 ];
@@ -407,12 +422,59 @@ class BastController extends Controller
             $orientation = PdfPaperHelper::resolveOrientation($request->query('orientation'), 'portrait');
             $paperConfig = PdfPaperHelper::resolvePaper($paperSize, 'A4');
 
+            $tanggalRaw = $bast->tanggal_bast ?: $bast->bukuKasUmum?->tanggal_transaksi;
+            $tanggalBastObj = $tanggalRaw ? Carbon::parse($tanggalRaw) : null;
+
+            $kosongkanParam = $request->query('kosongkanTanggal');
+            $kosongkanTanggal = ($kosongkanParam !== null && $kosongkanParam !== '')
+                ? filter_var($kosongkanParam, FILTER_VALIDATE_BOOLEAN)
+                : (bool) ($bast->kosongkan_tanggal_pdf ?? false);
+
+            if (! $tanggalBastObj) {
+                $kosongkanTanggal = true;
+            }
+
+            $dateParts = $tanggalBastObj
+                ? IndonesianDateTextHelper::openingDateParts($tanggalBastObj)
+                : [
+                    'hari' => '________________',
+                    'tanggal_terbilang' => '________________',
+                    'bulan' => '________________',
+                    'tahun_terbilang' => '________________',
+                ];
+
+            $kosongkanTtdParam = $request->query('kosongkanTtd');
+            $kosongkanTtd = ($kosongkanTtdParam !== null && $kosongkanTtdParam !== '')
+                ? filter_var($kosongkanTtdParam, FILTER_VALIDATE_BOOLEAN)
+                : (bool) ($bast->kosongkan_ttd_pdf ?? false);
+
+            $ttdPihakPertamaNama = trim((string) ($bast->pihak_pertama_nama ?? ''));
+            $ttdPihakKeduaNama = trim((string) ($bast->pihak_kedua_nama ?? ''))
+                ?: trim((string) ($bast->penganggaran?->kepala_sekolah ?? ''));
+            $resolvedKeduaNip = $bast->pihak_kedua_nip !== null
+                ? trim((string) $bast->pihak_kedua_nip)
+                : trim((string) ($bast->penganggaran?->nip_kepala_sekolah ?? ''));
+            $ttdPihakKeduaNip = ($resolvedKeduaNip !== '' && $resolvedKeduaNip !== '-')
+                ? OfficialIdLabel::format($bast->penganggaran?->jenis_nip_kepala_sekolah, $resolvedKeduaNip)
+                : '';
+
             $data = [
                 'bast' => $bast,
                 'bku' => $bast->bukuKasUmum,
                 'uraianDetails' => $uraianDetails,
-                'tanggalBku' => Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->locale('id'),
-                'tanggalBast' => $bast->tanggal_bast ? Carbon::parse($bast->tanggal_bast)->locale('id') : Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->locale('id'),
+                'tanggalBku' => $bast->bukuKasUmum?->tanggal_transaksi
+                    ? Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->locale('id')
+                    : null,
+                'tanggalBast' => $tanggalBastObj ? $tanggalBastObj->copy()->locale('id') : null,
+                'kosongkanTanggal' => $kosongkanTanggal,
+                'kosongkanTtd' => $kosongkanTtd,
+                'ttdPihakPertamaNama' => $ttdPihakPertamaNama,
+                'ttdPihakKeduaNama' => $ttdPihakKeduaNama,
+                'ttdPihakKeduaNip' => $ttdPihakKeduaNip,
+                'hariBast' => $dateParts['hari'],
+                'tanggalTerbilang' => $dateParts['tanggal_terbilang'],
+                'bulanBast' => $dateParts['bulan'],
+                'tahunTerbilang' => $dateParts['tahun_terbilang'],
                 'totalKeseluruhan' => $totalKeseluruhan,
                 'terbilangText' => $terbilangText,
                 'fontSize' => $fontSize,

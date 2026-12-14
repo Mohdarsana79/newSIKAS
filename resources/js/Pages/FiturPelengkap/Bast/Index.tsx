@@ -613,10 +613,12 @@ export default function BastIndex({ auth }: { auth: any }) {
                 url={previewData?.url || ''} 
             />
 
-            <ModalPrintSettings 
-                show={showPrintModal} 
-                onClose={() => setShowPrintModal(false)} 
-                pdfUrl={editData?.pdf_url || ''} 
+            <ModalPrintSettings
+                show={showPrintModal}
+                onClose={() => setShowPrintModal(false)}
+                pdfUrl={editData?.pdf_url || ''}
+                defaultKosongkanTanggal={Boolean(editData?.kosongkan_tanggal_pdf)}
+                defaultKosongkanTtd={Boolean(editData?.kosongkan_ttd_pdf)}
             />
 
             <ModalConfirmDelete 

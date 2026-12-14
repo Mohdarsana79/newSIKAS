@@ -27,7 +27,6 @@ use App\Http\Middleware\VerifyArkasAgentCredentials;
 use App\Models\SpjTemplate;
 use App\Models\User;
 use App\Services\WelcomeSummaryService;
-use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Session\Middleware\StartSession;
@@ -61,8 +60,6 @@ Route::get('/', function (WelcomeSummaryService $welcomeSummary) {
         'canLogin' => Route::has('login'),
         'canRegister' => Route::has('register'),
         'hasUsers' => $hasUsers,
-        'laravelVersion' => Application::VERSION,
-        'phpVersion' => PHP_VERSION,
         'welcomeData' => $welcomeSummary->buildSummary(),
     ]);
 });
@@ -83,6 +80,8 @@ Route::view('/license-invalid', 'errors.license')->name('license.invalid');
 
 // Endpoint pelacakan progres restore (bebas session/DB middleware agar tetap aktif saat public schema di-drop & dipulihkan)
 Route::get('/backup/restore-progress/{restoreId}', [DatabaseController::class, 'restoreProgress'])
+    ->where('restoreId', '[A-Za-z0-9._-]+')
+    ->middleware('throttle:60,1')
     ->withoutMiddleware([
         StartSession::class,
         ShareErrorsFromSession::class,
@@ -97,6 +96,8 @@ Route::get('/backup/restore-progress/{restoreId}', [DatabaseController::class, '
 
 // Endpoint pelacakan progres pembaharuan aplikasi (bebas session/DB middleware agar merespons cepat saat server restart)
 Route::get('/pembaharuan/progress/{updateId}', [SystemUpdateController::class, 'progress'])
+    ->where('updateId', '[A-Za-z0-9._-]+')
+    ->middleware('throttle:60,1')
     ->withoutMiddleware([
         StartSession::class,
         ShareErrorsFromSession::class,
@@ -155,6 +156,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/profile/generate-security-code', [ProfileController::class, 'generateSecurityCode'])->name('profile.generate-security-code');
     Route::post('/profile/deepseek-settings', [ProfileController::class, 'updateDeepSeekSettings'])->name('profile.deepseek-settings');
     Route::post('/profile/deepseek-test', [ProfileController::class, 'testDeepSeekConnection'])->name('profile.deepseek-test');
+    Route::post('/profile/ai-settings', [ProfileController::class, 'updateAiSettings'])->name('profile.ai-settings');
+    Route::post('/profile/ai-test', [ProfileController::class, 'testAiConnection'])
+        ->middleware('throttle:15,1')
+        ->name('profile.ai-test');
     Route::post('/profile/tts-settings', [ProfileController::class, 'updateTtsSettings'])->name('profile.tts-settings');
     Route::post('/profile/tts-test', [ProfileController::class, 'testTtsConnection'])->name('profile.tts-test');
 

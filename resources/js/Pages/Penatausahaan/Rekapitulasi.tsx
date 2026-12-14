@@ -11,9 +11,10 @@ import PrintSettingsModal, { PrintSettings } from '@/Components/PrintSettingsMod
 import CheckStsModal from './Partials/CheckStsModal';
 import TrkSaldoAwalModal from './Partials/TrkSaldoAwalModal';
 import RekapPajakSettingModal, { RekapPajakSettings } from './Partials/RekapPajakSettingModal';
+import PenerbitanCekModal, { PenerbitanCekSummary } from './Partials/PenerbitanCekModal';
 import LaporanPenutupanKasTab, { LpkbReportData } from './Partials/LaporanPenutupanKasTab';
 import BkuAuditModal from '@/Components/Ai/BkuAuditModal';
-import { Sparkles, SlidersHorizontal, FileDown } from 'lucide-react';
+import { Sparkles, SlidersHorizontal, FileDown, FileCheck2 } from 'lucide-react';
 import PageHeader from '@/Components/ui/PageHeader';
 import PillTabs from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
@@ -36,6 +37,7 @@ interface RekapitulasiProps {
     tahun?: string | number | null;
     bulan?: string | null;
     pajakSettings?: RekapPajakSettings;
+    penerbitanCekSummary?: PenerbitanCekSummary;
 }
 
 const DEFAULT_PAJAK_SETTINGS: RekapPajakSettings = {
@@ -49,7 +51,7 @@ const DEFAULT_MONTH_NAMES = [
     'juli', 'agustus', 'september', 'oktober', 'november', 'desember',
 ];
 
-export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, pajakSettings: initialPajakSettings }: RekapitulasiProps) {
+export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, pajakSettings: initialPajakSettings, penerbitanCekSummary: initialPenerbitanCekSummary }: RekapitulasiProps) {
     const tahun = rawTahun ? String(rawTahun) : String(new Date().getFullYear());
     const bulan = (rawBulan ? String(rawBulan) : DEFAULT_MONTH_NAMES[new Date().getMonth()] || 'januari').toLowerCase();
     const pageProps = usePage<any>().props;
@@ -92,6 +94,12 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, p
     const [pajakSettings, setPajakSettings] = useState<RekapPajakSettings>(initialPajakSettings || DEFAULT_PAJAK_SETTINGS);
     const [showPajakSettingModal, setShowPajakSettingModal] = useState(false);
     const [pajakSettingsVersion, setPajakSettingsVersion] = useState(0);
+    const [showPenerbitanCekModal, setShowPenerbitanCekModal] = useState(false);
+    const [penerbitanCekSummary, setPenerbitanCekSummary] = useState<PenerbitanCekSummary>(
+        initialPenerbitanCekSummary || { is_enabled: false, count: 0 },
+    );
+    const [penerbitanCekVersion, setPenerbitanCekVersion] = useState(0);
+    const [penerbitanCekToast, setPenerbitanCekToast] = useState<string | null>(null);
     const activePajakSettingsCount =
         (pajakSettings.nonaktifkan_pajak_bkp_tunai ? 1 : 0) +
         (pajakSettings.nonaktifkan_pajak_bkp_bank ? 1 : 0) +
@@ -201,7 +209,13 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, p
         } else if (activeTab === 'bhm' && tahun) {
             fetchBhmData();
         }
-    }, [activeTab, bkuMode, pajakSettingsVersion, tahun, bulanBank, bulanPembantu, bulanUmum, bulanPajak, bulanRob, bulanReg, bulanBa, bulanLpkb, periodeRealisasi, jenisLaporanRealisasi, faseRekRealisasi, periodeBhp, jenisLaporanBhp, periodeBhm, jenisLaporanBhm]);
+    }, [activeTab, bkuMode, pajakSettingsVersion, penerbitanCekVersion, tahun, bulanBank, bulanPembantu, bulanUmum, bulanPajak, bulanRob, bulanReg, bulanBa, bulanLpkb, periodeRealisasi, jenisLaporanRealisasi, faseRekRealisasi, periodeBhp, jenisLaporanBhp, periodeBhm, jenisLaporanBhm]);
+
+    useEffect(() => {
+        if (!penerbitanCekToast) return;
+        const timer = window.setTimeout(() => setPenerbitanCekToast(null), 3500);
+        return () => window.clearTimeout(timer);
+    }, [penerbitanCekToast]);
 
     // Fetch AI Audit status when active tab or period scope changes
     useEffect(() => {
@@ -1073,6 +1087,13 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, p
         <AuthenticatedLayout>
             <Head title="Rekapan BKU" />
 
+            {penerbitanCekToast && (
+                <div className="fixed right-5 top-5 z-50 flex items-center gap-2 rounded-2xl border border-emerald-200 bg-white/95 px-4 py-3 text-[12px] font-bold text-emerald-700 shadow-lg backdrop-blur dark:border-emerald-400/30 dark:bg-slate-900/95 dark:text-emerald-300">
+                    <FileCheck2 className="h-4 w-4 shrink-0" />
+                    <span>{penerbitanCekToast}</span>
+                </div>
+            )}
+
             {/* Android / Mobile Finora View (< md) */}
             <MobileRekapitulasiView
                 tahun={tahun}
@@ -1172,6 +1193,25 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, p
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
                                     </svg>
                                     {isArkasMode ? 'Lihat BKU SIKAS' : 'Lihat BKU Arkas'}
+                                </button>
+                            )}
+                            {canWritePenatausahaan && (
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPenerbitanCekModal(true)}
+                                    className={`inline-flex items-center gap-2 rounded-2xl border px-4 py-2.5 text-[11.5px] font-bold shadow-sm transition-all duration-200 hover:-translate-y-0.5 ${
+                                        penerbitanCekSummary.is_enabled
+                                            ? 'border-emerald-300 bg-pastel-mint text-emerald-800 hover:bg-emerald-100/80 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200 dark:hover:bg-emerald-500/20'
+                                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:hover:bg-white/10'
+                                    }`}
+                                >
+                                    <FileCheck2 className="h-4 w-4" />
+                                    <span>Penerbitan Cek</span>
+                                    {penerbitanCekSummary.is_enabled && penerbitanCekSummary.count > 0 && (
+                                        <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-emerald-600 px-1.5 text-[10px] font-extrabold text-white dark:bg-emerald-400 dark:text-slate-950">
+                                            {penerbitanCekSummary.count}
+                                        </span>
+                                    )}
                                 </button>
                             )}
                             {canWritePenatausahaan && (
@@ -3594,6 +3634,23 @@ export default function Rekapitulasi({ auth, tahun: rawTahun, bulan: rawBulan, p
                 onSaved={(updated) => {
                     setPajakSettings(updated);
                     setPajakSettingsVersion((v) => v + 1);
+                }}
+            />
+
+            {/* Modal Penerbitan Cek Tabungan */}
+            <PenerbitanCekModal
+                show={canWritePenatausahaan && showPenerbitanCekModal}
+                tahun={tahun}
+                defaultBulan={activeTab === 'bkp_umum' ? bulanUmum : bulanBank}
+                onClose={() => setShowPenerbitanCekModal(false)}
+                onSaved={(summary) => {
+                    setPenerbitanCekSummary(summary);
+                    setPenerbitanCekVersion((v) => v + 1);
+                    setPenerbitanCekToast(
+                        summary.is_enabled
+                            ? `Penerbitan cek berhasil disimpan (${summary.count} transaksi).`
+                            : 'Pencatatan penerbitan cek dinonaktifkan.',
+                    );
                 }}
             />
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Select from 'react-select';
 import { Printer, SlidersHorizontal, X } from 'lucide-react';
 import Modal from '@/Components/Modal';
@@ -27,19 +27,34 @@ export default function ModalPrintSettings({
     show,
     onClose,
     pdfUrl,
+    defaultKosongkanTanggal = false,
+    defaultKosongkanTtd = false,
 }: {
     show: boolean;
     onClose: () => void;
     pdfUrl: string;
+    defaultKosongkanTanggal?: boolean;
+    defaultKosongkanTtd?: boolean;
 }) {
     const [paperSize, setPaperSize] = useState('A4');
     const [fontSize, setFontSize] = useState('11pt');
+    const [kosongkanTanggal, setKosongkanTanggal] = useState(defaultKosongkanTanggal);
+    const [kosongkanTtd, setKosongkanTtd] = useState(defaultKosongkanTtd);
+
+    useEffect(() => {
+        if (show) {
+            setKosongkanTanggal(defaultKosongkanTanggal);
+            setKosongkanTtd(defaultKosongkanTtd);
+        }
+    }, [show, defaultKosongkanTanggal, defaultKosongkanTtd]);
 
     const handlePrint = () => {
         if (!pdfUrl) return;
         const url = new URL(pdfUrl, window.location.origin);
         url.searchParams.set('paperSize', paperSize);
         url.searchParams.set('fontSize', fontSize);
+        url.searchParams.set('kosongkanTanggal', kosongkanTanggal ? '1' : '0');
+        url.searchParams.set('kosongkanTtd', kosongkanTtd ? '1' : '0');
 
         window.open(url.toString(), '_blank');
         onClose();
@@ -122,6 +137,44 @@ export default function ModalPrintSettings({
                                         classNames={BAST_SELECT_CLASS_NAMES}
                                     />
                                 </div>
+
+                                <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-3 transition hover:border-brand-300 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-lime-400/40">
+                                    <input
+                                        type="checkbox"
+                                        checked={kosongkanTanggal}
+                                        onChange={(e) => setKosongkanTanggal(e.target.checked)}
+                                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20 dark:bg-white/5"
+                                    />
+                                    <div className="min-w-0">
+                                        <span className="block text-[11.5px] font-bold text-slate-800 dark:text-white">
+                                            Kosongkan hari, tanggal, bulan, &amp; tahun (tulis tangan)
+                                        </span>
+                                        <span className="mt-0.5 block text-[10px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
+                                            {kosongkanTanggal
+                                                ? 'Cetakan PDF akan menampilkan garis kosong (________________) untuk ditulis tangan.'
+                                                : 'Hari, tanggal, bulan, dan tahun pada kalimat pembuka diisi otomatis secara terbilang.'}
+                                        </span>
+                                    </div>
+                                </label>
+
+                                <label className="flex cursor-pointer items-start gap-2.5 rounded-2xl border border-slate-200/80 bg-white px-3.5 py-3 transition hover:border-brand-300 dark:border-white/10 dark:bg-white/[0.04] dark:hover:border-lime-400/40">
+                                    <input
+                                        type="checkbox"
+                                        checked={kosongkanTtd}
+                                        onChange={(e) => setKosongkanTtd(e.target.checked)}
+                                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-brand-600 shadow-sm focus:ring-lime-200/60 dark:border-white/20 dark:bg-white/5"
+                                    />
+                                    <div className="min-w-0">
+                                        <span className="block text-[11.5px] font-bold text-slate-800 dark:text-white">
+                                            Kosongkan kolom tanda tangan / TTD (tulis tangan)
+                                        </span>
+                                        <span className="mt-0.5 block text-[10px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
+                                            {kosongkanTtd
+                                                ? 'Kolom TTD PIHAK PERTAMA dan PIHAK KEDUA menampilkan garis kosong.'
+                                                : 'PIHAK PERTAMA terisi nama saja, PIHAK KEDUA terisi nama dan NIP.'}
+                                        </span>
+                                    </div>
+                                </label>
                             </div>
                         </div>
                     </div>

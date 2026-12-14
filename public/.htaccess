@@ -5,6 +5,12 @@
 
     RewriteEngine On
 
+    # Blokir akses dotfiles/direktori tersembunyi kecuali .well-known (ACME SSL)
+    RewriteRule "(^|/)\.(?!well-known/)" - [F,L]
+
+    # Blokir eksekusi skrip PHP/PHAR di dalam public/storage
+    RewriteRule ^storage/.*\.(php[0-9]?|phtml|phar)$ - [F,NC,L]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
@@ -22,4 +28,23 @@
     RewriteCond %{REQUEST_FILENAME} !-d
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
+</IfModule>
+
+# Tolak akses berkas konfigurasi, backup, log, dan manifest sensitif
+<FilesMatch "(?i)^(\.env.*|\.git.*|\.htaccess|\.htpasswd|composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml.*|.*\.(bak|old|orig|sql|log|rsv|ini|sh|yml|yaml|lock|dist))$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Sandbox SVG yang diakses langsung agar skrip di dalamnya tidak dapat dieksekusi browser
+<IfModule mod_headers.c>
+    <FilesMatch "\.(?i:svgz?)$">
+        Header set Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+        Header set X-Content-Type-Options "nosniff"
+    </FilesMatch>
 </IfModule>

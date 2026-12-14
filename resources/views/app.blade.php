@@ -20,7 +20,11 @@
 
 
         <!-- Scripts -->
-        @routes
+        @auth
+            @routes
+        @else
+            @routes('guest')
+        @endauth
         @viteReactRefresh
         @vite(['resources/js/app.tsx', "resources/js/Pages/{$page['component']}.tsx"])
         @inertiaHead

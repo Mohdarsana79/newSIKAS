@@ -49,5 +49,6 @@ export interface Message {
     staging_card?: StagingDraft;
     analytics_chart?: CopilotAnalyticsChart;
     action_buttons?: ActionButton[];
+    error_type?: 'NO_API_KEY' | 'MODEL_UNAVAILABLE' | string;
     timestamp: string;
 }

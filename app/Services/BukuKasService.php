@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Config\VariantConfig;
+use App\Models\PenerbitanCek;
 use App\Models\Penganggaran;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -207,6 +208,8 @@ class BukuKasService
 
             Log::info('Total Saldo Pajak Non-Tunai sampai bulan sebelumnya:', ['total' => $saldoPajakNonTunai]);
 
+            $netPenerbitanCekSebelumnya = PenerbitanCek::netBeforeMonth($this->getVariant(), $penganggaran, (int) $bulanTarget);
+
             // PERBAIKAN: Rumus saldo bank yang benar (termasuk setor tunai kembali ke rekening bank)
             $saldoBank = $totalPenerimaan
                 + $totalSetorTunaiSampaiBulanSebelumnya
@@ -216,7 +219,8 @@ class BukuKasService
                 - $totalBelanjaNonTunaiSampaiBulanSebelumnya
                 - $totalStsSampaiBulanSebelumnya
                 - $totalTrkSampaiBulanSebelumnya
-                + $saldoPajakNonTunai;
+                + $saldoPajakNonTunai
+                + $netPenerbitanCekSebelumnya;
 
             Log::info('Perhitungan Saldo Bank Sebelum Bulan - VERSI DIPERBAIKI', [
                 'penganggaran_id' => $penganggaran_id,
@@ -355,6 +359,11 @@ class BukuKasService
                 Log::info('Dikurangi STS Buku Bank', ['jumlah' => $totalSts]);
             }
 
+            $netPenerbitanCek = PenerbitanCek::netForPenganggaran($this->getVariant(), $penganggaran);
+            if ($netPenerbitanCek !== 0.0) {
+                $totalDana += $netPenerbitanCek;
+            }
+
             return max(0, $totalDana);
         } catch (\Exception $e) {
             Log::error('Error menghitung total dana tersedia: '.$e->getMessage());
@@ -491,6 +500,11 @@ class BukuKasService
                 $saldoNonTunai -= $totalSts;
             }
 
+            $netPenerbitanCek = PenerbitanCek::netForPenganggaran($this->getVariant(), $penganggaran);
+            if ($netPenerbitanCek !== 0.0) {
+                $saldoNonTunai += $netPenerbitanCek;
+            }
+
             // 7. Validasi konsistensi data
             $totalSaldo = $saldoTunai + $saldoNonTunai;
             $totalSeharusnya = $totalPenerimaan - $totalBelanja;
@@ -501,6 +515,9 @@ class BukuKasService
             }
             if ($totalSts > 0) {
                 $totalSeharusnya -= $totalSts;
+            }
+            if ($netPenerbitanCek !== 0.0) {
+                $totalSeharusnya += $netPenerbitanCek;
             }
 
             $selisih = $totalSeharusnya - $totalSaldo;
@@ -703,8 +720,10 @@ class BukuKasService
                 ->whereMonth('tanggal_transaksi', $bulanAngka)
                 ->sum('total_transaksi_kotor');
 
-            // Rumus: Saldo Awal + Setor Tunai + Bunga - Penarikan - Pajak Bunga - STS - TRK + Saldo Pajak (Penerimaan - Pengeluaran) - Belanja Non Tunai
-            $saldoAkhir = $saldoAwalBank + $totalSetorTunai + $totalBunga - $totalPenarikan - $totalPajakBunga - $totalSts - $totalTrk + $saldoPajakBulanIni - $totalBelanjaNonTunaiBulanIni;
+            $netPenerbitanCekBulanIni = PenerbitanCek::netForMonth($this->getVariant(), $penganggaran, (int) $tahun, $bulanAngka);
+
+            // Rumus: Saldo Awal + Setor Tunai + Bunga - Penarikan - Pajak Bunga - STS - TRK + Saldo Pajak (Penerimaan - Pengeluaran) - Belanja Non Tunai + Net Penerbitan Cek
+            $saldoAkhir = $saldoAwalBank + $totalSetorTunai + $totalBunga - $totalPenarikan - $totalPajakBunga - $totalSts - $totalTrk + $saldoPajakBulanIni - $totalBelanjaNonTunaiBulanIni + $netPenerbitanCekBulanIni;
 
             Log::info('Perhitungan Saldo Akhir BKP Bank - DIPERBAIKI:', [
                 'penganggaran_id' => $penganggaran_id,
@@ -1048,6 +1067,11 @@ class BukuKasService
             // 7. Penarikan Tunai (Sebagai Pengeluaran Bank)
             $totalPengeluaran += $penarikanTunais->sum('jumlah_penarikan');
 
+            // 8. Penerbitan Cek Tabungan (Kredit -> Penerimaan, Debet -> Pengeluaran sesuai Rekening Koran Bank)
+            $penerbitanCekTotals = PenerbitanCek::totalsForMonth($this->getVariant(), $penganggaran, (int) $tahun, $bulanAngka);
+            $totalPenerimaan += $penerbitanCekTotals['kredit'];
+            $totalPengeluaran += $penerbitanCekTotals['debit'];
+
             // TAMBAHKAN LOGGING DETAIL
             Log::info('=== DETAIL PERHITUNGAN BKP UMUM (SYNCED) ===', [
                 'totalSaldoAwal' => $totalSaldoAwal,
@@ -1316,6 +1340,8 @@ class BukuKasService
                 app(RekapPajakSettingService::class)->isHidePajakBkpBank()
             );
 
+            $netPenerbitanCek = PenerbitanCek::netUpToDate($this->getVariant(), $penganggaran, $tanggalBatas, $inclusive);
+
             $saldoBank = $totalPenerimaan
                 + $totalSetorTunai
                 - $totalPenarikan
@@ -1324,7 +1350,8 @@ class BukuKasService
                 - $totalBelanjaNonTunai
                 - $totalSts
                 - $totalTrk
-                + $saldoPajakNonTunai;
+                + $saldoPajakNonTunai
+                + $netPenerbitanCek;
 
             return max(0.0, (float) $saldoBank);
         } catch (\Exception $e) {

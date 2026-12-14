@@ -6,6 +6,7 @@ import IconTile from '@/Components/ui/IconTile';
 import { PillTabs } from '@/Components/ui/PillTabs';
 import StatusBadge from '@/Components/ui/StatusBadge';
 import Surface from '@/Components/ui/Surface';
+import type { AiLlmSummary } from '@/types';
 import { Link, router } from '@inertiajs/react';
 import axios from 'axios';
 import {
@@ -36,6 +37,7 @@ interface RaporAnalysisTabProps {
     plan: PbdPlan;
     canWrite: boolean;
     hasApiKey: boolean;
+    aiSummary?: AiLlmSummary;
     onOpenUploadModal: () => void;
     onNotify: (type: 'success' | 'error', text: string) => void;
 }
@@ -44,6 +46,7 @@ export default function RaporAnalysisTab({
     plan,
     canWrite,
     hasApiKey,
+    aiSummary,
     onOpenUploadModal,
     onNotify,
 }: RaporAnalysisTabProps) {
@@ -232,11 +235,17 @@ export default function RaporAnalysisTab({
 
             {/* Panel Analisis AI */}
             <Surface
-                title="Analisis & Prioritas AI (DeepSeek)"
+                title={
+                    aiSummary?.configured
+                        ? `Analisis & Prioritas AI (${aiSummary.label || 'AI'})`
+                        : 'Analisis & Prioritas AI'
+                }
                 subtitle={
-                    plan.file_rapor_original_name
-                        ? `Sumber: ${plan.file_rapor_original_name}${plan.tanggal_update_rapor ? ` · ${plan.tanggal_update_rapor}` : ''}`
-                        : 'Ringkasan otomatis kondisi Rapor Pendidikan dan arahan benahi'
+                    aiSummary?.configured && aiSummary.source === 'bendahara'
+                        ? `Menggunakan konfigurasi AI Bendahara/Admin (${aiSummary.label || 'AI'})`
+                        : plan.file_rapor_original_name
+                          ? `Sumber: ${plan.file_rapor_original_name}${plan.tanggal_update_rapor ? ` · ${plan.tanggal_update_rapor}` : ''}`
+                          : 'Ringkasan otomatis kondisi Rapor Pendidikan dan arahan benahi'
                 }
                 icon={
                     <IconTile tone="violet" size="md">

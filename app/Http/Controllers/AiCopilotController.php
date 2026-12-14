@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Config\VariantConfig;
+use App\Services\Ai\AiProviderResolver;
 use App\Services\Ai\CopilotService;
 use App\Services\BukuKasService;
 use Illuminate\Http\Request;
@@ -17,10 +18,16 @@ class AiCopilotController extends Controller
 
     protected BukuKasService $bukuKasService;
 
-    public function __construct(CopilotService $copilotService, BukuKasService $bukuKasService)
-    {
+    protected AiProviderResolver $aiProviderResolver;
+
+    public function __construct(
+        CopilotService $copilotService,
+        BukuKasService $bukuKasService,
+        ?AiProviderResolver $aiProviderResolver = null
+    ) {
         $this->copilotService = $copilotService;
         $this->bukuKasService = $bukuKasService;
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
 
         $this->middleware(function ($request, $next) {
             $this->variant = app()->bound('variant') ? app('variant') : 'reguler';
@@ -99,7 +106,8 @@ class AiCopilotController extends Controller
         if (! $penganggaran) {
             return response()->json([
                 'success' => false,
-                'has_api_key' => $user?->hasDeepSeekKey() ?? false,
+                'has_api_key' => $this->aiProviderResolver->isConfiguredFor($user),
+                'ai_summary' => $this->aiProviderResolver->activeSummaryFor($user),
                 'message' => 'Data penganggaran belum tersedia.',
             ]);
         }
@@ -112,7 +120,8 @@ class AiCopilotController extends Controller
 
         return response()->json([
             'success' => true,
-            'has_api_key' => $user?->hasDeepSeekKey() ?? false,
+            'has_api_key' => $this->aiProviderResolver->isConfiguredFor($user),
+            'ai_summary' => $this->aiProviderResolver->activeSummaryFor($user),
             'variant' => $this->variant,
             'variant_title' => VariantConfig::title($this->variant),
             'tahun' => $tahun,

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Config\VariantConfig; // Added Sts model
 // Adjusted Model Name
 use App\Exports\BkpBankExport;
+use App\Models\PenerbitanCek;
 use App\Models\Sts;
 use App\Services\BkuArkasDisplayService;
 use App\Services\BukuKasService;
@@ -378,6 +379,14 @@ class BukuBankController extends Controller
             ->orderBy('tanggal_bayar', 'asc')
             ->get();
 
+        $penerbitanCekRecords = PenerbitanCek::activeForMonthRange(
+            $this->variant,
+            $penganggaran,
+            (int) $tahun,
+            $bulanAwal,
+            $bulanAkhir
+        );
+
         // Check for TRK Saldo Awal
         $trkSaldoAwal = null;
         if ($penganggaran->is_trk_saldo_awal && $penganggaran->tanggal_trk_saldo_awal && $penganggaran->jumlah_trk_saldo_awal) {
@@ -460,6 +469,8 @@ class BukuBankController extends Controller
         $totalPajakBunga = $bungaRecords->sum('pajak_bunga_bank');
         $totalSts = $stsRecords->sum('jumlah_bayar');
         $totalTrk = $trkSaldoAwal ? $trkSaldoAwal['jumlah'] : 0;
+        $totalPenerbitanCekDebit = (float) $penerbitanCekRecords->sum('mutasi_debit');
+        $totalPenerbitanCekKredit = (float) $penerbitanCekRecords->sum('mutasi_kredit');
         $totalBelanjaNonTunai = $belanjaNonTunai;
 
         // Construct Unified Items
@@ -712,8 +723,24 @@ class BukuBankController extends Controller
             ];
         }
 
-        $totalPenerimaan = $saldoAwal + $totalPenerimaanDana + $totalSetorTunai + $totalBunga + $totalPajakDiterimaNonTunai;
-        $totalPengeluaran = $totalPenarikan + $totalPajakBunga + $totalSts + $totalTrk + $totalBelanjaNonTunai + $totalPajakDisetorNonTunai;
+        foreach ($penerbitanCekRecords as $cek) {
+            $items[] = [
+                'tanggal' => $cek->tanggal->format('Y-m-d'),
+                'uraian' => $cek->keterangan,
+                'uraian_opsional' => null,
+                'no_bukti' => '-',
+                'kode_kegiatan' => '-',
+                'kode_rekening' => '-',
+                'penerimaan' => (float) $cek->mutasi_kredit,
+                'pengeluaran' => (float) $cek->mutasi_debit,
+                'type' => 'penerbitan_cek',
+                'group_id' => 0,
+                'sort_order' => 4,
+            ];
+        }
+
+        $totalPenerimaan = $saldoAwal + $totalPenerimaanDana + $totalSetorTunai + $totalBunga + $totalPajakDiterimaNonTunai + $totalPenerbitanCekKredit;
+        $totalPengeluaran = $totalPenarikan + $totalPajakBunga + $totalSts + $totalTrk + $totalBelanjaNonTunai + $totalPajakDisetorNonTunai + $totalPenerbitanCekDebit;
         $saldoAkhir = $totalPenerimaan - $totalPengeluaran;
 
         // Sort items (Date -> Group ID -> Sort Order)
@@ -744,12 +771,15 @@ class BukuBankController extends Controller
                 'total_pajak_disetor' => $totalPajakDisetorNonTunai,
                 'total_sts' => $totalSts,
                 'total_trk' => $totalTrk,
+                'total_penerbitan_cek_debit' => $totalPenerbitanCekDebit,
+                'total_penerbitan_cek_kredit' => $totalPenerbitanCekKredit,
                 'total_belanja_non_tunai' => $totalBelanjaNonTunai,
                 'saldo_akhir' => $saldoAkhir,
                 'total_penerimaan' => $totalPenerimaan,
                 'total_pengeluaran' => $totalPengeluaran,
                 'has_saldo_awal_tahun_lalu' => $hasSaldoAwalTahunLalu,
                 'is_trk_saldo_awal_year' => (bool) $penganggaran->is_trk_saldo_awal,
+                'is_penerbitan_cek_year' => (bool) $penganggaran->is_penerbitan_cek,
                 'has_sts_year' => ($this->Sts)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)->exists(),
             ],
             'sekolah' => [

@@ -13,9 +13,18 @@ class ArkasDiagnosticService
 {
     protected DeepSeekService $deepSeekService;
 
-    public function __construct(DeepSeekService $deepSeekService)
-    {
+    protected AiLlmService $aiLlmService;
+
+    protected AiProviderResolver $aiProviderResolver;
+
+    public function __construct(
+        DeepSeekService $deepSeekService,
+        ?AiLlmService $aiLlmService = null,
+        ?AiProviderResolver $aiProviderResolver = null
+    ) {
         $this->deepSeekService = $deepSeekService;
+        $this->aiLlmService = $aiLlmService ?? app(AiLlmService::class);
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
     }
 
     /**
@@ -384,17 +393,16 @@ class ArkasDiagnosticService
     }
 
     /**
-     * Memanggil DeepSeek-V3 untuk penalaran kognitif dan pembentukan rekomendasi tindakan.
+     * Memanggil AI LLM untuk penalaran kognitif dan pembentukan rekomendasi tindakan.
      */
     protected function generateAiDiagnostic(User $user, array $diffData, string $scope = 'comprehensive'): array
     {
-        $apiKey = $user->deepseek_api_key;
-        if (empty($apiKey)) {
+        if (! $this->aiProviderResolver->isConfiguredFor($user)) {
             return [
                 'overall_status' => $diffData['heuristic_status'] ?? 'WARNING_DIFFERENCE',
-                'headline' => $diffData['heuristic_headline'] ?? 'Analisis Heuristik (API Key DeepSeek Belum Terpasang)',
+                'headline' => $diffData['heuristic_headline'] ?? 'Analisis Heuristik (Provider AI Belum Terpasang)',
                 'root_causes' => [
-                    'Sistem menyajikan perbandingan heuristik bawaan. Pasang API Key DeepSeek pada profil Anda untuk mengaktifkan penalaran mendalam dan deteksi anomali SPJ.',
+                    'Sistem menyajikan perbandingan heuristik bawaan. Pasang konfigurasi AI (DeepSeek, Gemini, atau 9router/Lokal) pada profil Anda untuk mengaktifkan penalaran mendalam dan deteksi anomali SPJ.',
                 ],
                 'overwrite_risks' => $this->extractOverwriteRisks($diffData),
                 'action_checklist' => $this->generateDefaultChecklist($diffData),
@@ -440,20 +448,20 @@ PROMPT;
             ['role' => 'user', 'content' => $userPrompt],
         ];
 
-        $response = $this->deepSeekService->callChat($apiKey, $messages, [
+        $response = $this->aiLlmService->callChatForUser($user, $messages, [
             'temperature' => 0.2,
             'response_format' => ['type' => 'json_object'],
             'timeout' => 45,
         ]);
 
         if (! $response['success']) {
-            Log::warning('DeepSeek diagnostic call failed: '.($response['message'] ?? 'Unknown error'));
+            Log::warning('AI diagnostic call failed: '.($response['message'] ?? 'Unknown error'));
 
             return [
                 'overall_status' => $diffData['heuristic_status'] ?? 'WARNING_DIFFERENCE',
                 'headline' => $diffData['heuristic_headline'] ?? 'Analisis Berdasarkan Pola Heuristik',
                 'root_causes' => [
-                    'Gagal memanggil penalaran DeepSeek: '.($response['message'] ?? 'Koneksi AI tidak merespons'),
+                    'Gagal memanggil penalaran AI: '.($response['message'] ?? 'Koneksi AI tidak merespons'),
                 ],
                 'overwrite_risks' => $this->extractOverwriteRisks($diffData),
                 'action_checklist' => $this->generateDefaultChecklist($diffData),
@@ -483,6 +491,7 @@ PROMPT;
         }
 
         $parsed['is_ai_powered'] = true;
+        $parsed['provider_label'] = $response['provider_label'] ?? null;
 
         return $parsed;
     }

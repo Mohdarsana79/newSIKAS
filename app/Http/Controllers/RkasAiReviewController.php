@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Config\VariantConfig;
-use App\Models\User;
+use App\Services\Ai\AiLlmService;
+use App\Services\Ai\AiProviderResolver;
 use App\Services\Ai\DeepSeekService;
+use App\Support\PdfHtmlSanitizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -15,9 +17,18 @@ class RkasAiReviewController extends Controller
 
     protected DeepSeekService $deepSeekService;
 
-    public function __construct(DeepSeekService $deepSeekService)
-    {
+    protected AiLlmService $aiLlmService;
+
+    protected AiProviderResolver $aiProviderResolver;
+
+    public function __construct(
+        DeepSeekService $deepSeekService,
+        ?AiLlmService $aiLlmService = null,
+        ?AiProviderResolver $aiProviderResolver = null
+    ) {
         $this->deepSeekService = $deepSeekService;
+        $this->aiLlmService = $aiLlmService ?? app(AiLlmService::class);
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
 
         $this->middleware(function ($request, $next) {
             $this->variant = app()->bound('variant') ? app('variant') : 'reguler';
@@ -39,18 +50,10 @@ class RkasAiReviewController extends Controller
             ], 401);
         }
 
-        $apiKey = $user->deepseek_api_key;
-        if (empty($apiKey)) {
-            $bendaharaKey = User::query()
-                ->whereNotNull('deepseek_api_key')
-                ->value('deepseek_api_key');
-            $apiKey = $bendaharaKey ?: config('services.deepseek.api_key');
-        }
-
-        if (empty($apiKey)) {
+        if (! $this->aiProviderResolver->isConfiguredFor($user)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Kunci API DeepSeek belum dikonfigurasi. Silakan atur API Key pada menu Pengaturan Profil Bendahara.',
+                'message' => 'Provider AI belum dikonfigurasi. Silakan atur DeepSeek, Google Gemini, atau 9router/AI Lokal pada menu Pengaturan Profil.',
             ], 422);
         }
 
@@ -226,26 +229,23 @@ Gunakan bahasa Indonesia resmi, analitis, berwibawa, lugas, dan solutif.';
                 ['role' => 'user', 'content' => "Berikut adalah data RKAS untuk ditelaah:\n\n{$promptData}\n\nMohon susun Dokumen Laporan Telaah Eksekutif Kepala Sekolah secara lengkap dan mendalam."],
             ];
 
-            $response = $this->deepSeekService->callChat($apiKey, $messages, [
-                'model' => $user->deepseek_model_chat ?: 'deepseek-chat',
+            $response = $this->aiLlmService->callChatForUser($user, $messages, [
                 'max_tokens' => 5000,
             ]);
 
             if (! ($response['success'] ?? false)) {
                 return response()->json([
                     'success' => false,
-                    'message' => $response['message'] ?? 'Gagal menghubungi layanan DeepSeek AI.',
+                    'message' => $response['message'] ?? 'Gagal menghubungi layanan AI.',
                 ], 500);
             }
 
-            $analysisContent = $response['content'] ?? '';
-            // Bersihkan pembungkus markdown jika ada
-            $analysisContent = preg_replace('/^```(?:html)?\s*/i', '', trim($analysisContent));
-            $analysisContent = preg_replace('/\s*```$/i', '', $analysisContent);
+            $analysisContent = PdfHtmlSanitizer::sanitizeAiReportHtml((string) ($response['content'] ?? ''));
 
             return response()->json([
                 'success' => true,
                 'analysis' => $analysisContent,
+                'provider_label' => $response['provider_label'] ?? null,
                 'summary' => [
                     'total_pagu' => $totalPagu,
                     'total_belanja' => $totalBelanja,
@@ -266,7 +266,7 @@ Gunakan bahasa Indonesia resmi, analitis, berwibawa, lugas, dan solutif.';
 
             return response()->json([
                 'success' => false,
-                'message' => 'Terjadi kesalahan sistem saat menganalisis anggaran: '.$e->getMessage(),
+                'message' => 'Terjadi kesalahan sistem saat menganalisis anggaran. Silakan coba lagi atau periksa log server.',
             ], 500);
         }
     }

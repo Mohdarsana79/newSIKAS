@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
+use InvalidArgumentException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use Symfony\Component\Process\ExecutableFinder;
@@ -1185,30 +1186,119 @@ class DatabaseController extends Controller
     }
 
     /**
+     * Memvalidasi & menyelesaikan jalur ekstraksi ZIP agar bebas Zip Slip dan ekstensi eksekusi server.
+     */
+    protected function resolveSafeExtractionPath(string $baseRealPath, string $relativePath, bool $isDirectory = false): ?string
+    {
+        if ($relativePath === ''
+            || str_contains($relativePath, "\0")
+            || preg_match('/[\x00-\x1F]/', $relativePath)
+            || preg_match('/^[a-zA-Z]:/', $relativePath)) {
+            return null;
+        }
+
+        $normalizedBase = rtrim(str_replace('\\', '/', $baseRealPath), '/');
+        $normalizedRel = str_replace('\\', '/', $relativePath);
+        if (str_starts_with($normalizedRel, '/')) {
+            return null;
+        }
+
+        $segments = explode('/', $normalizedRel);
+        foreach ($segments as $segment) {
+            if ($segment === ''
+                || $segment === '.'
+                || $segment === '..'
+                || str_contains($segment, ':')
+                || preg_match('/[\s.]$/', $segment)) {
+                return null;
+            }
+        }
+
+        if (! $isDirectory) {
+            $leaf = rtrim(strtolower(end($segments)), ". \t\0");
+            $forbiddenNames = ['.htaccess', '.htpasswd', '.user.ini'];
+            if ($leaf === '' || in_array($leaf, $forbiddenNames, true)) {
+                return null;
+            }
+
+            $ext = strtolower(pathinfo($leaf, PATHINFO_EXTENSION));
+            $forbiddenExts = ['php', 'php3', 'php4', 'php5', 'php7', 'php8', 'phtml', 'phar', 'htaccess', 'htpasswd', 'cgi', 'pl', 'jsp', 'asp', 'aspx'];
+            if ($ext !== '' && in_array($ext, $forbiddenExts, true)) {
+                return null;
+            }
+        }
+
+        $candidate = $normalizedBase.'/'.implode('/', $segments);
+        if (! str_starts_with($candidate, $normalizedBase.'/')) {
+            return null;
+        }
+
+        return $candidate;
+    }
+
+    /**
      * Mengekstrak subfolder tertentu dari ZipArchive ke direktori tujuan (Merge & Overwrite)
      */
     protected function extractZipSubdir(ZipArchive $zip, string $zipPrefix, string $destinationPath): int
     {
         $zipPrefix = trim(str_replace('\\', '/', $zipPrefix), '/');
-        $destinationPath = rtrim(str_replace('\\', '/', $destinationPath), '/');
+        if (! is_dir($destinationPath)) {
+            @mkdir($destinationPath, 0755, true);
+        }
+
+        $realDest = realpath($destinationPath);
+        if ($realDest === false) {
+            return 0;
+        }
+
+        $realDestNorm = rtrim(str_replace('\\', '/', $realDest), '/');
         $filesExtracted = 0;
 
         for ($i = 0; $i < $zip->numFiles; $i++) {
-            $entryName = str_replace('\\', '/', $zip->getNameIndex($i));
+            $rawName = $zip->getNameIndex($i);
+            if (! is_string($rawName)) {
+                continue;
+            }
 
-            if ($entryName === $zipPrefix || str_starts_with($entryName, $zipPrefix.'/')) {
-                $subPath = substr($entryName, strlen($zipPrefix));
-                $subPath = ltrim($subPath, '/');
+            $opsys = 0;
+            $externalAttr = 0;
+            if ($zip->getExternalAttributesIndex($i, $opsys, $externalAttr) && $opsys === ZipArchive::OPSYS_UNIX) {
+                $unixMode = ($externalAttr >> 16) & 0170000;
+                if ($unixMode === 0120000) {
+                    Log::warning('Blocked symlink ZIP entry during restore', ['entry' => $rawName]);
 
-                if (empty($subPath)) {
+                    continue;
+                }
+            }
+
+            $entryName = str_replace('\\', '/', $rawName);
+
+            if (str_starts_with($entryName, $zipPrefix.'/')) {
+                $subPath = substr($entryName, strlen($zipPrefix) + 1);
+                if ($subPath === '') {
                     continue;
                 }
 
-                $targetPath = $destinationPath.'/'.$subPath;
+                $isDirectory = str_ends_with($entryName, '/');
+                $trimmedSub = $isDirectory ? rtrim($subPath, '/') : $subPath;
+                if ($trimmedSub === '') {
+                    continue;
+                }
 
-                if (str_ends_with($entryName, '/')) {
+                $targetPath = $this->resolveSafeExtractionPath($realDestNorm, $trimmedSub, $isDirectory);
+                if ($targetPath === null) {
+                    Log::warning('Blocked unsafe ZIP entry during restore', ['entry' => $entryName]);
+
+                    continue;
+                }
+
+                if ($isDirectory) {
                     if (! file_exists($targetPath)) {
                         @mkdir($targetPath, 0755, true);
+                    }
+                    $realTarget = realpath($targetPath);
+                    if ($realTarget === false || ! str_starts_with(rtrim(str_replace('\\', '/', $realTarget), '/'), $realDestNorm.'/')) {
+                        Log::warning('Blocked escaping directory target during restore', ['entry' => $entryName]);
                     }
                 } else {
                     $parentDir = dirname($targetPath);
@@ -1216,7 +1306,15 @@ class DatabaseController extends Controller
                         @mkdir($parentDir, 0755, true);
                     }
 
-                    $stream = $zip->getStream($entryName);
+                    $realParent = realpath($parentDir);
+                    $realParentNorm = $realParent !== false ? rtrim(str_replace('\\', '/', $realParent), '/') : '';
+                    if ($realParentNorm === '' || ($realParentNorm !== $realDestNorm && ! str_starts_with($realParentNorm, $realDestNorm.'/')) || is_link($targetPath)) {
+                        Log::warning('Blocked escaping file target during restore', ['entry' => $entryName]);
+
+                        continue;
+                    }
+
+                    $stream = $zip->getStream($rawName);
                     if ($stream) {
                         $targetHandle = fopen($targetPath, 'wb');
                         if ($targetHandle) {
@@ -1238,6 +1336,10 @@ class DatabaseController extends Controller
      */
     public function getPostgresBinaryPath(string $binary = 'psql', ?string $osFamily = null): string
     {
+        if (! in_array($binary, ['psql', 'pg_dump'], true)) {
+            throw new InvalidArgumentException("Binary PostgreSQL tidak diizinkan: {$binary}");
+        }
+
         $dbConfig = Config::get('database.connections.pgsql');
         $configuredPath = trim((string) ($dbConfig['dump']['dump_binary_path'] ?? ''));
 
@@ -1285,7 +1387,7 @@ class DatabaseController extends Controller
             if ($isWindows) {
                 $whichOutput = [];
                 $whichReturn = 0;
-                @exec("where.exe {$binary} 2>NUL", $whichOutput, $whichReturn);
+                @exec('where.exe '.escapeshellarg($binary).' 2>NUL', $whichOutput, $whichReturn);
                 if ($whichReturn === 0 && ! empty($whichOutput[0]) && file_exists(trim($whichOutput[0]))) {
                     return trim($whichOutput[0]);
                 }

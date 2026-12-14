@@ -23,14 +23,22 @@ class CopilotService
 
     protected ?ArkasDiagnosticService $arkasDiagnosticService = null;
 
+    protected AiLlmService $aiLlmService;
+
+    protected AiProviderResolver $aiProviderResolver;
+
     public function __construct(
         DeepSeekService $deepSeekService,
         BukuKasService $bukuKasService,
-        ?ArkasDiagnosticService $arkasDiagnosticService = null
+        ?ArkasDiagnosticService $arkasDiagnosticService = null,
+        ?AiLlmService $aiLlmService = null,
+        ?AiProviderResolver $aiProviderResolver = null
     ) {
         $this->deepSeekService = $deepSeekService;
         $this->bukuKasService = $bukuKasService;
         $this->arkasDiagnosticService = $arkasDiagnosticService ?? app(ArkasDiagnosticService::class);
+        $this->aiLlmService = $aiLlmService ?? app(AiLlmService::class);
+        $this->aiProviderResolver = $aiProviderResolver ?? app(AiProviderResolver::class);
     }
 
     /**
@@ -1763,16 +1771,15 @@ PROMPT;
     }
 
     /**
-     * Memproses percakapan interaktif dengan DeepSeek-V3 dan mengeksekusi function calls
+     * Memproses percakapan interaktif AI Copilot dan mengeksekusi function calls
      */
     public function chat(User $user, string $variant, int $tahun, array $messages): array
     {
-        $apiKey = $user->deepseek_api_key;
-        if (empty($apiKey)) {
+        if (! $this->aiProviderResolver->isConfiguredFor($user)) {
             return [
                 'success' => false,
-                'error_type' => 'NO_API_KEY',
-                'message' => 'API Key DeepSeek belum diatur di Profil Anda. Silakan isi terlebih dahulu.',
+                'error_type' => AiLlmService::ERROR_NO_API_KEY,
+                'message' => 'Provider AI belum diatur di Profil Anda maupun akun Bendahara. Silakan konfigurasi terlebih dahulu.',
             ];
         }
 
@@ -1793,21 +1800,20 @@ PROMPT;
         }
 
         $tools = $this->getAvailableTools();
-        $model = $user->deepseek_model_chat ?: 'deepseek-chat';
 
         $stagingCard = null;
         $analyticsChart = null;
 
         // Loop Function Calling (Maksimal 4 iterasi untuk multi-step)
         for ($i = 0; $i < 4; $i++) {
-            $response = $this->deepSeekService->callChatWithTools($apiKey, $conversation, $tools, [
-                'model' => $model,
+            $response = $this->aiLlmService->callChatWithToolsForUser($user, $conversation, $tools, [
                 'timeout' => 45,
             ]);
 
             if (! $response['success']) {
                 return [
                     'success' => false,
+                    'error_type' => $response['error_type'] ?? null,
                     'message' => $response['message'],
                 ];
             }
@@ -1859,8 +1865,7 @@ PROMPT;
 
         // Loop 4 iterasi selesai namun belum menghasilkan respons teks akhir (misal tool dipanggil di iterasi ke-4).
         // Panggil 1 kali lagi TANPA tools agar model dipaksa menyusun lembar teks/dokumen resmi dari hasil tool!
-        $finalResponse = $this->deepSeekService->callChat($apiKey, $conversation, [
-            'model' => $model,
+        $finalResponse = $this->aiLlmService->callChatForUser($user, $conversation, [
             'timeout' => 45,
         ]);
 

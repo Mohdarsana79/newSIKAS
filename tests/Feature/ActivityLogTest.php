@@ -382,7 +382,7 @@ class ActivityLogTest extends TestCase
 
         DB::table('password_reset_tokens')->insert([
             'email' => $user->email,
-            'token' => '123456',
+            'token' => Hash::make('123456'),
             'created_at' => now(),
         ]);
 
