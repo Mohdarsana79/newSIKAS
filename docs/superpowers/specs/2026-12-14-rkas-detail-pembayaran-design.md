@@ -72,17 +72,22 @@ Dikelola terpusat pada `App\Services\RkasPaymentDetailService`:
 
 ---
 
-## 5. Infografis Interaktif (`DetailPembayaran.tsx`)
+## 5. Infografis Interaktif & Gaya Neo-Bento (`DetailPembayaran.tsx`)
 
-1. **4 Kartu KPI Ringkasan** (reaktif terhadap filter Bank, Pencarian, dan Toggle Belum Diisi):
-   - Total Penghasilan (Bruto)
-   - Total Pajak (disertai persentase efektif terhadap bruto dan rincian PPN, PPh 23, PPh 21)
-   - Total Diterima Bersih (Neto & persentase rasio diterima)
-   - Jumlah Penerima / Rekening Aktif (disertai badge peringatan bila masih terdapat item tanpa rekening)
-2. **Grafik Interaktif (`react-apexcharts`, mendukung Light & Dark Mode)**:
-   - **Top 10 Penerima Pembayaran**: Horizontal Bar Chart (Bruto vs Diterima Bersih); klik bar membuka modal rincian penerima terkait.
-   - **Tren Pembayaran Bulanan**: Grouped Column Chart 6 bulan pada tahap aktif (`Penghasilan`, `Pajak`, `Diterima Bersih`); klik kolom bulan memilih bulan tersebut sebagai filter.
-   - **Komposisi Pajak / Sebaran Bank**: Donut Chart dengan switcher antara `Komposisi Pajak` (PPN, PPh 23, PPh 21) dan `Sebaran per Bank`.
+Halaman menggunakan sistem desain **Neo-Bento Full-Color** selaras dengan Dashboard SIKAS (`StatCard`, `Surface`, `IconTile`, `sikasChartBase`, `SIKAS_CHART_COLORS`, tooltip dark-ink `#14131F` + lime `#D8F275`, mendukung Light & Dark Mode) dan dipecah secara modular di `resources/js/Pages/Penganggaran/Partials/DetailPembayaran/`:
+
+1. **4 Kartu KPI `StatCard` (3D Tilt + Glow Pastel + Progress Bar)** (reaktif terhadap filter Bank, Pencarian, dan Toggle Belum Diisi):
+   - Total Penghasilan (Bruto) (`tone="violet"`)
+   - Diterima Bersih (Neto & rasio bersih %) (`tone="mint"`)
+   - Total Potongan Pajak (persentase efektif & rincian PPN, PPh 23, PPh 21) (`tone="amber"`)
+   - Rekening Penerima Aktif (persentase kelengkapan item & peringatan bila ada item tanpa rekening) (`tone="sky"`)
+2. **Grid Grafik Utama 2-Kolom (7 : 5, Tinggi Sejajar) (`PaymentAnalyticsGrid.tsx`)**:
+   - **Tren Pembayaran Bulanan (7 kolom)**: strip 3 metrik mini (Total Tahap, Rata-rata/Bulan, Puncak Bulan beraksen lime), grafik batang vertikal tunggal bersudut bulat (`borderRadius: 10`) tanpa bar ganda yang bertumpuk dengan sorotan pada bulan puncak/terpilih, tooltip dark-ink lengkap (Bruto, Pajak, Diterima Bersih, Jumlah Item), serta pil bulan klik-filter.
+   - **Komposisi Pajak / Sebaran Bank (5 kolom)**: switcher `Pajak | Bank`, donut ring tipis elegan (`size: '74%'`) tanpa label menumpuk di cincin, dilengkapi daftar rincian berprogres di bawah donut.
+3. **Peringkat Top 10 Penerima Pembayaran (`TopRecipientsBento.tsx`)**:
+   - Switcher mode **Kartu Peringkat** (grid 2 kolom `#1–#10` dengan podium 3 besar dan bar gradien violet→lime) ↔ **Grafik Horizontal** (1 seri batang tunggal berlabel nilai Rp di kanan bar); klik kartu/batang membuka modal rincian penerima.
+4. **Tabel Penerima Modern & Modal Rincian (`PaymentRecipientTable.tsx`, `PaymentDetailModal.tsx`)**:
+   - Avatar inisial pastel, tombol salin nomor rekening 1-klik, mini bar proporsi `%` di kolom Penghasilan, dukungan sortir kolom & tampilan kartu mobile, serta modal rincian dengan 3 kartu ringkasan Bruto/Pajak/Neto.
 
 ---
 
