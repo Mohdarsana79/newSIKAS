@@ -755,6 +755,7 @@ class ActivityLogger
             'arkas-tools.agent-revoke' => 'Mencabut akses token Agent Sync ARKAS',
             'arkas-tools.helper-download-exe' => 'Mengunduh aplikasi ARKAS Auto-Fill Helper (.exe)',
             'arkas-tools.helper-download-config' => 'Membuat token baru & mengunduh konfigurasi Helper (sikas-helper.json)',
+            'arkas-tools.helper-download-bundle' => 'Membuat token baru & mengunduh paket ARKAS Auto-Fill Helper (.zip)',
             'arkas-tools.helper-revoke' => 'Mencabut akses token ARKAS Auto-Fill Helper',
         ];
 

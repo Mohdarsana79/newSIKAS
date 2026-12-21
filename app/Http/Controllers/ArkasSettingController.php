@@ -394,6 +394,20 @@ class ArkasSettingController extends Controller
     }
 
     /**
+     * Membuat konten JSON konfigurasi sikas-helper.json tanpa menyertakan PIN.
+     */
+    private function buildHelperConfigJson(Request $request, string $plainToken): string
+    {
+        $payload = [
+            'server_url' => rtrim($request->getSchemeAndHttpHost(), '/'),
+            'sync_token' => $plainToken,
+            'generated_at' => Carbon::now()->toIso8601String(),
+        ];
+
+        return (string) json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    }
+
+    /**
      * Menghasilkan token Helper independen (tidak mematikan .bat Agent Sync) dan mengunduh sikas-helper.json tanpa PIN.
      */
     public function downloadHelperConfig(Request $request, ArkasStateStore $stateStore): Response|JsonResponse
@@ -406,19 +420,85 @@ class ArkasSettingController extends Controller
         }
 
         $plainToken = $stateStore->rotateHelperToken();
-        $payload = [
-            'server_url' => rtrim($request->getSchemeAndHttpHost(), '/'),
-            'sync_token' => $plainToken,
-            'generated_at' => Carbon::now()->toIso8601String(),
-        ];
-
-        $json = (string) json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        $json = $this->buildHelperConfigJson($request, $plainToken);
 
         return response($json, 200, [
             'Content-Type' => 'application/json; charset=utf-8',
             'Content-Disposition' => 'attachment; filename="sikas-helper.json"',
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
         ]);
+    }
+
+    /**
+     * Menghasilkan paket siap pakai ZIP berisi SIKAS-ARKAS-Helper.exe, sikas-helper.json (tanpa PIN),
+     * dan panduan singkat dalam 1 kali klik unduh.
+     */
+    public function downloadHelperBundle(Request $request, ArkasStateStore $stateStore): BinaryFileResponse|JsonResponse
+    {
+        if (! $stateStore->hasAgentPin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Atur PIN Sinkronisasi (4-6 digit) terlebih dahulu sebelum mengunduh paket Helper.',
+            ], 422);
+        }
+
+        $binaryPath = (string) config('arkas.helper_binary_path', storage_path('app/arkas_helper/SIKAS-ARKAS-Helper.exe'));
+        if ($binaryPath === '' || ! is_file($binaryPath)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'File SIKAS-ARKAS-Helper.exe belum tersedia di server. Silakan bangun atau unggah binary helper terlebih dahulu.',
+            ], 404);
+        }
+
+        if (! class_exists(\ZipArchive::class)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Ekstensi PHP ZipArchive tidak aktif di server ini.',
+            ], 500);
+        }
+
+        $plainToken = $stateStore->rotateHelperToken();
+        $configJson = $this->buildHelperConfigJson($request, $plainToken);
+        $panduan = implode("\r\n", [
+            '=== PANDUAN SINGKAT SIKAS -> ARKAS 4 HELPER (v1.5.0) ===',
+            '',
+            '1. Ekstrak seluruh isi ZIP ini ke 1 folder yang sama di komputer Windows Anda.',
+            '   Pastikan SIKAS-ARKAS-Helper.exe dan sikas-helper.json tetap berdampingan.',
+            '2. Jalankan SIKAS-ARKAS-Helper.exe (URL server & Sync Token akan terisi otomatis).',
+            '   Masukkan PIN Sinkronisasi (4-6 digit), lalu klik Hubungkan & Verifikasi.',
+            '3. Buka form Tambah/Ubah Kegiatan RKAS di ARKAS 4, pilih item di Helper,',
+            '   klik "Isi Form ARKAS", periksa seluruh isian, lalu klik Simpan sendiri di ARKAS.',
+            '',
+            'Catatan Keamanan:',
+            '- Helper TIDAK menyentuh file arkas.db dan TIDAK pernah menekan tombol Simpan/Hapus otomatis.',
+            '- PIN Sinkronisasi tidak pernah disimpan di dalam sikas-helper.json maupun log komputer.',
+            '- Tekan tombol ESC kapan saja untuk menghentikan pengisian otomatis.',
+            '',
+        ]);
+
+        $tempDir = storage_path('app/temp');
+        if (! is_dir($tempDir)) {
+            @mkdir($tempDir, 0755, true);
+        }
+        $zipPath = $tempDir.'/sikas_helper_bundle_'.uniqid('', true).'.zip';
+
+        $zip = new \ZipArchive;
+        if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Gagal membuat arsip ZIP paket Helper di server.',
+            ], 500);
+        }
+
+        $zip->addFile($binaryPath, 'SIKAS-ARKAS-Helper/SIKAS-ARKAS-Helper.exe');
+        $zip->addFromString('SIKAS-ARKAS-Helper/sikas-helper.json', $configJson);
+        $zip->addFromString('SIKAS-ARKAS-Helper/BACA-PANDUAN.txt', $panduan);
+        $zip->close();
+
+        return response()->download($zipPath, 'SIKAS-ARKAS-Helper-Paket.zip', [
+            'Content-Type' => 'application/zip',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ])->deleteFileAfterSend(true);
     }
 
     /**

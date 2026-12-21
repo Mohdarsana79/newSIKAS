@@ -11,7 +11,8 @@ import customtkinter as ctk
 
 from api_client import ApiError, SikasApiClient
 from arkas_uia import ArkasUiaEngine, FillReport
-from config_loader import load_helper_config, load_settings, save_settings
+from config_loader import APP_VERSION, get_asset_path, load_helper_config, load_settings, save_settings
+from matcher import extract_ptk_name_and_id
 from selector_profile import load_effective_profile
 from uia_inspector import save_snapshot_to_file
 
@@ -101,7 +102,13 @@ class HelperApp(ctk.CTk):
         self.settings = load_settings()
         self.helper_cfg = load_helper_config()
 
-        self.title("SIKAS → ARKAS 4 Helper")
+        self.title(f"SIKAS → ARKAS 4 Helper v{APP_VERSION}")
+        ico_path = get_asset_path("sikas.ico")
+        if ico_path.is_file():
+            try:
+                self.iconbitmap(str(ico_path))
+            except Exception:
+                pass
         self.geometry(self._initial_geometry())
         self.minsize(400, 580)
         self.attributes("-topmost", bool(self.settings.get("always_on_top", True)))
@@ -125,6 +132,8 @@ class HelperApp(ctk.CTk):
         self._connect_countdown_id: str | None = None
         self._main_countdown_id: str | None = None
         self._failed_progress_status: str | None = None
+        self.auto_advance_var = ctk.BooleanVar(value=bool(self.settings.get("auto_advance_next", True)))
+        self._pending_auto_advance = False
 
         # Mapping dropdown filter aktif
         self._year_map: dict[str, int] = {}
@@ -176,6 +185,7 @@ class HelperApp(ctk.CTk):
                 "typing_speed": self.speed_var.get(),
                 "window_geometry": self.geometry(),
                 "last_server_url": self.url_entry.get().strip().rstrip("/"),
+                "auto_advance_next": bool(self.auto_advance_var.get()),
             }
         )
         self.destroy()
@@ -196,7 +206,7 @@ class HelperApp(ctk.CTk):
 
         ctk.CTkLabel(
             frame,
-            text="SIKAS → ARKAS 4 Helper",
+            text=f"SIKAS → ARKAS 4 Helper v{APP_VERSION}",
             font=ctk.CTkFont(size=18, weight="bold"),
         ).grid(row=0, column=0, pady=(12, 2), sticky="w")
 
@@ -384,6 +394,7 @@ class HelperApp(ctk.CTk):
                 "typing_speed": self.speed_var.get(),
                 "window_geometry": self.geometry(),
                 "last_server_url": url,
+                "auto_advance_next": bool(self.auto_advance_var.get()),
             }
         )
 
@@ -577,15 +588,32 @@ class HelperApp(ctk.CTk):
         self.detail_frame.grid(row=4, column=0, sticky="ew", pady=(0, 4))
         self.detail_frame.grid_columnconfigure(0, weight=1)
 
+        detail_header = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
+        detail_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 1))
+        detail_header.grid_columnconfigure(0, weight=1)
+
         self.detail_title_lbl = ctk.CTkLabel(
-            self.detail_frame,
+            detail_header,
             text="Pilih 1 item dari daftar kegiatan di atas.",
             font=ctk.CTkFont(size=12, weight="bold"),
             justify="left",
-            wraplength=400,
+            wraplength=335,
             anchor="w",
         )
-        self.detail_title_lbl.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 1))
+        self.detail_title_lbl.grid(row=0, column=0, sticky="ew")
+
+        self.copy_uraian_btn = ctk.CTkButton(
+            detail_header,
+            text="Salin",
+            width=52,
+            height=22,
+            font=ctk.CTkFont(size=10),
+            fg_color="#475569",
+            hover_color="#334155",
+            state="disabled",
+            command=self._on_copy_uraian_click,
+        )
+        self.copy_uraian_btn.grid(row=0, column=1, padx=(6, 0), sticky="ne")
 
         self.detail_meta_lbl = ctk.CTkLabel(
             self.detail_frame,
@@ -713,6 +741,7 @@ class HelperApp(ctk.CTk):
         status_bar = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
         status_bar.grid(row=7, column=0, sticky="ew", padx=8, pady=(1, 6))
         status_bar.grid_columnconfigure((0, 1, 2), weight=1)
+        status_bar.grid_columnconfigure(3, weight=0)
 
         self.done_btn = ctk.CTkButton(
             status_bar,
@@ -748,7 +777,18 @@ class HelperApp(ctk.CTk):
             state="disabled",
             command=lambda: self._mark_progress("pending"),
         )
-        self.reset_btn.grid(row=0, column=2, padx=(2, 0), sticky="ew")
+        self.reset_btn.grid(row=0, column=2, padx=(2, 2), sticky="ew")
+
+        self.auto_advance_chk = ctk.CTkCheckBox(
+            status_bar,
+            text="Auto",
+            variable=self.auto_advance_var,
+            width=52,
+            checkbox_width=14,
+            checkbox_height=14,
+            font=ctk.CTkFont(size=10),
+        )
+        self.auto_advance_chk.grid(row=0, column=3, padx=(4, 0), sticky="e")
 
         # Row 5: Footer log + tombol Inspeksi
         footer = ctk.CTkFrame(root, corner_radius=8)
@@ -1054,18 +1094,27 @@ class HelperApp(ctk.CTk):
 
     def _on_queue_loaded(self, data: dict[str, Any]) -> None:
         prev_key = self.selected_item.get("item_key") if self.selected_item else None
+        should_advance = self._pending_auto_advance
+        self._pending_auto_advance = False
         self.is_loading_queue = False
         self.queue_error = None
         self.queue_items = list(data.get("items") or [])
         self.queue_summary = dict(data.get("summary") or {})
 
         self._populate_kegiatan_filter()
-        self._apply_local_filter(keep_key=prev_key)
+        self._apply_local_filter(
+            keep_key=prev_key,
+            auto_advance_from_key=prev_key if should_advance else None,
+        )
 
         total = int(self.queue_summary.get("total") or 0)
         self._set_footer_log("info", f"Siap: {total} item RKAS dimuat dari SIKAS.")
 
-    def _apply_local_filter(self, keep_key: str | None = None) -> None:
+    def _apply_local_filter(
+        self,
+        keep_key: str | None = None,
+        auto_advance_from_key: str | None = None,
+    ) -> None:
         if self.queue_error or self.is_loading_queue:
             self._render_queue_cards()
             return
@@ -1112,6 +1161,25 @@ class HelperApp(ctk.CTk):
         if stale > 0:
             summary_text += f"  •  ⚠ {stale} Cek Ulang"
         self.summary_lbl.configure(text=summary_text)
+
+        if auto_advance_from_key and filtered:
+            start_idx = next(
+                (i for i, it in enumerate(filtered) if it.get("item_key") == auto_advance_from_key),
+                -1,
+            )
+            ordered = filtered[start_idx + 1 :] + filtered[: start_idx + 1]
+            next_item = next(
+                (
+                    it
+                    for it in ordered
+                    if it.get("item_key") != auto_advance_from_key
+                    and it.get("progress_status") in ("pending", "stale")
+                ),
+                None,
+            )
+            if next_item is not None:
+                self._select_item(next_item, rerender=True)
+                return
 
         if keep_key:
             reselected = next((it for it in filtered if it.get("item_key") == keep_key), None)
@@ -1238,6 +1306,7 @@ class HelperApp(ctk.CTk):
         if item is None:
             self.detail_title_lbl.configure(text="Pilih 1 item dari daftar kegiatan di atas.")
             self.detail_meta_lbl.configure(text="")
+            self.copy_uraian_btn.configure(state="disabled")
             self.diff_lbl.grid_forget()
             self.months_frame.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 4))
             if not preserve_banner:
@@ -1252,6 +1321,7 @@ class HelperApp(ctk.CTk):
 
         uraian = str(item.get("uraian_arkas") or item.get("uraian") or "-")
         self.detail_title_lbl.configure(text=_truncate(uraian, 78))
+        self.copy_uraian_btn.configure(state="normal")
         self.detail_meta_lbl.configure(
             text=(
                 f"Keg: {item.get('kode_kegiatan') or '-'}  |  Rek: {item.get('kode_rekening') or '-'}\n"
@@ -1450,9 +1520,27 @@ class HelperApp(ctk.CTk):
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _on_copy_uraian_click(self) -> None:
+        if not self.selected_item:
+            return
+        raw = str(self.selected_item.get("uraian_arkas") or self.selected_item.get("uraian") or "").strip()
+        if not raw:
+            return
+        ptk_name, ptk_id = extract_ptk_name_and_id(raw)
+        text_to_copy = ptk_name if (ptk_id and ptk_name) else raw
+        try:
+            import pyperclip
+
+            pyperclip.copy(text_to_copy)
+            self._set_footer_log("info", f"Uraian disalin ke clipboard: {text_to_copy}")
+        except Exception as exc:
+            self._set_footer_log("error", f"Gagal menyalin uraian: {exc}")
+
     def _on_progress_saved(self, status: str) -> None:
         self._cancel_countdown("_main_countdown_id")
         self._clear_action_banner()
+        if status in ("done", "skipped") and bool(self.auto_advance_var.get()):
+            self._pending_auto_advance = True
         label = {"done": "Selesai", "skipped": "Dilewati", "pending": "Belum"}.get(status, status)
         self._set_footer_log("success", f"Status item disimpan: {label}.")
         self._load_queue()

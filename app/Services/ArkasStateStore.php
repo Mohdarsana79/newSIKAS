@@ -92,16 +92,17 @@ class ArkasStateStore
     }
 
     /**
-     * Generate a fresh 64-character hex token, store its SHA-256 hash, and return plaintext once.
+     * Generate a fresh 64-character hex token for a given agent slot, store its SHA-256 hash,
+     * and return plaintext once.
      */
-    public function rotateAgentToken(): string
+    private function rotateTokenSlot(string $hashKey, string $tsKey): string
     {
         $plainToken = bin2hex(random_bytes(32));
         $state = $this->read();
         $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
 
-        $agent['token_hash'] = hash('sha256', $plainToken);
-        $agent['token_created_at'] = Carbon::now()->toIso8601String();
+        $agent[$hashKey] = hash('sha256', $plainToken);
+        $agent[$tsKey] = Carbon::now()->toIso8601String();
         $state['agent'] = $agent;
 
         $this->writeAtomically($state);
@@ -110,18 +111,42 @@ class ArkasStateStore
     }
 
     /**
-     * Immediately revoke the active Agent Sync token.
+     * Immediately clear a token slot without affecting other token slots.
      */
-    public function revokeAgentToken(): void
+    private function revokeTokenSlot(string $hashKey, string $tsKey): void
     {
         $state = $this->read();
         $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
 
-        $agent['token_hash'] = null;
-        $agent['token_created_at'] = null;
+        $agent[$hashKey] = null;
+        $agent[$tsKey] = null;
         $state['agent'] = $agent;
 
         $this->writeAtomically($state);
+    }
+
+    private function hasTokenSlot(string $hashKey): bool
+    {
+        $state = $this->read();
+        $hash = $state['agent'][$hashKey] ?? null;
+
+        return is_string($hash) && strlen($hash) === 64;
+    }
+
+    /**
+     * Generate a fresh 64-character hex token, store its SHA-256 hash, and return plaintext once.
+     */
+    public function rotateAgentToken(): string
+    {
+        return $this->rotateTokenSlot('token_hash', 'token_created_at');
+    }
+
+    /**
+     * Immediately revoke the active Agent Sync token.
+     */
+    public function revokeAgentToken(): void
+    {
+        $this->revokeTokenSlot('token_hash', 'token_created_at');
     }
 
     /**
@@ -130,17 +155,7 @@ class ArkasStateStore
      */
     public function rotateHelperToken(): string
     {
-        $plainToken = bin2hex(random_bytes(32));
-        $state = $this->read();
-        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
-
-        $agent['helper_token_hash'] = hash('sha256', $plainToken);
-        $agent['helper_token_created_at'] = Carbon::now()->toIso8601String();
-        $state['agent'] = $agent;
-
-        $this->writeAtomically($state);
-
-        return $plainToken;
+        return $this->rotateTokenSlot('helper_token_hash', 'helper_token_created_at');
     }
 
     /**
@@ -148,30 +163,17 @@ class ArkasStateStore
      */
     public function revokeHelperToken(): void
     {
-        $state = $this->read();
-        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
-
-        $agent['helper_token_hash'] = null;
-        $agent['helper_token_created_at'] = null;
-        $state['agent'] = $agent;
-
-        $this->writeAtomically($state);
+        $this->revokeTokenSlot('helper_token_hash', 'helper_token_created_at');
     }
 
     public function hasAgentToken(): bool
     {
-        $state = $this->read();
-        $hash = $state['agent']['token_hash'] ?? null;
-
-        return is_string($hash) && strlen($hash) === 64;
+        return $this->hasTokenSlot('token_hash');
     }
 
     public function hasHelperToken(): bool
     {
-        $state = $this->read();
-        $hash = $state['agent']['helper_token_hash'] ?? null;
-
-        return is_string($hash) && strlen($hash) === 64;
+        return $this->hasTokenSlot('helper_token_hash');
     }
 
     public function hasAnyAgentToken(): bool

@@ -13,6 +13,12 @@ if (-not (Test-Path -LiteralPath $PyInstaller)) {
 
 Push-Location $ScriptDir
 try {
+    $IconArg = @()
+    $IconPath = Join-Path $ScriptDir 'assets\sikas.ico'
+    if (Test-Path -LiteralPath $IconPath) {
+        $IconArg = @('--icon', 'assets\sikas.ico')
+    }
+
     Write-Host '=== Memulai build SIKAS-ARKAS-Helper.exe ===' -ForegroundColor Cyan
     & $PyInstaller `
         --noconfirm `
@@ -20,7 +26,9 @@ try {
         --onefile `
         --windowed `
         --name SIKAS-ARKAS-Helper `
+        @IconArg `
         --add-data "profiles;profiles" `
+        --add-data "assets;assets" `
         --collect-all customtkinter `
         --hidden-import uiautomation `
         --hidden-import comtypes `

@@ -10,11 +10,14 @@ from typing import Any
 
 SENSITIVE_KEYS = frozenset({"pin", "sync_token", "token", "x-arkas-sync-pin", "x-arkas-sync-token"})
 
+APP_VERSION = "1.5.0"
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "always_on_top": True,
     "typing_speed": "normal",
     "window_geometry": "400x700",
     "last_server_url": "",
+    "auto_advance_next": True,
 }
 
 ALLOWED_SETTING_KEYS = frozenset(DEFAULT_SETTINGS.keys())
@@ -25,6 +28,13 @@ def get_app_dir() -> Path:
     if getattr(sys, "frozen", False):
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
+
+
+def get_asset_path(relative_path: str) -> Path:
+    """Mengembalikan jalur aset terbundel (ikon, dll.) baik di mode PyInstaller maupun source."""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return Path(sys._MEIPASS) / "assets" / relative_path
+    return Path(__file__).resolve().parent / "assets" / relative_path
 
 
 def get_data_dir(override: Path | None = None) -> Path:

@@ -181,6 +181,7 @@ export default function ArkasConfigModal({
     const [isRevokingToken, setIsRevokingToken] = useState(false);
     const [isDownloadingHelperExe, setIsDownloadingHelperExe] = useState(false);
     const [isDownloadingHelperConfig, setIsDownloadingHelperConfig] = useState(false);
+    const [isDownloadingHelperBundle, setIsDownloadingHelperBundle] = useState(false);
     const [isRevokingHelperToken, setIsRevokingHelperToken] = useState(false);
 
     const [errorMsg, setErrorMsg] = useState('');
@@ -195,6 +196,7 @@ export default function ArkasConfigModal({
         isRevokingToken ||
         isDownloadingHelperExe ||
         isDownloadingHelperConfig ||
+        isDownloadingHelperBundle ||
         isRevokingHelperToken;
 
     const fetchInfo = async (syncTab = false) => {
@@ -441,27 +443,34 @@ export default function ArkasConfigModal({
         }
     };
 
-    const handleDownloadAgent = async () => {
-        setIsDownloadingAgent(true);
-        setErrorMsg('');
-        setFeedbackMsg('');
+    const downloadBlobFile = async ({
+        method,
+        url,
+        filename,
+        mimeType,
+        fallbackError,
+    }: {
+        method: 'get' | 'post';
+        url: string;
+        filename: string;
+        mimeType: string;
+        fallbackError: string;
+    }): Promise<boolean> => {
         try {
-            const res = await axios.post(
-                route('arkas-tools.agent-download'),
-                {},
-                { responseType: 'blob' },
-            );
-            const blob = new Blob([res.data], { type: 'application/octet-stream' });
-            const url = window.URL.createObjectURL(blob);
+            const res =
+                method === 'post'
+                    ? await axios.post(url, {}, { responseType: 'blob' })
+                    : await axios.get(url, { responseType: 'blob' });
+            const blob = new Blob([res.data], { type: mimeType });
+            const objectUrl = window.URL.createObjectURL(blob);
             const link = document.createElement('a');
-            link.href = url;
-            link.setAttribute('download', 'SIKAS-Arkas-Sync.bat');
+            link.href = objectUrl;
+            link.setAttribute('download', filename);
             document.body.appendChild(link);
             link.click();
             link.remove();
-            window.URL.revokeObjectURL(url);
-            await fetchInfo(false);
-            setFeedbackMsg('Token baru dibuat & SIKAS-Arkas-Sync.bat berhasil diunduh. File .bat lama otomatis nonaktif.');
+            window.URL.revokeObjectURL(objectUrl);
+            return true;
         } catch (err) {
             if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
                 try {
@@ -469,13 +478,33 @@ export default function ArkasConfigModal({
                     const parsed = JSON.parse(text) as { message?: string };
                     if (parsed.message) {
                         setErrorMsg(`HTTP ${err.response.status}: ${parsed.message}`);
-                        return;
+                        return false;
                     }
                 } catch {
                     // fallback to standard decoder
                 }
             }
-            setErrorMsg(decodeAxiosError(err, 'Gagal mengunduh Agent Sync Tool.'));
+            setErrorMsg(decodeAxiosError(err, fallbackError));
+            return false;
+        }
+    };
+
+    const handleDownloadAgent = async () => {
+        setIsDownloadingAgent(true);
+        setErrorMsg('');
+        setFeedbackMsg('');
+        try {
+            const ok = await downloadBlobFile({
+                method: 'post',
+                url: route('arkas-tools.agent-download'),
+                filename: 'SIKAS-Arkas-Sync.bat',
+                mimeType: 'application/octet-stream',
+                fallbackError: 'Gagal mengunduh Agent Sync Tool.',
+            });
+            if (ok) {
+                await fetchInfo(false);
+                setFeedbackMsg('Token baru dibuat & SIKAS-Arkas-Sync.bat berhasil diunduh. File .bat lama otomatis nonaktif.');
+            }
         } finally {
             setIsDownloadingAgent(false);
         }
@@ -501,33 +530,16 @@ export default function ArkasConfigModal({
         setErrorMsg('');
         setFeedbackMsg('');
         try {
-            const res = await axios.get(route('arkas-tools.helper-download-exe'), {
-                responseType: 'blob',
+            const ok = await downloadBlobFile({
+                method: 'get',
+                url: route('arkas-tools.helper-download-exe'),
+                filename: 'SIKAS-ARKAS-Helper.exe',
+                mimeType: 'application/octet-stream',
+                fallbackError: 'Gagal mengunduh SIKAS-ARKAS-Helper.exe.',
             });
-            const blob = new Blob([res.data], { type: 'application/octet-stream' });
-            const url = window.URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.setAttribute('download', 'SIKAS-ARKAS-Helper.exe');
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            window.URL.revokeObjectURL(url);
-            setFeedbackMsg('SIKAS-ARKAS-Helper.exe berhasil diunduh.');
-        } catch (err) {
-            if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
-                try {
-                    const text = await err.response.data.text();
-                    const parsed = JSON.parse(text) as { message?: string };
-                    if (parsed.message) {
-                        setErrorMsg(`HTTP ${err.response.status}: ${parsed.message}`);
-                        return;
-                    }
-                } catch {
-                    // fallback to standard decoder
-                }
+            if (ok) {
+                setFeedbackMsg('SIKAS-ARKAS-Helper.exe berhasil diunduh.');
             }
-            setErrorMsg(decodeAxiosError(err, 'Gagal mengunduh SIKAS-ARKAS-Helper.exe.'));
         } finally {
             setIsDownloadingHelperExe(false);
         }
@@ -538,40 +550,44 @@ export default function ArkasConfigModal({
         setErrorMsg('');
         setFeedbackMsg('');
         try {
-            const res = await axios.post(
-                route('arkas-tools.helper-download-config'),
-                {},
-                { responseType: 'blob' },
-            );
-            const blob = new Blob([res.data], { type: 'application/json' });
-            const url = window.URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.setAttribute('download', 'sikas-helper.json');
-            document.body.appendChild(link);
-            link.click();
-            link.remove();
-            window.URL.revokeObjectURL(url);
-            await fetchInfo(false);
-            setFeedbackMsg(
-                'Token Helper baru dibuat & sikas-helper.json berhasil diunduh (tanpa memutus file .bat Agent Sync).',
-            );
-        } catch (err) {
-            if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
-                try {
-                    const text = await err.response.data.text();
-                    const parsed = JSON.parse(text) as { message?: string };
-                    if (parsed.message) {
-                        setErrorMsg(`HTTP ${err.response.status}: ${parsed.message}`);
-                        return;
-                    }
-                } catch {
-                    // fallback to standard decoder
-                }
+            const ok = await downloadBlobFile({
+                method: 'post',
+                url: route('arkas-tools.helper-download-config'),
+                filename: 'sikas-helper.json',
+                mimeType: 'application/json',
+                fallbackError: 'Gagal mengunduh konfigurasi sikas-helper.json.',
+            });
+            if (ok) {
+                await fetchInfo(false);
+                setFeedbackMsg(
+                    'Token Helper baru dibuat & sikas-helper.json berhasil diunduh (tanpa memutus file .bat Agent Sync).',
+                );
             }
-            setErrorMsg(decodeAxiosError(err, 'Gagal mengunduh konfigurasi sikas-helper.json.'));
         } finally {
             setIsDownloadingHelperConfig(false);
+        }
+    };
+
+    const handleDownloadHelperBundle = async () => {
+        setIsDownloadingHelperBundle(true);
+        setErrorMsg('');
+        setFeedbackMsg('');
+        try {
+            const ok = await downloadBlobFile({
+                method: 'post',
+                url: route('arkas-tools.helper-download-bundle'),
+                filename: 'SIKAS-ARKAS-Helper-Paket.zip',
+                mimeType: 'application/zip',
+                fallbackError: 'Gagal mengunduh paket siap pakai SIKAS-ARKAS-Helper-Paket.zip.',
+            });
+            if (ok) {
+                await fetchInfo(false);
+                setFeedbackMsg(
+                    'Paket siap pakai SIKAS-ARKAS-Helper-Paket.zip (.exe + sikas-helper.json + panduan) berhasil diunduh. File .bat Agent Sync tetap aktif.',
+                );
+            }
+        } finally {
+            setIsDownloadingHelperBundle(false);
         }
     };
 
@@ -838,6 +854,18 @@ export default function ArkasConfigModal({
                                 </div>
 
                                 <div className="mt-3 flex flex-wrap items-center gap-2">
+                                    <PrimaryButton
+                                        type="button"
+                                        onClick={handleDownloadHelperBundle}
+                                        disabled={!meta.helper.binary_exists || !meta.agent.has_pin || isBusy}
+                                    >
+                                        {isDownloadingHelperBundle
+                                            ? 'Menyiapkan Paket...'
+                                            : meta.helper.binary_exists
+                                              ? `Unduh Paket Siap Pakai (.zip)`
+                                              : 'Paket .zip (Binary Belum Tersedia)'}
+                                    </PrimaryButton>
+
                                     <SecondaryButton
                                         type="button"
                                         onClick={handleDownloadHelperExe}
@@ -846,11 +874,11 @@ export default function ArkasConfigModal({
                                         {isDownloadingHelperExe
                                             ? 'Mengunduh...'
                                             : meta.helper.binary_exists
-                                              ? `Unduh SIKAS-ARKAS-Helper.exe (${meta.helper.binary_size})`
-                                              : 'SIKAS-ARKAS-Helper.exe (Belum Tersedia)'}
+                                              ? `Unduh .exe saja (${meta.helper.binary_size})`
+                                              : '.exe Belum Tersedia'}
                                     </SecondaryButton>
 
-                                    <PrimaryButton
+                                    <SecondaryButton
                                         type="button"
                                         onClick={handleDownloadHelperConfig}
                                         disabled={!meta.agent.has_pin || isBusy}
@@ -858,9 +886,9 @@ export default function ArkasConfigModal({
                                         {isDownloadingHelperConfig
                                             ? 'Membuat Config...'
                                             : meta.agent.has_helper_token
-                                              ? 'Reset Token & Unduh sikas-helper.json'
-                                              : 'Unduh sikas-helper.json'}
-                                    </PrimaryButton>
+                                              ? 'Reset Token & Unduh .json'
+                                              : 'Unduh sikas-helper.json saja'}
+                                    </SecondaryButton>
 
                                     {meta.agent.has_helper_token && (
                                         <SecondaryButton
@@ -873,6 +901,9 @@ export default function ArkasConfigModal({
                                         </SecondaryButton>
                                     )}
                                 </div>
+                                <p className="mt-2 text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
+                                    Paket <strong>.zip</strong> berisi <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> + <code className="font-bold">sikas-helper.json</code> + <code className="font-bold">BACA-PANDUAN.txt</code> dalam 1 unduhan (PIN tetap tidak disimpan di file).
+                                </p>
 
                                 {!meta.helper.binary_exists && (
                                     <p className="mt-2 rounded-lg border border-amber-200/70 bg-amber-50/70 px-2.5 py-1.5 text-[9.5px] font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
@@ -893,7 +924,7 @@ export default function ArkasConfigModal({
                                     3. Cara Penggunaan Singkat
                                 </p>
                                 <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[10px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
-                                    <li>Simpan <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> dan <code className="font-bold">sikas-helper.json</code> di satu folder yang sama.</li>
+                                    <li>Ekstrak paket <code className="font-bold">SIKAS-ARKAS-Helper-Paket.zip</code> ke 1 folder (atau simpan <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> dan <code className="font-bold">sikas-helper.json</code> di folder yang sama).</li>
                                     <li>Jalankan Helper → URL &amp; Token otomatis terisi → ketik PIN lalu klik <strong>Hubungkan</strong>.</li>
                                     <li>Buka form Tambah/Ubah Kegiatan di ARKAS 4, pilih item di Helper, klik <strong>Isi Form ARKAS</strong>, periksa hasilnya lalu klik <strong>Simpan</strong> sendiri di ARKAS.</li>
                                 </ol>

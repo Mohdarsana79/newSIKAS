@@ -22,6 +22,7 @@ use App\Services\RkasPergeseranService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\RateLimiter;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Tests\TestCase;
 
 class ArkasRkasAutofillTest extends TestCase
@@ -688,5 +689,68 @@ class ArkasRkasAutofillTest extends TestCase
 
         $this->assertTrue($stateStore->verifyAgentCredentials($agentToken, '246810'));
         $this->assertFalse($stateStore->verifyAgentCredentials($helperToken, '246810'));
+    }
+
+    public function test_download_bundle_zip_enforces_permissions_and_contains_exe_config_and_guide(): void
+    {
+        $readOnlyRole = Role::create([
+            'name' => 'Read Only Zip Tester',
+            'slug' => 'read_only_zip_tester',
+            'permissions' => ['path_arkas' => PermissionCatalog::LEVEL_READ],
+        ]);
+        $readOnlyUser = User::factory()->create(['role' => $readOnlyRole->slug]);
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+
+        // 1. User tanpa izin Kelola path_arkas ditolak 403
+        $this->actingAs($readOnlyUser)->postJson('/arkas-tools/helper/download-bundle')->assertStatus(403);
+
+        // 2. Sebelum PIN diatur -> 422
+        $this->actingAs($bendahara)->postJson('/arkas-tools/helper/download-bundle')->assertStatus(422);
+
+        // 3. PIN sudah diatur, binary belum ada -> 404
+        $stateStore = app(ArkasStateStore::class);
+        $stateStore->setAgentPin('246810');
+        $agentToken = $stateStore->rotateAgentToken();
+        $this->actingAs($bendahara)->postJson('/arkas-tools/helper/download-bundle')->assertStatus(404);
+
+        // 4. Binary tersedia -> 200 download ZIP berisi exe + sikas-helper.json (tanpa PIN) + panduan
+        file_put_contents($this->helperBinaryPath, 'MZ-FAKE-BUNDLE-EXE');
+
+        $res = $this->actingAs($bendahara)
+            ->post('/arkas-tools/helper/download-bundle')
+            ->assertOk()
+            ->assertHeader('content-type', 'application/zip')
+            ->assertHeader('content-disposition', 'attachment; filename=SIKAS-ARKAS-Helper-Paket.zip');
+
+        /** @var BinaryFileResponse $binaryResponse */
+        $binaryResponse = $res->baseResponse;
+        $zipPath = $binaryResponse->getFile()->getPathname();
+        $this->assertFileExists($zipPath);
+
+        $zip = new \ZipArchive;
+        $this->assertTrue($zip->open($zipPath) === true);
+        try {
+            $exeBytes = $zip->getFromName('SIKAS-ARKAS-Helper/SIKAS-ARKAS-Helper.exe');
+            $configRaw = $zip->getFromName('SIKAS-ARKAS-Helper/sikas-helper.json');
+            $guideText = $zip->getFromName('SIKAS-ARKAS-Helper/BACA-PANDUAN.txt');
+
+            $this->assertSame('MZ-FAKE-BUNDLE-EXE', $exeBytes);
+            $this->assertIsString($configRaw);
+            $this->assertIsString($guideText);
+            $this->assertNotEmpty(trim($guideText));
+
+            $configData = json_decode($configRaw, true);
+            $this->assertIsArray($configData);
+            $this->assertArrayHasKey('server_url', $configData);
+            $this->assertArrayHasKey('sync_token', $configData);
+            $this->assertArrayNotHasKey('pin', $configData);
+
+            // Token .bat lama tetap aktif bersamaan dengan token Helper baru di dalam ZIP
+            $this->assertTrue($stateStore->verifyAgentCredentials($agentToken, '246810'));
+            $this->assertTrue($stateStore->verifyAgentCredentials((string) $configData['sync_token'], '246810'));
+        } finally {
+            $zip->close();
+            @unlink($zipPath);
+        }
     }
 }

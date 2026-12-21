@@ -444,6 +444,7 @@ class PermissionCatalog
             'arkas-tools.agent-revoke',
             'arkas-tools.helper-download-exe',
             'arkas-tools.helper-download-config',
+            'arkas-tools.helper-download-bundle',
             'arkas-tools.helper-revoke',
         ], true)) {
             return ['module' => 'path_arkas', 'level' => self::LEVEL_WRITE];

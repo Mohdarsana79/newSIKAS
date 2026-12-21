@@ -38,6 +38,7 @@ def test_save_settings_never_persists_pin_or_token(tmp_path: Path) -> None:
             "always_on_top": False,
             "typing_speed": "slow",
             "last_server_url": "http://localhost",
+            "auto_advance_next": False,
             "pin": "123456",
             "sync_token": "secret-token",
             "token": "another-secret",
@@ -51,8 +52,10 @@ def test_save_settings_never_persists_pin_or_token(tmp_path: Path) -> None:
     assert "token" not in raw
     assert raw["always_on_top"] is False
     assert raw["typing_speed"] == "slow"
+    assert raw["auto_advance_next"] is False
 
     reloaded = load_settings(data_dir=tmp_path)
     assert reloaded["always_on_top"] is False
     assert reloaded["typing_speed"] == "slow"
     assert reloaded["last_server_url"] == "http://localhost"
+    assert reloaded["auto_advance_next"] is False
