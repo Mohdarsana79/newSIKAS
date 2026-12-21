@@ -1,11 +1,11 @@
-"""Fungsi murni normalisasi, pemformatan & pencocokan data BKU / Penatausahaan ARKAS 4."""
+"""Fungsi murni normalisasi, pemformatan & pengelompokan data BKU / Penatausahaan ARKAS 4."""
 
 from __future__ import annotations
 
 import re
 from typing import Any, Literal
 
-from matcher import MatchResult, extract_ptk_name_and_id, normalize_text
+from matcher import extract_ptk_name_and_id, normalize_text
 
 MONTH_ID_NAMES = {
     1: "Januari",
@@ -20,15 +20,6 @@ MONTH_ID_NAMES = {
     10: "Oktober",
     11: "November",
     12: "Desember",
-}
-
-PAJAK_ALIASES: dict[str, tuple[str, ...]] = {
-    "ppn": ("ppn", "pajak pertambahan nilai"),
-    "pph21": ("pph 21", "pph21", "pph pasal 21"),
-    "pph22": ("pph 22", "pph22", "pph pasal 22"),
-    "pph23": ("pph 23", "pph23", "pph pasal 23"),
-    "pph4": ("pph 4", "pph4", "pph 4(2)", "pph final", "pph pasal 4"),
-    "pb1": ("pb1", "pb 1", "pajak daerah", "pajak restoran", "pajak makan minum"),
 }
 
 
@@ -81,63 +72,53 @@ def format_bku_nominal(value: float | int | str | None) -> str:
     return f"{numeric:.2f}".rstrip("0").rstrip(".")
 
 
-def _canonical_pajak_key(text: str | None) -> str | None:
-    norm = normalize_text(text)
-    if not norm:
-        return None
-    compact = re.sub(r"\s+", "", norm)
-    for key, aliases in PAJAK_ALIASES.items():
-        for alias in aliases:
-            alias_norm = normalize_text(alias)
-            if alias_norm in norm or re.sub(r"\s+", "", alias_norm) in compact:
-                return key
-    return None
+def format_rupiah_plain(value: float | int | str | None) -> str:
+    """Memformat nominal menjadi angka dengan pemisah ribuan titik (mis. 1.600) untuk pencocokan teks ARKAS."""
+    try:
+        num = int(round(float(value or 0)))
+    except (TypeError, ValueError):
+        return ""
+    return f"{num:,}".replace(",", ".")
 
 
-def match_pajak_option(target_pajak: str | None, options: list[str]) -> MatchResult:
-    """Mencocokkan jenis pajak SIKAS (PPN, PPh 21/22/23/4(2), PB1) terhadap opsi dropdown ARKAS."""
-    norm_target = normalize_text(target_pajak)
-    if not norm_target or not options:
-        return MatchResult(status="not_found")
+def group_bku_items_by_kegiatan_rekening(
+    items: list[dict[str, Any]],
+    fallback_keg: str = "",
+    fallback_rek: str = "",
+) -> list[dict[str, Any]]:
+    """
+    Mengelompokkan rincian item BKU berdasarkan pasangan (kode_kegiatan, kode_rekening)
+    sambil mempertahankan urutan kemunculan pertama agar sesuai dengan slot kegiatanList.{keg_index} di ARKAS 4.3.3.
+    """
+    fkeg = str(fallback_keg or "").strip()
+    frek = str(fallback_rek or "").strip()
+    if not items:
+        if fkeg or frek:
+            return [{"kode_kegiatan": fkeg, "kode_rekening": frek, "items": []}]
+        return []
 
-    exact_matches: list[tuple[int, str]] = []
-    for idx, opt in enumerate(options):
-        if normalize_text(opt) == norm_target:
-            exact_matches.append((idx, opt))
-    if len(exact_matches) == 1:
-        idx, text = exact_matches[0]
-        return MatchResult(status="exact", index=idx, matched_text=text, candidates=[text])
-    if len(exact_matches) > 1:
-        return MatchResult(status="ambiguous", candidates=[t for _, t in exact_matches])
-
-    target_key = _canonical_pajak_key(target_pajak)
-    if not target_key:
-        return MatchResult(status="not_found")
-
-    alias_matches: list[tuple[int, str]] = []
-    for idx, opt in enumerate(options):
-        if _canonical_pajak_key(opt) == target_key:
-            alias_matches.append((idx, opt))
-
-    if len(alias_matches) == 1:
-        idx, text = alias_matches[0]
-        return MatchResult(status="exact", index=idx, matched_text=text, candidates=[text])
-    if len(alias_matches) > 1:
-        return MatchResult(status="ambiguous", candidates=[t for _, t in alias_matches])
-    return MatchResult(status="not_found")
+    groups: list[dict[str, Any]] = []
+    index_map: dict[tuple[str, str], int] = {}
+    for detail in items:
+        keg = str(detail.get("kode_kegiatan") or fkeg).strip()
+        rek = str(detail.get("kode_rekening") or frek).strip()
+        key = (keg.rstrip(".").lower(), rek.rstrip(".").lower())
+        if key not in index_map:
+            index_map[key] = len(groups)
+            groups.append({"kode_kegiatan": keg, "kode_rekening": rek, "items": []})
+        groups[index_map[key]]["items"].append(detail)
+    return groups
 
 
-def build_bku_copy_payload(item: dict[str, Any]) -> dict[str, str]:
-    """Membangun nilai ringkas siap-salin ke clipboard untuk kartu Belanja maupun Non-Belanja."""
-    raw_uraian = str(item.get("uraian_arkas") or item.get("uraian") or "").strip()
-    ptk_name, ptk_id = extract_ptk_name_and_id(raw_uraian)
-    clean_uraian = ptk_name if (ptk_id and ptk_name) else raw_uraian
-
+def build_bku_copy_payload(tx: dict[str, Any]) -> dict[str, str]:
+    """Menyusun teks salin cepat untuk transaksi kas/pajak non-belanja & fallback manual."""
+    uraian_raw = str(tx.get("uraian_arkas") or tx.get("uraian") or tx.get("nama_toko") or "").strip()
+    ptk_name, _ptk_id = extract_ptk_name_and_id(uraian_raw)
+    uraian_clean = ptk_name if _ptk_id else uraian_raw
     return {
-        "uraian": clean_uraian,
-        "toko": str(item.get("nama_toko") or item.get("nama_penerima_pembayaran") or "").strip(),
-        "nominal": format_bku_nominal(item.get("nominal")),
-        "tanggal": format_bku_date(item.get("tanggal")),
-        "ntpn": str(item.get("ntpn") or "").strip(),
-        "nomor_nota": str(item.get("nomor_nota") or item.get("id_transaksi") or "").strip(),
+        "uraian": uraian_clean,
+        "nominal": format_bku_nominal(tx.get("nominal", tx.get("dibelanjakan", 0))),
+        "tanggal": format_bku_date(tx.get("tanggal")),
+        "ntpn": str(tx.get("ntpn") or "").strip(),
+        "nomor_nota": str(tx.get("nomor_nota") or tx.get("id_transaksi") or "").strip(),
     }

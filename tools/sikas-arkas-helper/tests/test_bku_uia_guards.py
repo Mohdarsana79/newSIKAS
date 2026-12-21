@@ -61,8 +61,11 @@ def _bku_profile() -> dict:
                 "telepon_toko_input": {"control_type": "EditControl", "automation_id": "storeTelephone"},
                 "npwp_input": {"control_type": "EditControl", "automation_id": "storeNPWP"},
                 "step_action_button": {"control_type": "ButtonControl", "name_contains": ["button-submit"]},
-                "uraian_jumlah_input": {"control_type": "EditControl", "automation_id_template": "kegiatanList.0.uraianList.{index}.jumlah"},
-                "uraian_harga_input": {"control_type": "EditControl", "automation_id_template": "kegiatanList.0.uraianList.{index}.hargaSatuan"},
+                "uraian_jumlah_input": {"control_type": "EditControl", "automation_id_template": "kegiatanList.{keg_index}.uraianList.{index}.jumlah"},
+                "uraian_harga_input": {"control_type": "EditControl", "automation_id_template": "kegiatanList.{keg_index}.uraianList.{index}.hargaSatuan"},
+                "kegiatan_input": {"control_type": "EditControl", "automation_id_template": "kegiatanList.{index}.kegiatan"},
+                "rekening_input": {"control_type": "EditControl", "automation_id_template": "kegiatanList.{index}.rekeningBelanja"},
+                "tambah_kegiatan_btn": {"control_type": "TextControl", "name_contains": ["Tambah Kegiatan"], "click_parent_if_text": True},
                 "lapor_pajak_tanggal_input": {"control_type": "EditControl", "automation_id_template": "ntpns.{index}.tanggalLapor"},
                 "lapor_pajak_ntpn_input": {"control_type": "EditControl", "automation_id_template": "ntpns.{index}.ntpn"},
                 "lapor_pajak_tambah_btn": {"control_type": "TextControl", "name_contains": ["Tambah NTPN"], "click_parent_if_text": True},
@@ -548,3 +551,71 @@ def test_fill_step_nota_unchecks_no_npwp_before_filling_npwp() -> None:
         ("cb", cb_no_npwp, False),
         ("type", "storeNPWP", "012345678901000"),
     ]
+
+
+def test_bku_fill_step_barang_supports_multi_kegiatan_via_tambah_kegiatan() -> None:
+    engine = ArkasBkuUiaEngine(_bku_profile())
+
+    cb0 = _Node("CheckBoxControl", name="Kertas HVS A4", rect=(460, 700, 462, 702))
+    w0 = _Node("GroupControl", cls="Checkbox-module_checkbox__abc", rect=(460, 695, 480, 715), children=[cb0])
+    j0 = _Node("EditControl", aid="kegiatanList.0.uraianList.0.jumlah")
+    h0 = _Node("EditControl", aid="kegiatanList.0.uraianList.0.hargaSatuan")
+    k0 = _Node("EditControl", aid="kegiatanList.0.kegiatan")
+    r0 = _Node("EditControl", aid="kegiatanList.0.rekeningBelanja")
+
+    cb1 = _Node("CheckBoxControl", name="Konsumsi Rapat", rect=(460, 920, 462, 922))
+    w1 = _Node("GroupControl", cls="Checkbox-module_checkbox__abc", rect=(460, 915, 480, 935), children=[cb1])
+    j1 = _Node("EditControl", aid="kegiatanList.1.uraianList.0.jumlah")
+    h1 = _Node("EditControl", aid="kegiatanList.1.uraianList.0.hargaSatuan")
+    k1 = _Node("EditControl", aid="kegiatanList.1.kegiatan")
+    r1 = _Node("EditControl", aid="kegiatanList.1.rekeningBelanja")
+
+    tambah_txt = _Node("TextControl", name="Tambah Kegiatan")
+    tambah_btn = _Node("GroupControl", children=[tambah_txt])
+    root = _Node("GroupControl", aid="dialog-content", children=[k0, r0, w0, j0, h0, tambah_btn])
+
+    typed: list[tuple[str, str]] = []
+    clicked: list[_Node] = []
+
+    def fake_click(ctrl: _Node, _h: int, left_biased: bool = False) -> None:
+        clicked.append(ctrl)
+        if ctrl is tambah_btn:
+            root._children.extend([k1, r1, w1, j1, h1])
+
+    tx = {
+        "items": [
+            {"uraian_arkas": "Kertas HVS A4", "kode_kegiatan": "03.03.01.", "kode_rekening": "5.1.02.01.01.0024", "volume": 2, "harga_satuan": 60000},
+            {"uraian_arkas": "Konsumsi Rapat", "kode_kegiatan": "04.06.02.", "kode_rekening": "5.1.02.01.01.0055", "volume": 10, "harga_satuan": 25000},
+        ],
+    }
+
+    with (
+        patch.object(engine, "assert_arkas_focused"),
+        patch.object(engine, "_ensure_in_view"),
+        patch.object(engine, "_safe_click", side_effect=fake_click),
+        patch.object(engine, "_type_or_paste", side_effect=lambda ctrl, txt, _h, left_biased=False: typed.append((ctrl.AutomationId, txt))),
+        patch.object(engine, "_wait_and_match_dropdown", return_value=(None, SimpleNamespace(status="not_found"))),
+    ):
+        engine._fill_step_barang(root, root, 123, tx)
+
+    assert tambah_btn in clicked
+    assert ("kegiatanList.0.uraianList.0.jumlah", "2") in typed
+    assert ("kegiatanList.0.uraianList.0.hargaSatuan", "60000") in typed
+    assert ("kegiatanList.1.uraianList.0.jumlah", "10") in typed
+    assert ("kegiatanList.1.uraianList.0.hargaSatuan", "25000") in typed
+
+
+def test_bku_fill_step_pajak_checks_arkas_computed_tax_summary() -> None:
+    engine = ArkasBkuUiaEngine(_bku_profile())
+    root_match = _Node(
+        "GroupControl",
+        aid="dialog-content",
+        children=[_Node("TextControl", name="PPh 23 4%"), _Node("TextControl", name="1.600")],
+    )
+    tx = {"is_siplah": False, "pajak": {"has_pajak": True, "jenis": "PPh 23", "nominal": 1600}}
+    engine._fill_step_pajak(root_match, root_match, 123, tx)
+    assert engine._last_warnings == []
+
+    root_mismatch = _Node("GroupControl", aid="dialog-content", children=[_Node("TextControl", name="150.000")])
+    engine._fill_step_pajak(root_mismatch, root_mismatch, 123, tx)
+    assert any("1.600" in w for w in engine._last_warnings)

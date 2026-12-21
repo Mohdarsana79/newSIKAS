@@ -386,284 +386,327 @@ class ArkasBkuAutofillService
     private function collectMonthlyItems(string $variant, int $penganggaranId, int $bulan): array
     {
         $fk = VariantConfig::penganggaranFk($variant);
-        $items = [];
 
-        // 1. Penerimaan Dana
+        return array_merge(
+            $this->collectPenerimaanItems($variant, $fk, $penganggaranId, $bulan),
+            $this->collectPenarikanItems($variant, $fk, $penganggaranId, $bulan),
+            $this->collectSetorItems($variant, $fk, $penganggaranId, $bulan),
+            $this->collectBkuAndPajakItems($variant, $fk, $penganggaranId, $bulan),
+        );
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function collectPenerimaanItems(string $variant, string $fk, int $penganggaranId, int $bulan): array
+    {
         $penerimaanClass = VariantConfig::getModelClass('penerimaan_dana', $variant);
-        if ($penerimaanClass) {
-            $rows = $penerimaanClass::query()->where($fk, $penganggaranId)->orderBy('id')->get();
-            foreach ($rows as $row) {
-                if ($this->extractMonth($row->tanggal_terima) !== $bulan) {
-                    continue;
-                }
-                $dateStr = $this->formatIsoDate($row->tanggal_terima);
-                $nominal = round((float) ($row->jumlah_dana ?? 0), 2);
-                $uraian = trim((string) ($row->sumber_dana ?: 'Penerimaan Dana BOSP'));
-                $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
-                    'entry_type' => 'penerimaan',
-                    'sort_priority' => 1,
-                    'can_autofill' => false,
-                    'record_id' => (int) $row->id,
-                    'tanggal' => $dateStr,
-                    'tanggal_label' => $this->formatDateLabel($dateStr),
-                    'uraian' => $uraian,
-                    'uraian_arkas' => $uraian,
-                    'nominal' => $nominal,
-                    'sumber_dana' => (string) ($row->sumber_dana ?? ''),
-                    'is_dana_lainnya' => (bool) ($row->is_dana_lainnya ?? false),
-                ], [
-                    'tanggal' => $dateStr,
-                    'uraian' => $uraian,
-                    'nominal' => $nominal,
-                ]);
-            }
+        if (! $penerimaanClass) {
+            return [];
         }
 
-        // 2. Tarik Tunai
+        $items = [];
+        $rows = $penerimaanClass::query()->where($fk, $penganggaranId)->orderBy('id')->get();
+        foreach ($rows as $row) {
+            if ($this->extractMonth($row->tanggal_terima) !== $bulan) {
+                continue;
+            }
+            $dateStr = $this->formatIsoDate($row->tanggal_terima);
+            $nominal = round((float) ($row->jumlah_dana ?? 0), 2);
+            $uraian = trim((string) ($row->sumber_dana ?: 'Penerimaan Dana BOSP'));
+            $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
+                'entry_type' => 'penerimaan',
+                'sort_priority' => 1,
+                'can_autofill' => false,
+                'record_id' => (int) $row->id,
+                'tanggal' => $dateStr,
+                'tanggal_label' => $this->formatDateLabel($dateStr),
+                'uraian' => $uraian,
+                'uraian_arkas' => $uraian,
+                'nominal' => $nominal,
+                'sumber_dana' => (string) ($row->sumber_dana ?? ''),
+                'is_dana_lainnya' => (bool) ($row->is_dana_lainnya ?? false),
+            ], [
+                'tanggal' => $dateStr,
+                'uraian' => $uraian,
+                'nominal' => $nominal,
+            ]);
+        }
+
+        return $items;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function collectPenarikanItems(string $variant, string $fk, int $penganggaranId, int $bulan): array
+    {
         $penarikanClass = VariantConfig::getModelClass('penarikan_tunai', $variant);
-        if ($penarikanClass) {
-            $rows = $penarikanClass::query()->where($fk, $penganggaranId)->orderBy('id')->get();
-            foreach ($rows as $row) {
-                if ($this->extractMonth($row->tanggal_penarikan) !== $bulan) {
-                    continue;
-                }
-                $dateStr = $this->formatIsoDate($row->tanggal_penarikan);
-                $nominal = round((float) ($row->jumlah_penarikan ?? 0), 2);
-                $uraian = 'Tarik Tunai dari Bank';
-                $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
-                    'entry_type' => 'penarikan',
-                    'sort_priority' => 2,
-                    'can_autofill' => false,
-                    'record_id' => (int) $row->id,
-                    'tanggal' => $dateStr,
-                    'tanggal_label' => $this->formatDateLabel($dateStr),
-                    'uraian' => $uraian,
-                    'uraian_arkas' => $uraian,
-                    'nominal' => $nominal,
-                ], [
-                    'tanggal' => $dateStr,
-                    'nominal' => $nominal,
-                ]);
-            }
+        if (! $penarikanClass) {
+            return [];
         }
 
-        // 3. Setor Tunai
+        $items = [];
+        $rows = $penarikanClass::query()->where($fk, $penganggaranId)->orderBy('id')->get();
+        foreach ($rows as $row) {
+            if ($this->extractMonth($row->tanggal_penarikan) !== $bulan) {
+                continue;
+            }
+            $dateStr = $this->formatIsoDate($row->tanggal_penarikan);
+            $nominal = round((float) ($row->jumlah_penarikan ?? 0), 2);
+            $uraian = 'Tarik Tunai dari Bank';
+            $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
+                'entry_type' => 'penarikan',
+                'sort_priority' => 2,
+                'can_autofill' => false,
+                'record_id' => (int) $row->id,
+                'tanggal' => $dateStr,
+                'tanggal_label' => $this->formatDateLabel($dateStr),
+                'uraian' => $uraian,
+                'uraian_arkas' => $uraian,
+                'nominal' => $nominal,
+            ], [
+                'tanggal' => $dateStr,
+                'nominal' => $nominal,
+            ]);
+        }
+
+        return $items;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function collectSetorItems(string $variant, string $fk, int $penganggaranId, int $bulan): array
+    {
         $setorClass = VariantConfig::getModelClass('setor_tunai', $variant);
-        if ($setorClass) {
-            $rows = $setorClass::query()->where($fk, $penganggaranId)->orderBy('id')->get();
-            foreach ($rows as $row) {
-                if ($this->extractMonth($row->tanggal_setor) !== $bulan) {
+        if (! $setorClass) {
+            return [];
+        }
+
+        $items = [];
+        $rows = $setorClass::query()->where($fk, $penganggaranId)->orderBy('id')->get();
+        foreach ($rows as $row) {
+            if ($this->extractMonth($row->tanggal_setor) !== $bulan) {
+                continue;
+            }
+            $dateStr = $this->formatIsoDate($row->tanggal_setor);
+            $nominal = round((float) ($row->jumlah_setor ?? 0), 2);
+            $uraian = 'Setor Tunai ke Bank';
+            $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
+                'entry_type' => 'setor',
+                'sort_priority' => 3,
+                'can_autofill' => false,
+                'record_id' => (int) $row->id,
+                'tanggal' => $dateStr,
+                'tanggal_label' => $this->formatDateLabel($dateStr),
+                'uraian' => $uraian,
+                'uraian_arkas' => $uraian,
+                'nominal' => $nominal,
+            ], [
+                'tanggal' => $dateStr,
+                'nominal' => $nominal,
+            ]);
+        }
+
+        return $items;
+    }
+
+    /**
+     * Mengumpulkan transaksi Belanja (4), Lapor Pajak NTPN (5), dan Bunga Bank (6).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function collectBkuAndPajakItems(string $variant, string $fk, int $penganggaranId, int $bulan): array
+    {
+        $bkuClass = VariantConfig::getModelClass('bku', $variant);
+        if (! $bkuClass) {
+            return [];
+        }
+
+        $items = [];
+        $rows = $bkuClass::query()
+            ->with(['kodeKegiatan', 'rekeningBelanja', 'uraianDetails.kodeKegiatan', 'uraianDetails.rekeningBelanja'])
+            ->where($fk, $penganggaranId)
+            ->orderBy('id')
+            ->get();
+
+        foreach ($rows as $row) {
+            if ((bool) $row->is_bunga_record) {
+                if ($this->extractMonth($row->tanggal_transaksi) !== $bulan) {
                     continue;
                 }
-                $dateStr = $this->formatIsoDate($row->tanggal_setor);
-                $nominal = round((float) ($row->jumlah_setor ?? 0), 2);
-                $uraian = 'Setor Tunai ke Bank';
+                $dateStr = $this->formatIsoDate($row->tanggal_transaksi);
+                $bunga = round((float) ($row->bunga_bank ?? 0), 2);
+                $pajakBunga = round((float) ($row->pajak_bunga_bank ?? 0), 2);
+                $uraian = trim((string) ($row->uraian ?: 'Bunga Bank & Pajak Bunga'));
                 $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
-                    'entry_type' => 'setor',
-                    'sort_priority' => 3,
+                    'entry_type' => 'bunga',
+                    'sort_priority' => 6,
                     'can_autofill' => false,
                     'record_id' => (int) $row->id,
                     'tanggal' => $dateStr,
                     'tanggal_label' => $this->formatDateLabel($dateStr),
                     'uraian' => $uraian,
                     'uraian_arkas' => $uraian,
-                    'nominal' => $nominal,
+                    'nominal' => $bunga,
+                    'bunga_bank' => $bunga,
+                    'pajak_bunga_bank' => $pajakBunga,
                 ], [
                     'tanggal' => $dateStr,
-                    'nominal' => $nominal,
+                    'bunga_bank' => $bunga,
+                    'pajak_bunga_bank' => $pajakBunga,
                 ]);
+
+                continue;
             }
-        }
 
-        // 4. Belanja, 5. Lapor Pajak (NTPN), 6. Bunga Bank
-        $bkuClass = VariantConfig::getModelClass('bku', $variant);
-        if ($bkuClass) {
-            $rows = $bkuClass::query()
-                ->with(['kodeKegiatan', 'rekeningBelanja', 'uraianDetails.kodeKegiatan', 'uraianDetails.rekeningBelanja'])
-                ->where($fk, $penganggaranId)
-                ->orderBy('id')
-                ->get();
+            if ($this->extractMonth($row->tanggal_transaksi) !== $bulan) {
+                continue;
+            }
 
-            foreach ($rows as $row) {
-                if ((bool) $row->is_bunga_record) {
-                    if ($this->extractMonth($row->tanggal_transaksi) !== $bulan) {
-                        continue;
-                    }
-                    $dateStr = $this->formatIsoDate($row->tanggal_transaksi);
-                    $bunga = round((float) ($row->bunga_bank ?? 0), 2);
-                    $pajakBunga = round((float) ($row->pajak_bunga_bank ?? 0), 2);
-                    $uraian = trim((string) ($row->uraian ?: 'Bunga Bank & Pajak Bunga'));
-                    $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
-                        'entry_type' => 'bunga',
-                        'sort_priority' => 6,
-                        'can_autofill' => false,
-                        'record_id' => (int) $row->id,
-                        'tanggal' => $dateStr,
-                        'tanggal_label' => $this->formatDateLabel($dateStr),
-                        'uraian' => $uraian,
-                        'uraian_arkas' => $uraian,
-                        'nominal' => $bunga,
-                        'bunga_bank' => $bunga,
-                        'pajak_bunga_bank' => $pajakBunga,
-                    ], [
-                        'tanggal' => $dateStr,
-                        'bunga_bank' => $bunga,
-                        'pajak_bunga_bank' => $pajakBunga,
-                    ]);
+            $dateStr = $this->formatIsoDate($row->tanggal_transaksi);
+            $kodeKegiatan = trim((string) ($row->kodeKegiatan?->kode ?? ''));
+            $namaKegiatan = trim((string) ($row->kodeKegiatan?->uraian ?? ''));
+            $kodeRekening = trim((string) ($row->rekeningBelanja?->kode_rekening ?? ''));
+            $namaRekening = trim((string) ($row->rekeningBelanja?->rincian_objek ?? ''));
+            $totalKotor = round((float) ($row->total_transaksi_kotor ?? $row->dibelanjakan ?? 0), 2);
+            $dibelanjakan = round((float) ($row->dibelanjakan ?? $totalKotor), 2);
+            $nomorNota = trim((string) ($row->nomor_nota ?: ($row->id_transaksi ?? '')));
 
-                    continue;
-                }
+            $details = [];
+            foreach ($row->uraianDetails ?? [] as $detail) {
+                $details[] = [
+                    'id' => (int) $detail->id,
+                    'uraian' => trim((string) ($detail->uraian ?? '')),
+                    'uraian_arkas' => trim((string) ($detail->uraian_arkas ?: ($detail->uraian ?? ''))),
+                    'volume' => (float) ($detail->volume ?? 1),
+                    'satuan' => trim((string) ($detail->satuan ?? '')),
+                    'harga_satuan' => round((float) ($detail->harga_satuan ?? 0), 2),
+                    'jumlah' => round((float) ($detail->jumlah ?? 0), 2),
+                    'kode_kegiatan' => trim((string) ($detail->kodeKegiatan?->kode ?? $kodeKegiatan)),
+                    'kode_rekening' => trim((string) ($detail->rekeningBelanja?->kode_rekening ?? $kodeRekening)),
+                ];
+            }
 
-                // 4. Transaksi Belanja (Auto-Fill)
-                if ($this->extractMonth($row->tanggal_transaksi) === $bulan) {
-                    $dateStr = $this->formatIsoDate($row->tanggal_transaksi);
-                    $kodeKegiatan = trim((string) ($row->kodeKegiatan?->kode ?? ''));
-                    $namaKegiatan = trim((string) ($row->kodeKegiatan?->uraian ?? ''));
-                    $kodeRekening = trim((string) ($row->rekeningBelanja?->kode_rekening ?? ''));
-                    $namaRekening = trim((string) ($row->rekeningBelanja?->rincian_objek ?? ''));
-                    $totalKotor = round((float) ($row->total_transaksi_kotor ?? $row->dibelanjakan ?? 0), 2);
-                    $dibelanjakan = round((float) ($row->dibelanjakan ?? $totalKotor), 2);
-                    $nomorNota = trim((string) ($row->nomor_nota ?: ($row->id_transaksi ?? '')));
+            if ($details === []) {
+                $details[] = [
+                    'id' => 0,
+                    'uraian' => trim((string) ($row->uraian ?? '')),
+                    'uraian_arkas' => trim((string) ($row->uraian_arkas ?: ($row->uraian ?? ''))),
+                    'volume' => 1.0,
+                    'satuan' => '',
+                    'harga_satuan' => $dibelanjakan,
+                    'jumlah' => $dibelanjakan,
+                    'kode_kegiatan' => $kodeKegiatan,
+                    'kode_rekening' => $kodeRekening,
+                ];
+            }
 
-                    $details = [];
-                    foreach ($row->uraianDetails ?? [] as $detail) {
-                        $details[] = [
-                            'id' => (int) $detail->id,
-                            'uraian' => trim((string) ($detail->uraian ?? '')),
-                            'uraian_arkas' => trim((string) ($detail->uraian_arkas ?: ($detail->uraian ?? ''))),
-                            'volume' => (float) ($detail->volume ?? 1),
-                            'satuan' => trim((string) ($detail->satuan ?? '')),
-                            'harga_satuan' => round((float) ($detail->harga_satuan ?? 0), 2),
-                            'jumlah' => round((float) ($detail->jumlah ?? 0), 2),
-                            'kode_kegiatan' => trim((string) ($detail->kodeKegiatan?->kode ?? $kodeKegiatan)),
-                            'kode_rekening' => trim((string) ($detail->rekeningBelanja?->kode_rekening ?? $kodeRekening)),
-                        ];
-                    }
+            $pajakNominal = round((float) ($row->total_pajak ?? 0), 2);
+            $pajakDaerahNominal = round((float) ($row->total_pajak_daerah ?? 0), 2);
+            $pajakInfo = [
+                'jenis' => $row->pajak ? trim((string) $row->pajak) : null,
+                'persen' => $row->persen_pajak !== null ? round((float) $row->persen_pajak, 2) : null,
+                'nominal' => $pajakNominal,
+                'pajak_daerah' => $row->pajak_daerah ? trim((string) $row->pajak_daerah) : null,
+                'persen_daerah' => $row->persen_pajak_daerah !== null ? round((float) $row->persen_pajak_daerah, 2) : null,
+                'nominal_daerah' => $pajakDaerahNominal,
+                'has_pajak' => ($pajakNominal > 0 || $pajakDaerahNominal > 0 || ($row->pajak !== null && trim((string) $row->pajak) !== '') || ($row->pajak_daerah !== null && trim((string) $row->pajak_daerah) !== '')),
+                'tanggal_lapor' => $row->tanggal_lapor ? $this->formatIsoDate($row->tanggal_lapor) : null,
+                'ntpn' => $row->ntpn ? trim((string) $row->ntpn) : null,
+                'kode_masa_pajak' => $row->kode_masa_pajak ? trim((string) $row->kode_masa_pajak) : null,
+            ];
 
-                    if ($details === []) {
-                        $details[] = [
-                            'id' => 0,
-                            'uraian' => trim((string) ($row->uraian ?? '')),
-                            'uraian_arkas' => trim((string) ($row->uraian_arkas ?: ($row->uraian ?? ''))),
-                            'volume' => 1.0,
-                            'satuan' => '',
-                            'harga_satuan' => $dibelanjakan,
-                            'jumlah' => $dibelanjakan,
-                            'kode_kegiatan' => $kodeKegiatan,
-                            'kode_rekening' => $kodeRekening,
-                        ];
-                    }
+            $card = [
+                'entry_type' => 'belanja',
+                'sort_priority' => 4,
+                'can_autofill' => true,
+                'record_id' => (int) $row->id,
+                'tanggal' => $dateStr,
+                'tanggal_label' => $this->formatDateLabel($dateStr),
+                'jenis_transaksi' => strtolower(trim((string) ($row->jenis_transaksi ?? 'tunai'))),
+                'is_siplah' => (bool) ($row->is_siplah ?? false),
+                'id_transaksi' => trim((string) ($row->id_transaksi ?? '')),
+                'nomor_nota' => $nomorNota,
+                'nama_toko' => trim((string) ($row->nama_toko ?? '')),
+                'nama_penerima_pembayaran' => trim((string) ($row->nama_penerima_pembayaran ?? '')),
+                'alamat_toko' => trim((string) ($row->alamat_toko ?? '')),
+                'nomor_telepon' => trim((string) ($row->nomor_telepon ?? '')),
+                'npwp' => trim((string) ($row->npwp ?? '')),
+                'kode_kegiatan' => $kodeKegiatan,
+                'nama_kegiatan' => $namaKegiatan,
+                'kode_rekening' => $kodeRekening,
+                'nama_rekening' => $namaRekening,
+                'uraian' => trim((string) ($row->uraian ?? '')),
+                'uraian_arkas' => trim((string) ($row->uraian_arkas ?: ($row->uraian ?? ''))),
+                'nominal' => $dibelanjakan,
+                'dibelanjakan' => $dibelanjakan,
+                'total_kotor' => $totalKotor,
+                'items' => $details,
+                'pajak' => $pajakInfo,
+            ];
 
-                    $pajakNominal = round((float) ($row->total_pajak ?? 0), 2);
-                    $pajakDaerahNominal = round((float) ($row->total_pajak_daerah ?? 0), 2);
-                    $pajakInfo = [
-                        'jenis' => $row->pajak ? trim((string) $row->pajak) : null,
-                        'persen' => $row->persen_pajak !== null ? round((float) $row->persen_pajak, 2) : null,
-                        'nominal' => $pajakNominal,
-                        'pajak_daerah' => $row->pajak_daerah ? trim((string) $row->pajak_daerah) : null,
-                        'persen_daerah' => $row->persen_pajak_daerah !== null ? round((float) $row->persen_pajak_daerah, 2) : null,
-                        'nominal_daerah' => $pajakDaerahNominal,
-                        'has_pajak' => ($pajakNominal > 0 || $pajakDaerahNominal > 0 || ($row->pajak !== null && trim((string) $row->pajak) !== '') || ($row->pajak_daerah !== null && trim((string) $row->pajak_daerah) !== '')),
-                        'tanggal_lapor' => $row->tanggal_lapor ? $this->formatIsoDate($row->tanggal_lapor) : null,
-                        'ntpn' => $row->ntpn ? trim((string) $row->ntpn) : null,
-                        'kode_masa_pajak' => $row->kode_masa_pajak ? trim((string) $row->kode_masa_pajak) : null,
-                    ];
+            $fingerprintPayload = [
+                'tanggal' => $dateStr,
+                'jenis_transaksi' => $card['jenis_transaksi'],
+                'is_siplah' => $card['is_siplah'],
+                'nomor_nota' => $nomorNota,
+                'nama_toko' => $card['nama_toko'],
+                'nama_penerima_pembayaran' => $card['nama_penerima_pembayaran'],
+                'alamat_toko' => $card['alamat_toko'],
+                'nomor_telepon' => $card['nomor_telepon'],
+                'npwp' => $card['npwp'],
+                'kode_kegiatan' => $kodeKegiatan,
+                'kode_rekening' => $kodeRekening,
+                'dibelanjakan' => $dibelanjakan,
+                'total_kotor' => $totalKotor,
+                'items' => $details,
+                'pajak' => $pajakInfo,
+            ];
 
-                    $card = [
-                        'entry_type' => 'belanja',
-                        'sort_priority' => 4,
-                        'can_autofill' => true,
-                        'record_id' => (int) $row->id,
-                        'tanggal' => $dateStr,
-                        'tanggal_label' => $this->formatDateLabel($dateStr),
-                        'jenis_transaksi' => strtolower(trim((string) ($row->jenis_transaksi ?? 'tunai'))),
-                        'is_siplah' => (bool) ($row->is_siplah ?? false),
-                        'id_transaksi' => trim((string) ($row->id_transaksi ?? '')),
-                        'nomor_nota' => $nomorNota,
-                        'nama_toko' => trim((string) ($row->nama_toko ?? '')),
-                        'nama_penerima_pembayaran' => trim((string) ($row->nama_penerima_pembayaran ?? '')),
-                        'alamat_toko' => trim((string) ($row->alamat_toko ?? '')),
-                        'nomor_telepon' => trim((string) ($row->nomor_telepon ?? '')),
-                        'npwp' => trim((string) ($row->npwp ?? '')),
-                        'kode_kegiatan' => $kodeKegiatan,
-                        'nama_kegiatan' => $namaKegiatan,
-                        'kode_rekening' => $kodeRekening,
-                        'nama_rekening' => $namaRekening,
-                        'uraian' => trim((string) ($row->uraian ?? '')),
-                        'uraian_arkas' => trim((string) ($row->uraian_arkas ?: ($row->uraian ?? ''))),
-                        'nominal' => $dibelanjakan,
-                        'dibelanjakan' => $dibelanjakan,
-                        'total_kotor' => $totalKotor,
-                        'items' => $details,
-                        'pajak' => $pajakInfo,
-                    ];
+            $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, $card, $fingerprintPayload);
 
-                    $fingerprintPayload = [
-                        'tanggal' => $dateStr,
-                        'jenis_transaksi' => $card['jenis_transaksi'],
-                        'is_siplah' => $card['is_siplah'],
-                        'nomor_nota' => $nomorNota,
-                        'nama_toko' => $card['nama_toko'],
-                        'nama_penerima_pembayaran' => $card['nama_penerima_pembayaran'],
-                        'alamat_toko' => $card['alamat_toko'],
-                        'nomor_telepon' => $card['nomor_telepon'],
-                        'npwp' => $card['npwp'],
-                        'kode_kegiatan' => $kodeKegiatan,
-                        'kode_rekening' => $kodeRekening,
-                        'dibelanjakan' => $dibelanjakan,
-                        'total_kotor' => $totalKotor,
-                        'items' => $details,
-                        'pajak' => $pajakInfo,
-                    ];
-
-                    $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, $card, $fingerprintPayload);
-                }
-
-                // 5. Lapor Pajak (NTPN) — ditampilkan di bulan Tanggal Transaksi (bulan BKU tempat tombol Lapor Pajak berada di ARKAS)
-                $totalTax = round((float) ($row->total_pajak ?? 0) + (float) ($row->total_pajak_daerah ?? 0), 2);
-                $ntpnEntries = $this->buildNtpnEntries($row);
-                if ($this->extractMonth($row->tanggal_transaksi) === $bulan && $totalTax > 0 && $ntpnEntries !== []) {
-                    $txDateStr = $this->formatIsoDate($row->tanggal_transaksi);
-                    $laporDateStr = $ntpnEntries[0]['tanggal_lapor'] ?: $txDateStr;
-                    $jenisList = array_filter([
-                        $row->pajak ? trim((string) $row->pajak) : null,
-                        $row->pajak_daerah ? trim((string) $row->pajak_daerah) : null,
-                    ]);
-                    $pajakLabel = $jenisList !== [] ? implode(' + ', $jenisList) : 'Pajak';
-                    $namaToko = trim((string) ($row->nama_toko ?? ''));
-                    $namaPenerima = trim((string) ($row->nama_penerima_pembayaran ?? ''));
-                    $uraian = "Lapor {$pajakLabel} — ".trim((string) ($namaToko ?: ($namaPenerima ?: ($row->uraian ?: 'Belanja'))));
-                    $ntpn = $ntpnEntries[0]['ntpn'];
-                    $nomorNota = trim((string) ($row->nomor_nota ?: ($row->id_transaksi ?? '')));
-                    $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
-                        'entry_type' => 'lapor_pajak',
-                        'sort_priority' => 5,
-                        'can_autofill' => true,
-                        'record_id' => (int) $row->id,
-                        'tanggal' => $laporDateStr,
-                        'tanggal_label' => $this->formatDateLabel($laporDateStr),
-                        'tanggal_transaksi' => $txDateStr,
-                        'tanggal_transaksi_label' => $this->formatDateLabel($txDateStr),
-                        'uraian' => $uraian,
-                        'uraian_arkas' => $uraian,
-                        'nominal' => $totalTax,
-                        'pajak_jenis' => $pajakLabel,
-                        'nama_toko' => $namaToko,
-                        'nama_penerima_pembayaran' => $namaPenerima,
-                        'nomor_nota' => $nomorNota,
-                        'id_transaksi' => trim((string) ($row->id_transaksi ?? '')),
-                        'ntpn' => $ntpn,
-                        'ntpn_entries' => $ntpnEntries,
-                        'kode_masa_pajak' => trim((string) ($row->kode_masa_pajak ?? '')),
-                    ], [
-                        'tanggal_transaksi' => $txDateStr,
-                        'tanggal' => $laporDateStr,
-                        'pajak_jenis' => $pajakLabel,
-                        'nominal' => $totalTax,
-                        'ntpn' => $ntpn,
-                        'ntpn_entries' => $ntpnEntries,
-                    ]);
-                }
+            // 5. Lapor Pajak (NTPN) — ditampilkan di bulan Tanggal Transaksi (bulan BKU tempat tombol Lapor Pajak berada di ARKAS)
+            $totalTax = round($pajakNominal + $pajakDaerahNominal, 2);
+            $ntpnEntries = $this->buildNtpnEntries($row);
+            if ($totalTax > 0 && $ntpnEntries !== []) {
+                $laporDateStr = $ntpnEntries[0]['tanggal_lapor'] ?: $dateStr;
+                $jenisList = array_filter([
+                    $row->pajak ? trim((string) $row->pajak) : null,
+                    $row->pajak_daerah ? trim((string) $row->pajak_daerah) : null,
+                ]);
+                $pajakLabel = $jenisList !== [] ? implode(' + ', $jenisList) : 'Pajak';
+                $uraian = "Lapor {$pajakLabel} — ".trim((string) ($card['nama_toko'] ?: ($card['nama_penerima_pembayaran'] ?: ($row->uraian ?: 'Belanja'))));
+                $ntpn = $ntpnEntries[0]['ntpn'];
+                $items[] = $this->finalizeCard($variant, $penganggaranId, $bulan, [
+                    'entry_type' => 'lapor_pajak',
+                    'sort_priority' => 5,
+                    'can_autofill' => true,
+                    'record_id' => (int) $row->id,
+                    'tanggal' => $laporDateStr,
+                    'tanggal_label' => $this->formatDateLabel($laporDateStr),
+                    'tanggal_transaksi' => $dateStr,
+                    'tanggal_transaksi_label' => $this->formatDateLabel($dateStr),
+                    'uraian' => $uraian,
+                    'uraian_arkas' => $uraian,
+                    'nominal' => $totalTax,
+                    'pajak_jenis' => $pajakLabel,
+                    'nama_toko' => $card['nama_toko'],
+                    'nama_penerima_pembayaran' => $card['nama_penerima_pembayaran'],
+                    'nomor_nota' => $nomorNota,
+                    'id_transaksi' => $card['id_transaksi'],
+                    'ntpn' => $ntpn,
+                    'ntpn_entries' => $ntpnEntries,
+                    'kode_masa_pajak' => trim((string) ($row->kode_masa_pajak ?? '')),
+                ], [
+                    'tanggal_transaksi' => $dateStr,
+                    'tanggal' => $laporDateStr,
+                    'pajak_jenis' => $pajakLabel,
+                    'nominal' => $totalTax,
+                    'ntpn' => $ntpn,
+                    'ntpn_entries' => $ntpnEntries,
+                ]);
             }
         }
 

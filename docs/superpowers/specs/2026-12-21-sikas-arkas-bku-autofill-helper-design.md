@@ -35,14 +35,19 @@ Dilindungi middleware `VerifyArkasAgentCredentials`:
 - `POST /arkas-agent/bku/progress` — validasi konteks (`resolveBkuContext`) sebelum menulis ke tabel `arkas_bku_autofill_progress` (`variant`, `penganggaran_id`, `bulan`, `item_key`, `item_fingerprint`, `status`, `device_name`, `marked_at`).
 - Deteksi **`stale` (`CEK ULANG`)** otomatis bila tanggal, toko, rincian barang, nominal, atau pajak berubah di SIKAS setelah item ditandai `done`/`skipped`.
 
-## 5. Alur Auto-Fill `Tambah Pembelanjaan` (`bku_uia.py`)
+## 5. Alur Auto-Fill `Tambah Pembelanjaan` (`bku_uia.py`) & `Lapor Pajak`
 Mewarisi `ArkasUiaBase` dari `uia_base.py`:
 - **1 klik `Isi Form BKU`** pada item `belanja`:
-  1. **Langkah 1 (`nota`)**: Tanggal Transaksi, Jenis (`Tunai` / `Non Tunai`), SIPLah, Nama Toko/Penerima, Alamat, NPWP, Nomor Nota → klik **`Lanjut`**.
-  2. **Langkah 2 (`barang`)**: Kegiatan, Rekening, Uraian barang RKAS / PTK, Volume, Harga Satuan (mendukung multi-item `uraianDetails`) → klik **`Lanjut`**.
-  3. **Langkah 3 (`pajak`)**: Toggle Pajak, Jenis (`PPN` / `PPh 21` / `PPh 22` / `PPh 23` / `PPh 4(2)` / `PB1`), Nominal → **BERHENTI aman sebelum `Simpan`**.
+  1. **Langkah 1 (`nota`)**: SIPLah, Tanggal Transaksi, Jenis (`Tunai` / `Non Tunai` dengan prefix matching saldo live), checkbox *tidak memiliki toko/badan usaha* (mode perorangan), Nama Toko/Penerima (dismiss autocomplete tanpa `{Esc}`), Alamat, `nomor_telepon` (kolom baru di 5 tabel BKU), dan NPWP / checkbox *tidak memiliki NPWP* (dengan pembacaan rect wrapper `Checkbox-module_checkbox`) → klik **`Lanjut`**.
+  2. **Langkah 2 (`barang`)**: Nomor Nota, Tanggal Nota, dukungan **multi-item & multi-kegiatan/rekening** (`kegiatanList.0`, `kegiatanList.1`, ... via tombol `Tambah Kegiatan`), checkbox uraian barang RKAS / PTK, Volume, Harga Satuan → klik **`Lanjut`**.
+  3. **Langkah 3 (`pajak`)**: Checkbox SIPLah *bebas lapor pajak otomatis* + **verifikasi otomatis** nominal pajak yang dihitung ARKAS 4.3.3 terhadap data SIKAS (peringatan jelas bila perlu penyesuaian manual) → **BERHENTI aman sebelum `Simpan`**.
+- **Auto-Fill `Lapor Pajak` (BKU tertutup)**:
+  - Kartu `[PAJAK]` ditampilkan di bulan `tanggal_transaksi` (tempat tombol *Lapor Pajak* berada di ARKAS) dengan filter khusus **`Lapor Pajak`**.
+  - Mengisi `ntpns.{i}.tanggalLapor` (navigasi kalender *custom header* lintas bulan `react-datepicker__month`) & `ntpns.{i}.ntpn` + tombol `Tambah NTPN` untuk multi-NTPN, lalu **berhenti sebelum `Simpan`**.
+- **Tampilan Tabel 8 Kolom (`table_widget.py`)**:
+  - Tab RKAS & Tab BKU memakai `ttk.Treeview` modern 8 kolom dengan warna status, scrollbar vertikal/horizontal, dan navigasi keyboard.
 - **Fallback `Per Bagian`** (`1. Nota` | `2. Barang` | `3. Pajak`) untuk pengisian bertahap bila operator perlu memilih opsi manual di salah satu langkah.
 
-## 6. Profil Selector (`arkas-4.3.3.json` `v2.0.0`)
+## 6. Profil Selector (`arkas-4.3.3.json` `v2.3.0`)
 - Blok `bku` ditambahkan di level atas profil JSON (100% *backward-compatible* dengan seluruh key RKAS v1.3.0).
-- Selector BKU awal disusun sebagai placeholder aman dan **dikalibrasi live** pada form `Tambah Pembelanjaan` ARKAS 4.3.3 di Fase 3 menggunakan fitur `Inspeksi UI`.
+- Seluruh selector Langkah 1, 2 (termasuk `tambah_kegiatan_btn` & template `kegiatanList.{keg_index}.uraianList.{index}.*`), 3, dan form `Lapor Pajak` sudah **dikalibrasi live** pada ARKAS 4.3.3.

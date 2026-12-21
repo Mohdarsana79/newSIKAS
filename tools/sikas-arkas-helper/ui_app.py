@@ -14,6 +14,14 @@ from arkas_uia import ArkasUiaEngine, FillReport
 from bku_panel import BkuPanel
 from config_loader import APP_VERSION, get_asset_path, load_helper_config, load_settings, save_settings
 from matcher import extract_ptk_name_and_id
+from panel_shared import (
+    STATUS_BADGE,
+    STATUS_FILTERS,
+    apply_action_banner,
+    format_rupiah,
+    pick_next_auto_advance_item,
+    truncate_text as _truncate,
+)
 from selector_profile import load_effective_profile
 from table_widget import ColumnSpec, QueueTableWidget
 from uia_inspector import save_snapshot_to_file
@@ -37,21 +45,6 @@ MODE_LABELS = {
     "pergeseran": "RKAS Pergeseran",
 }
 LABEL_TO_MODE = {v: k for k, v in MODE_LABELS.items()}
-
-STATUS_FILTERS = {
-    "Semua": "all",
-    "Belum": "pending",
-    "Selesai": "done",
-    "Lewati": "skipped",
-    "Cek Ulang": "stale",
-}
-
-STATUS_BADGE = {
-    "pending": ("BELUM", "#64748b"),
-    "done": ("SELESAI", "#059669"),
-    "skipped": ("LEWATI", "#d97706"),
-    "stale": ("CEK ULANG", "#b45309"),
-}
 
 ACTION_BADGE = {
     "add": ("TAMBAH", "#2563eb"),
@@ -88,19 +81,6 @@ def _format_months_badge(alokasi: list[dict[str, Any]]) -> str:
     if count > 3:
         return f"{count} bln ({', '.join(labels[:3])}, ...)"
     return ", ".join(labels)
-
-
-def format_rupiah(value: float | int | None) -> str:
-    try:
-        num = int(round(float(value or 0)))
-    except (TypeError, ValueError):
-        num = 0
-    return f"Rp {num:,}".replace(",", ".")
-
-
-def _truncate(text: str, max_len: int) -> str:
-    s = str(text or "").strip()
-    return s if len(s) <= max_len else s[: max_len - 3] + "..."
 
 
 class HelperApp(ctk.CTk):
@@ -889,25 +869,15 @@ class HelperApp(ctk.CTk):
         if not level or not message:
             self._clear_action_banner()
             return
-        palette = {
-            "info": (("#dbeafe", "#1e3a5f"), ("#1e40af", "#bfdbfe")),
-            "success": (("#dcfce7", "#064e3b"), ("#166534", "#a7f3d0")),
-            "warning": (("#fef3c7", "#451a03"), ("#92400e", "#fcd34d")),
-            "error": (("#fee2e2", "#450a0a"), ("#991b1b", "#fca5a5")),
-        }
-        fg, tc = palette.get(level, palette["info"])
-        self.action_banner.configure(fg_color=fg)
-        self.action_status_lbl.configure(
-            text=message,
-            fg_color=fg,
-            text_color=tc,
-            wraplength=310 if show_retry else 390,
+        apply_action_banner(
+            self.action_banner,
+            self.action_status_lbl,
+            self.action_retry_btn,
+            level,
+            message,
+            show_retry=show_retry,
+            grid_row=4,
         )
-        if show_retry:
-            self.action_retry_btn.grid(row=0, column=1, padx=(0, 6), pady=4, sticky="e")
-        else:
-            self.action_retry_btn.grid_forget()
-        self.action_banner.grid(row=4, column=0, sticky="ew", padx=8, pady=(0, 4))
 
     def _clear_search(self) -> None:
         self.search_entry.delete(0, "end")
@@ -1255,20 +1225,7 @@ class HelperApp(ctk.CTk):
         self.summary_lbl.configure(text=summary_text)
 
         if auto_advance_from_key and filtered:
-            start_idx = next(
-                (i for i, it in enumerate(filtered) if it.get("item_key") == auto_advance_from_key),
-                -1,
-            )
-            ordered = filtered[start_idx + 1 :] + filtered[: start_idx + 1]
-            next_item = next(
-                (
-                    it
-                    for it in ordered
-                    if it.get("item_key") != auto_advance_from_key
-                    and it.get("progress_status") in ("pending", "stale")
-                ),
-                None,
-            )
+            next_item = pick_next_auto_advance_item(filtered, auto_advance_from_key)
             if next_item is not None:
                 self._select_item(next_item, rerender=True)
                 return

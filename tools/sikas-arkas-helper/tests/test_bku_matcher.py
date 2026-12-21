@@ -2,7 +2,8 @@ from bku_matcher import (
     build_bku_copy_payload,
     format_bku_date,
     format_bku_nominal,
-    match_pajak_option,
+    format_rupiah_plain,
+    group_bku_items_by_kegiatan_rekening,
     normalize_jenis_transaksi,
     normalize_npwp,
     parse_iso_date_parts,
@@ -22,15 +23,22 @@ def test_npwp_jenis_and_nominal_helpers() -> None:
     assert normalize_jenis_transaksi("tunai") == "tunai"
     assert format_bku_nominal(150000.0) == "150000"
     assert format_bku_nominal("25000.50") == "25000.5"
+    assert format_rupiah_plain(1600) == "1.600"
+    assert format_rupiah_plain(1250000.0) == "1.250.000"
 
 
-def test_match_pajak_option() -> None:
-    options = ["PPN (11%)", "PPh Pasal 21", "PPh Pasal 23", "Pajak Daerah (PB1)"]
-    assert match_pajak_option("PPN", options).index == 0
-    assert match_pajak_option("PPh 21", options).index == 1
-    assert match_pajak_option("PPh 23", options).index == 2
-    assert match_pajak_option("PB1", options).index == 3
-    assert match_pajak_option("PPh 22", options).status == "not_found"
+def test_group_bku_items_by_kegiatan_rekening() -> None:
+    items = [
+        {"uraian": "Kertas HVS", "kode_kegiatan": "03.03.01.", "kode_rekening": "5.1.02.01.01.0024"},
+        {"uraian": "Spidol", "kode_kegiatan": "03.03.01", "kode_rekening": "5.1.02.01.01.0024"},
+        {"uraian": "Konsumsi", "kode_kegiatan": "04.06.02.", "kode_rekening": "5.1.02.01.01.0055"},
+    ]
+    groups = group_bku_items_by_kegiatan_rekening(items)
+    assert len(groups) == 2
+    assert len(groups[0]["items"]) == 2
+    assert groups[0]["kode_kegiatan"] == "03.03.01."
+    assert len(groups[1]["items"]) == 1
+    assert groups[1]["kode_rekening"] == "5.1.02.01.01.0055"
 
 
 def test_build_bku_copy_payload_strips_ptk_nuptk() -> None:

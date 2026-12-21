@@ -419,7 +419,7 @@ class ArkasRkasAutofillService
         }
 
         return [
-            'profile_version' => '2.2.0',
+            'profile_version' => '2.3.0',
             'arkas_version' => '4.3.3',
             'updated_at' => '2026-12-22',
             'window' => [
@@ -544,11 +544,16 @@ class ArkasRkasAutofillService
                     ],
                     'uraian_jumlah_input' => [
                         'control_type' => 'EditControl',
-                        'automation_id_template' => 'kegiatanList.0.uraianList.{index}.jumlah',
+                        'automation_id_template' => 'kegiatanList.{keg_index}.uraianList.{index}.jumlah',
                     ],
                     'uraian_harga_input' => [
                         'control_type' => 'EditControl',
-                        'automation_id_template' => 'kegiatanList.0.uraianList.{index}.hargaSatuan',
+                        'automation_id_template' => 'kegiatanList.{keg_index}.uraianList.{index}.hargaSatuan',
+                    ],
+                    'tambah_kegiatan_btn' => [
+                        'control_type' => 'TextControl',
+                        'name_contains' => ['Tambah Kegiatan'],
+                        'click_parent_if_text' => true,
                     ],
                     'step_action_button' => [
                         'control_type' => 'ButtonControl',

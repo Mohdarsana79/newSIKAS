@@ -11,6 +11,14 @@ import customtkinter as ctk
 from api_client import ApiError, SikasApiClient
 from bku_matcher import MONTH_ID_NAMES, build_bku_copy_payload
 from bku_uia import ArkasBkuUiaEngine
+from panel_shared import (
+    STATUS_BADGE,
+    STATUS_FILTERS,
+    apply_action_banner,
+    format_rupiah as _fmt_rupiah,
+    pick_next_auto_advance_item,
+    truncate_text as _trunc,
+)
 from table_widget import ColumnSpec, QueueTableWidget
 from uia_base import FillReport
 
@@ -34,40 +42,12 @@ ENTRY_BADGE = {
     "bunga": ("BUNGA", "#4f46e5"),
 }
 
-STATUS_BADGE = {
-    "pending": ("BELUM", "#64748b"),
-    "done": ("SELESAI", "#059669"),
-    "skipped": ("LEWATI", "#d97706"),
-    "stale": ("CEK ULANG", "#b45309"),
-}
-
 TYPE_FILTERS = {
     "Semua Jenis": "all",
     "Belanja saja": "belanja",
     "Lapor Pajak": "lapor_pajak",
     "Kas Manual": "kas",
 }
-
-STATUS_FILTERS = {
-    "Semua": "all",
-    "Belum": "pending",
-    "Selesai": "done",
-    "Lewati": "skipped",
-    "Cek Ulang": "stale",
-}
-
-
-def _fmt_rupiah(value: Any) -> str:
-    try:
-        num = int(round(float(value or 0)))
-    except (TypeError, ValueError):
-        num = 0
-    return f"Rp {num:,}".replace(",", ".")
-
-
-def _trunc(text: str, max_len: int) -> str:
-    s = str(text or "").strip()
-    return s if len(s) <= max_len else s[: max_len - 3] + "..."
 
 
 class BkuPanel(ctk.CTkFrame):
@@ -614,17 +594,7 @@ class BkuPanel(ctk.CTkFrame):
         self.summary_lbl.configure(text=summary)
 
         if auto_advance_from_key and filtered:
-            start_idx = next((i for i, it in enumerate(filtered) if it.get("item_key") == auto_advance_from_key), -1)
-            ordered = filtered[start_idx + 1 :] + filtered[: start_idx + 1]
-            next_item = next(
-                (
-                    it
-                    for it in ordered
-                    if it.get("item_key") != auto_advance_from_key
-                    and it.get("progress_status") in ("pending", "stale")
-                ),
-                None,
-            )
+            next_item = pick_next_auto_advance_item(filtered, auto_advance_from_key)
             if next_item is not None:
                 self._select_item(next_item, rerender=True)
                 return
@@ -838,25 +808,15 @@ class BkuPanel(ctk.CTkFrame):
         if not level or not message:
             self._clear_action_banner()
             return
-        palette = {
-            "info": (("#dbeafe", "#1e3a5f"), ("#1e40af", "#bfdbfe")),
-            "success": (("#dcfce7", "#064e3b"), ("#166534", "#a7f3d0")),
-            "warning": (("#fef3c7", "#451a03"), ("#92400e", "#fcd34d")),
-            "error": (("#fee2e2", "#450a0a"), ("#991b1b", "#fca5a5")),
-        }
-        fg, tc = palette.get(level, palette["info"])
-        self.action_banner.configure(fg_color=fg)
-        self.action_status_lbl.configure(
-            text=message,
-            fg_color=fg,
-            text_color=tc,
-            wraplength=310 if show_retry else 390,
+        apply_action_banner(
+            self.action_banner,
+            self.action_status_lbl,
+            self.action_retry_btn,
+            level,
+            message,
+            show_retry=show_retry,
+            grid_row=3,
         )
-        if show_retry:
-            self.action_retry_btn.grid(row=0, column=1, padx=(0, 6), pady=4, sticky="e")
-        else:
-            self.action_retry_btn.grid_forget()
-        self.action_banner.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 4))
 
     def _copy_field(self, field_key: str) -> None:
         if not self.selected_item:

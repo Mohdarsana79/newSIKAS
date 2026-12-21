@@ -731,7 +731,7 @@ export default function ArkasConfigModal({
                                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
                             }`}
                         >
-                            <span>3. Auto-Fill RKAS</span>
+                            <span>3. Auto-Fill RKAS &amp; BKU</span>
                         </button>
                     </div>
 
@@ -781,10 +781,10 @@ export default function ArkasConfigModal({
                         <div className="space-y-4">
                             <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/70 px-4 py-3 text-[11px] dark:border-indigo-500/20 dark:bg-indigo-500/10">
                                 <p className="font-extrabold text-indigo-800 dark:text-indigo-200">
-                                    Auto-Fill RKAS &amp; BKU ke ARKAS 4.3.3 (Desktop Helper v2.0)
+                                    Auto-Fill RKAS &amp; BKU ke ARKAS 4.3.3 (Desktop Helper v2.1)
                                 </p>
                                 <p className="mt-1 text-[10px] font-medium leading-relaxed text-indigo-700/90 dark:text-indigo-200/80">
-                                    Mengisi form RKAS (Awal, Perubahan &amp; Pergeseran) serta BKU / Penatausahaan (Tambah Pembelanjaan + checklist Tarik/Setor/Lapor Pajak untuk 4 varian BOSP) langsung melalui frontend <strong>ARKAS 4.3.3</strong> tanpa menyentuh <code className="font-bold">arkas.db</code> dan <strong>tidak pernah menekan Simpan otomatis</strong>. Bekerja untuk SIKAS Lokal maupun Online.
+                                    Mengisi form RKAS (Awal, Perubahan &amp; Pergeseran), BKU Belanja (3 langkah, perorangan/toko, nomor telepon, multi-item &amp; multi-kegiatan), serta Auto-Fill <strong>Lapor Pajak</strong> lintas bulan &amp; multi-NTPN langsung melalui frontend <strong>ARKAS 4.3.3</strong> tanpa menyentuh <code className="font-bold">arkas.db</code> dan <strong>tidak pernah menekan Simpan otomatis</strong>. Bekerja untuk SIKAS Lokal maupun Online.
                                 </p>
                             </div>
 

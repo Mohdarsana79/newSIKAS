@@ -218,6 +218,7 @@ class ArkasUiaBase:
         selector_key: str,
         occurrence_index: int = 0,
         include_offscreen: bool = False,
+        extra_template_vars: dict[str, Any] | None = None,
     ) -> list[Any]:
         selectors = self.profile.get("selectors") or {}
         spec = selectors.get(selector_key)
@@ -234,9 +235,13 @@ class ArkasUiaBase:
         nodes = self._walk_controls(root, include_offscreen=include_offscreen)
         matches: list[Any] = []
 
-        # 1. Template AutomationId dengan {index}, mis. "anggaran_bulan.0.jumlah"
+        # 1. Template AutomationId dengan {index} (dan opsional {keg_index}, default 0), mis. "kegiatanList.0.uraianList.1.jumlah"
         if automation_id_template:
             target_aid = automation_id_template.replace("{index}", str(occurrence_index))
+            if extra_template_vars:
+                for var_name, var_val in extra_template_vars.items():
+                    target_aid = target_aid.replace("{" + str(var_name) + "}", str(var_val))
+            target_aid = target_aid.replace("{keg_index}", "0")
             for node in nodes:
                 try:
                     if str(getattr(node, "AutomationId", "") or "").strip() == target_aid:
@@ -304,6 +309,7 @@ class ArkasUiaBase:
         selector_key: str,
         occurrence_index: int = 0,
         include_offscreen: bool = False,
+        extra_template_vars: dict[str, Any] | None = None,
     ) -> Any:
         selectors = self.profile.get("selectors") or {}
         spec = selectors.get(selector_key)
@@ -318,6 +324,7 @@ class ArkasUiaBase:
             selector_key,
             occurrence_index=occurrence_index,
             include_offscreen=include_offscreen,
+            extra_template_vars=extra_template_vars,
         )
         resolved_index = 0 if (automation_id_template and matches) else occurrence_index
 
@@ -415,6 +422,7 @@ class ArkasUiaBase:
         hwnd: int,
         occurrence_index: int = 0,
         include_offscreen: bool = True,
+        extra_template_vars: dict[str, Any] | None = None,
     ) -> Any:
         """Menunggu input yang awalnya disabled di ARKAS 4.3.3 sampai aktif setelah dropdown sebelumnya dipilih."""
         timeout = self._timing_sec("wait_enabled", 3000)
@@ -431,6 +439,7 @@ class ArkasUiaBase:
                     selector_key,
                     occurrence_index=occurrence_index,
                     include_offscreen=include_offscreen,
+                    extra_template_vars=extra_template_vars,
                 )
                 last_control = control
                 if bool(getattr(control, "IsEnabled", True)):

@@ -6,7 +6,7 @@ from ui_app import HelperApp
 
 def test_no_float_font_sizes_in_ui_app() -> None:
     base_dir = Path(__file__).resolve().parent.parent
-    for fname in ("ui_app.py", "bku_panel.py", "table_widget.py"):
+    for fname in ("ui_app.py", "bku_panel.py", "table_widget.py", "panel_shared.py"):
         source = (base_dir / fname).read_text(encoding="utf-8")
         floats = re.findall(r"CTkFont\([^)]*size\s*=\s*\d+\.\d+", source)
         assert floats == [], f"Ditemukan ukuran font float pada CTkFont di {fname}: {floats}"
