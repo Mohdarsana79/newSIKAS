@@ -7,6 +7,7 @@ import SecondaryButton from '@/Components/SecondaryButton';
 import { SharedArkasStatus } from '@/types';
 
 type ArkasMode = 'local' | 'online';
+type ArkasConfigTab = ArkasMode | 'helper';
 type ArkasSource = SharedArkasStatus['source'];
 
 interface LastUploadMeta {
@@ -21,9 +22,17 @@ interface LastUploadMeta {
 
 interface AgentMeta {
     has_token: boolean;
+    has_helper_token: boolean;
     has_pin: boolean;
     token_created_at: string | null;
+    helper_token_created_at: string | null;
     pin_updated_at: string | null;
+}
+
+interface HelperMeta {
+    binary_exists: boolean;
+    binary_size: string | null;
+    binary_updated_at: string | null;
 }
 
 interface ArkasMetaState {
@@ -36,6 +45,7 @@ interface ArkasMetaState {
     uploaded_size: string | null;
     last_upload: LastUploadMeta | null;
     agent: AgentMeta;
+    helper: HelperMeta;
     max_upload_mb: number;
     chunk_size_mb: number;
 }
@@ -58,9 +68,16 @@ const DEFAULT_META: ArkasMetaState = {
     last_upload: null,
     agent: {
         has_token: false,
+        has_helper_token: false,
         has_pin: false,
         token_created_at: null,
+        helper_token_created_at: null,
         pin_updated_at: null,
+    },
+    helper: {
+        binary_exists: false,
+        binary_size: null,
+        binary_updated_at: null,
     },
     max_upload_mb: 500,
     chunk_size_mb: 2,
@@ -143,7 +160,7 @@ export default function ArkasConfigModal({
     canWrite,
     onStatusChange,
 }: ArkasConfigModalProps) {
-    const [activeTab, setActiveTab] = useState<ArkasMode>('local');
+    const [activeTab, setActiveTab] = useState<ArkasConfigTab>('local');
     const [arkasPath, setArkasPath] = useState('');
     const [meta, setMeta] = useState<ArkasMetaState>(DEFAULT_META);
     const [isLoadingMeta, setIsLoadingMeta] = useState(false);
@@ -162,11 +179,23 @@ export default function ArkasConfigModal({
     const [isSavingPin, setIsSavingPin] = useState(false);
     const [isDownloadingAgent, setIsDownloadingAgent] = useState(false);
     const [isRevokingToken, setIsRevokingToken] = useState(false);
+    const [isDownloadingHelperExe, setIsDownloadingHelperExe] = useState(false);
+    const [isDownloadingHelperConfig, setIsDownloadingHelperConfig] = useState(false);
+    const [isRevokingHelperToken, setIsRevokingHelperToken] = useState(false);
 
     const [errorMsg, setErrorMsg] = useState('');
     const [feedbackMsg, setFeedbackMsg] = useState('');
 
-    const isBusy = isSaving || isUploading || isSwitchingMode || isSavingPin || isDownloadingAgent || isRevokingToken;
+    const isBusy =
+        isSaving ||
+        isUploading ||
+        isSwitchingMode ||
+        isSavingPin ||
+        isDownloadingAgent ||
+        isRevokingToken ||
+        isDownloadingHelperExe ||
+        isDownloadingHelperConfig ||
+        isRevokingHelperToken;
 
     const fetchInfo = async (syncTab = false) => {
         setIsLoadingMeta(true);
@@ -184,9 +213,16 @@ export default function ArkasConfigModal({
                 last_upload: res.data.last_upload || null,
                 agent: {
                     has_token: Boolean(res.data.agent?.has_token),
+                    has_helper_token: Boolean(res.data.agent?.has_helper_token),
                     has_pin: Boolean(res.data.agent?.has_pin),
                     token_created_at: res.data.agent?.token_created_at || null,
+                    helper_token_created_at: res.data.agent?.helper_token_created_at || null,
                     pin_updated_at: res.data.agent?.pin_updated_at || null,
+                },
+                helper: {
+                    binary_exists: Boolean(res.data.helper?.binary_exists),
+                    binary_size: res.data.helper?.binary_size || null,
+                    binary_updated_at: res.data.helper?.binary_updated_at || null,
                 },
                 max_upload_mb: Number(res.data.max_upload_mb || 500),
                 chunk_size_mb: Number(res.data.chunk_size_mb || 2),
@@ -460,6 +496,100 @@ export default function ArkasConfigModal({
         }
     };
 
+    const handleDownloadHelperExe = async () => {
+        setIsDownloadingHelperExe(true);
+        setErrorMsg('');
+        setFeedbackMsg('');
+        try {
+            const res = await axios.get(route('arkas-tools.helper-download-exe'), {
+                responseType: 'blob',
+            });
+            const blob = new Blob([res.data], { type: 'application/octet-stream' });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', 'SIKAS-ARKAS-Helper.exe');
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+            setFeedbackMsg('SIKAS-ARKAS-Helper.exe berhasil diunduh.');
+        } catch (err) {
+            if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+                try {
+                    const text = await err.response.data.text();
+                    const parsed = JSON.parse(text) as { message?: string };
+                    if (parsed.message) {
+                        setErrorMsg(`HTTP ${err.response.status}: ${parsed.message}`);
+                        return;
+                    }
+                } catch {
+                    // fallback to standard decoder
+                }
+            }
+            setErrorMsg(decodeAxiosError(err, 'Gagal mengunduh SIKAS-ARKAS-Helper.exe.'));
+        } finally {
+            setIsDownloadingHelperExe(false);
+        }
+    };
+
+    const handleDownloadHelperConfig = async () => {
+        setIsDownloadingHelperConfig(true);
+        setErrorMsg('');
+        setFeedbackMsg('');
+        try {
+            const res = await axios.post(
+                route('arkas-tools.helper-download-config'),
+                {},
+                { responseType: 'blob' },
+            );
+            const blob = new Blob([res.data], { type: 'application/json' });
+            const url = window.URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', 'sikas-helper.json');
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            window.URL.revokeObjectURL(url);
+            await fetchInfo(false);
+            setFeedbackMsg(
+                'Token Helper baru dibuat & sikas-helper.json berhasil diunduh (tanpa memutus file .bat Agent Sync).',
+            );
+        } catch (err) {
+            if (axios.isAxiosError(err) && err.response?.data instanceof Blob) {
+                try {
+                    const text = await err.response.data.text();
+                    const parsed = JSON.parse(text) as { message?: string };
+                    if (parsed.message) {
+                        setErrorMsg(`HTTP ${err.response.status}: ${parsed.message}`);
+                        return;
+                    }
+                } catch {
+                    // fallback to standard decoder
+                }
+            }
+            setErrorMsg(decodeAxiosError(err, 'Gagal mengunduh konfigurasi sikas-helper.json.'));
+        } finally {
+            setIsDownloadingHelperConfig(false);
+        }
+    };
+
+    const handleRevokeHelperToken = async () => {
+        setIsRevokingHelperToken(true);
+        setErrorMsg('');
+        setFeedbackMsg('');
+        try {
+            const res = await axios.delete(route('arkas-tools.helper-revoke'));
+            await fetchInfo(false);
+            setFeedbackMsg(res.data.message || 'Token ARKAS Auto-Fill Helper berhasil dicabut.');
+        } catch (err) {
+            setErrorMsg(decodeAxiosError(err, 'Gagal mencabut token Helper.'));
+        } finally {
+            setIsRevokingHelperToken(false);
+        }
+    };
+
     const sourceLabel: Record<ArkasSource, string> = {
         manual: 'Path Manual Server',
         uploaded: 'File Unggahan Server (VPS)',
@@ -527,8 +657,8 @@ export default function ArkasConfigModal({
                         </span>
                     </div>
 
-                    {/* 2 Tab Switcher */}
-                    <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100/80 p-1.5 dark:bg-white/[0.04]">
+                    {/* 3 Tab Switcher */}
+                    <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-slate-100/80 p-1.5 dark:bg-white/[0.04]">
                         <button
                             type="button"
                             onClick={() => {
@@ -537,7 +667,7 @@ export default function ArkasConfigModal({
                                 setFeedbackMsg('');
                             }}
                             disabled={isBusy}
-                            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-[11.5px] font-bold transition ${
+                            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-bold transition ${
                                 activeTab === 'local'
                                     ? 'bg-white text-slate-900 shadow-sm dark:bg-[#252438] dark:text-white'
                                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
@@ -545,7 +675,7 @@ export default function ArkasConfigModal({
                         >
                             <span>1. Mode PC Lokal</span>
                             {meta.active_mode === 'local' && (
-                                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-600 dark:text-emerald-300">
+                                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[8.5px] font-extrabold text-emerald-600 dark:text-emerald-300">
                                     AKTIF
                                 </span>
                             )}
@@ -558,18 +688,34 @@ export default function ArkasConfigModal({
                                 setFeedbackMsg('');
                             }}
                             disabled={isBusy}
-                            className={`flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-[11.5px] font-bold transition ${
+                            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-bold transition ${
                                 activeTab === 'online'
                                     ? 'bg-white text-slate-900 shadow-sm dark:bg-[#252438] dark:text-white'
                                     : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
                             }`}
                         >
-                            <span>2. Mode Online / VPS</span>
+                            <span>2. Online / VPS</span>
                             {meta.active_mode === 'online' && (
-                                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-600 dark:text-emerald-300">
+                                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[8.5px] font-extrabold text-emerald-600 dark:text-emerald-300">
                                     AKTIF
                                 </span>
                             )}
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setActiveTab('helper');
+                                setErrorMsg('');
+                                setFeedbackMsg('');
+                            }}
+                            disabled={isBusy}
+                            className={`flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-bold transition ${
+                                activeTab === 'helper'
+                                    ? 'bg-white text-slate-900 shadow-sm dark:bg-[#252438] dark:text-white'
+                                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white'
+                            }`}
+                        >
+                            <span>3. Auto-Fill RKAS</span>
                         </button>
                     </div>
 
@@ -612,6 +758,145 @@ export default function ArkasConfigModal({
                                 <PrimaryButton type="button" onClick={handleSaveLocalPath} disabled={isBusy}>
                                     {isSaving ? 'Menyimpan...' : 'Aktifkan Mode PC Lokal & Simpan Path'}
                                 </PrimaryButton>
+                            </div>
+                        </div>
+                    ) : activeTab === 'helper' ? (
+                        /* ================= TAB 3: AUTO-FILL RKAS KE ARKAS 4 ================= */
+                        <div className="space-y-4">
+                            <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/70 px-4 py-3 text-[11px] dark:border-indigo-500/20 dark:bg-indigo-500/10">
+                                <p className="font-extrabold text-indigo-800 dark:text-indigo-200">
+                                    Auto-Fill RKAS ke ARKAS 4.3.3 (Desktop Helper)
+                                </p>
+                                <p className="mt-1 text-[10px] font-medium leading-relaxed text-indigo-700/90 dark:text-indigo-200/80">
+                                    Mengisi form RKAS (Awal, Perubahan &amp; Pergeseran untuk 4 varian BOSP) langsung melalui antarmuka frontend <strong>ARKAS 4.3.3</strong> tanpa menyentuh <code className="font-bold">arkas.db</code> dan <strong>tidak pernah menekan Simpan otomatis</strong>. Bekerja untuk SIKAS Lokal maupun Online.
+                                </p>
+                            </div>
+
+                            {/* Step 1: PIN */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white/70 p-4 dark:border-white/10 dark:bg-white/[0.02]">
+                                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_auto]">
+                                    <div>
+                                        <label className="mb-1 block text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">
+                                            1. PIN Sinkronisasi (4–6 Digit Angka)
+                                            {meta.agent.has_pin && (
+                                                <span className="ml-2 font-bold normal-case text-emerald-600 dark:text-emerald-400">
+                                                    • Sudah diatur ({meta.agent.pin_updated_at})
+                                                </span>
+                                            )}
+                                        </label>
+                                        <TextInput
+                                            type="password"
+                                            inputMode="numeric"
+                                            maxLength={6}
+                                            className="w-full"
+                                            placeholder={
+                                                meta.agent.has_pin
+                                                    ? 'Isi PIN baru jika ingin mengubah (4-6 digit)'
+                                                    : 'Contoh: 123456'
+                                            }
+                                            value={agentPin}
+                                            onChange={(e) => setAgentPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                                            disabled={isBusy}
+                                        />
+                                    </div>
+                                    <div className="flex items-end">
+                                        <SecondaryButton
+                                            type="button"
+                                            onClick={handleSaveAgentPin}
+                                            disabled={agentPin.length < 4 || isBusy}
+                                            className="w-full justify-center sm:w-auto"
+                                        >
+                                            {isSavingPin ? 'Menyimpan...' : meta.agent.has_pin ? 'Ubah PIN' : 'Simpan PIN'}
+                                        </SecondaryButton>
+                                    </div>
+                                </div>
+                                <p className="mt-1.5 text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
+                                    PIN sama dengan Agent Sync dan tidak pernah disimpan di dalam file <code className="font-bold">sikas-helper.json</code>.
+                                </p>
+                            </div>
+
+                            {/* Step 2: Download .exe & sikas-helper.json */}
+                            <div className="rounded-2xl border border-slate-200/80 bg-white/70 p-4 dark:border-white/10 dark:bg-white/[0.02]">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                    <div>
+                                        <p className="text-[11.5px] font-extrabold text-slate-800 dark:text-slate-100">
+                                            2. Unduh Aplikasi Helper &amp; Konfigurasi
+                                        </p>
+                                        <p className="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">
+                                            Token Helper terpisah dari token <code className="font-bold">.bat</code> Agent Sync sehingga keduanya bisa aktif bersamaan.
+                                        </p>
+                                    </div>
+                                    <span
+                                        className={`rounded-full px-2 py-0.5 text-[9.5px] font-bold ${
+                                            meta.agent.has_helper_token
+                                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                                : 'bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-400'
+                                        }`}
+                                    >
+                                        {meta.agent.has_helper_token ? 'Token Helper Aktif' : 'Belum Ada Token Helper'}
+                                    </span>
+                                </div>
+
+                                <div className="mt-3 flex flex-wrap items-center gap-2">
+                                    <SecondaryButton
+                                        type="button"
+                                        onClick={handleDownloadHelperExe}
+                                        disabled={!meta.helper.binary_exists || isBusy}
+                                    >
+                                        {isDownloadingHelperExe
+                                            ? 'Mengunduh...'
+                                            : meta.helper.binary_exists
+                                              ? `Unduh SIKAS-ARKAS-Helper.exe (${meta.helper.binary_size})`
+                                              : 'SIKAS-ARKAS-Helper.exe (Belum Tersedia)'}
+                                    </SecondaryButton>
+
+                                    <PrimaryButton
+                                        type="button"
+                                        onClick={handleDownloadHelperConfig}
+                                        disabled={!meta.agent.has_pin || isBusy}
+                                    >
+                                        {isDownloadingHelperConfig
+                                            ? 'Membuat Config...'
+                                            : meta.agent.has_helper_token
+                                              ? 'Reset Token & Unduh sikas-helper.json'
+                                              : 'Unduh sikas-helper.json'}
+                                    </PrimaryButton>
+
+                                    {meta.agent.has_helper_token && (
+                                        <SecondaryButton
+                                            type="button"
+                                            onClick={handleRevokeHelperToken}
+                                            disabled={isBusy}
+                                            className="!text-rose-600 dark:!text-rose-300"
+                                        >
+                                            {isRevokingHelperToken ? 'Mencabut...' : 'Cabut Token Helper'}
+                                        </SecondaryButton>
+                                    )}
+                                </div>
+
+                                {!meta.helper.binary_exists && (
+                                    <p className="mt-2 rounded-lg border border-amber-200/70 bg-amber-50/70 px-2.5 py-1.5 text-[9.5px] font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
+                                        Binary <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> belum dibuild/diletakkan di server. Setelah Fase Build selesai, tombol unduh akan aktif otomatis.
+                                    </p>
+                                )}
+
+                                {meta.agent.helper_token_created_at && (
+                                    <p className="mt-2 text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
+                                        Token Helper dibuat: {meta.agent.helper_token_created_at}
+                                    </p>
+                                )}
+                            </div>
+
+                            {/* Step 3: Panduan singkat */}
+                            <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 dark:border-white/10 dark:bg-white/[0.02]">
+                                <p className="text-[11px] font-extrabold text-slate-800 dark:text-slate-100">
+                                    3. Cara Penggunaan Singkat
+                                </p>
+                                <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[10px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
+                                    <li>Simpan <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> dan <code className="font-bold">sikas-helper.json</code> di satu folder yang sama.</li>
+                                    <li>Jalankan Helper → URL &amp; Token otomatis terisi → ketik PIN lalu klik <strong>Hubungkan</strong>.</li>
+                                    <li>Buka form Tambah/Ubah Kegiatan di ARKAS 4, pilih item di Helper, klik <strong>Isi Form ARKAS</strong>, periksa hasilnya lalu klik <strong>Simpan</strong> sendiri di ARKAS.</li>
+                                </ol>
                             </div>
                         </div>
                     ) : (

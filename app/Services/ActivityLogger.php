@@ -753,6 +753,9 @@ class ActivityLogger
             'arkas-tools.agent-pin' => 'Memperbarui PIN Sinkronisasi Agent ARKAS',
             'arkas-tools.agent-download' => 'Membuat token baru & mengunduh Agent Sync ARKAS (.bat)',
             'arkas-tools.agent-revoke' => 'Mencabut akses token Agent Sync ARKAS',
+            'arkas-tools.helper-download-exe' => 'Mengunduh aplikasi ARKAS Auto-Fill Helper (.exe)',
+            'arkas-tools.helper-download-config' => 'Membuat token baru & mengunduh konfigurasi Helper (sikas-helper.json)',
+            'arkas-tools.helper-revoke' => 'Mencabut akses token ARKAS Auto-Fill Helper',
         ];
 
         if (isset($exactMap[$normalizedRoute])) {

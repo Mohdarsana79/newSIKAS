@@ -442,6 +442,9 @@ class PermissionCatalog
             'arkas-tools.agent-pin',
             'arkas-tools.agent-download',
             'arkas-tools.agent-revoke',
+            'arkas-tools.helper-download-exe',
+            'arkas-tools.helper-download-config',
+            'arkas-tools.helper-revoke',
         ], true)) {
             return ['module' => 'path_arkas', 'level' => self::LEVEL_WRITE];
         }

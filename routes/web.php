@@ -4,6 +4,7 @@ use App\Config\VariantConfig;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AiCopilotTtsController;
 use App\Http\Controllers\ArkasAgentController;
+use App\Http\Controllers\ArkasRkasAutofillController;
 use App\Http\Controllers\BapController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
@@ -128,6 +129,12 @@ Route::prefix('arkas-agent')
         Route::post('/upload/init', [ArkasAgentController::class, 'uploadInit'])->name('upload-init');
         Route::post('/upload/chunk', [ArkasAgentController::class, 'uploadChunk'])->name('upload-chunk');
         Route::post('/upload/finalize', [ArkasAgentController::class, 'uploadFinalize'])->name('upload-finalize');
+
+        // Auto-Fill RKAS helper endpoints (SIKAS -> ARKAS 4 UI Automation)
+        Route::get('/rkas/options', [ArkasRkasAutofillController::class, 'options'])->name('rkas-options');
+        Route::get('/rkas/queue', [ArkasRkasAutofillController::class, 'queue'])->name('rkas-queue');
+        Route::post('/rkas/progress', [ArkasRkasAutofillController::class, 'progress'])->name('rkas-progress');
+        Route::get('/rkas/profile', [ArkasRkasAutofillController::class, 'profile'])->name('rkas-profile');
     });
 
 Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['auth', 'verified'])->name('dashboard');

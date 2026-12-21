@@ -29,4 +29,8 @@ return [
     'chunk_size_mb' => (int) env('ARKAS_CHUNK_SIZE_MB', 2),
 
     'chunk_ttl_seconds' => (int) env('ARKAS_CHUNK_TTL_SECONDS', 7200),
+
+    'helper_binary_path' => env('ARKAS_HELPER_BINARY_PATH', storage_path('app/arkas_helper/SIKAS-ARKAS-Helper.exe')),
+
+    'helper_profile_path' => env('ARKAS_HELPER_PROFILE_PATH', storage_path('app/arkas_helper/profiles/arkas-4.3.3.json')),
 ];

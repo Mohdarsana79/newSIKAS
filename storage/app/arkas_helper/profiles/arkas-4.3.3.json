@@ -1,0 +1,80 @@
+{
+  "profile_version": "1.3.0",
+  "arkas_version": "4.3.3",
+  "updated_at": "2026-12-21",
+  "window": {
+    "title_contains": ["ARKAS"],
+    "process_name_contains": ["arkas_desktop"],
+    "exclude_process_contains": ["sikas", "helper"]
+  },
+  "dialog_root": {
+    "automation_id": "dialog-content",
+    "fallback_automation_id": "dialog-description"
+  },
+  "form_guard": {
+    "expected_labels": ["Kegiatan", "Rekening Belanja", "Uraian", "Dianggarkan untuk Bulan"],
+    "expected_automation_ids": ["harga_satuan"]
+  },
+  "forbidden_button_labels": [
+    "button-submit",
+    "Simpan",
+    "Masukkan ke Anggaran",
+    "Hapus",
+    "Ya, Hapus"
+  ],
+  "selectors": {
+    "kegiatan_input": {
+      "control_type": "EditControl",
+      "name_contains": ["Apa kegiatan yang ingin Anda anggarkan"]
+    },
+    "rekening_input": {
+      "control_type": "EditControl",
+      "name_contains": ["Apa jenis rekening belanja"]
+    },
+    "uraian_input": {
+      "control_type": "EditControl",
+      "automation_id": "uraian",
+      "name_contains": ["Apa detail barang atau jasanya", "uraian"],
+      "strategy": "label_sibling"
+    },
+    "harga_satuan_input": {
+      "control_type": "EditControl",
+      "automation_id": "harga_satuan"
+    },
+    "tambah_bulan_button": {
+      "control_type": "TextControl",
+      "name_contains": ["Tambah Bulan"],
+      "click_parent_if_text": true
+    },
+    "bulan_select": {
+      "control_type": "ButtonControl",
+      "automation_id_prefix": "headlessui-listbox-button-"
+    },
+    "jumlah_input": {
+      "control_type": "EditControl",
+      "automation_id_template": "anggaran_bulan.{index}.jumlah"
+    },
+    "satuan_input": {
+      "control_type": "EditControl",
+      "automation_id_template": "anggaran_bulan.{index}.satuan"
+    }
+  },
+  "timings_ms": {
+    "normal": {
+      "after_focus": 120,
+      "after_type": 300,
+      "dropdown_wait": 2500,
+      "wait_enabled": 3000,
+      "poll_interval": 150,
+      "after_select": 300
+    },
+    "slow": {
+      "after_focus": 250,
+      "after_type": 500,
+      "dropdown_wait": 5000,
+      "wait_enabled": 6000,
+      "poll_interval": 250,
+      "after_select": 500
+    }
+  }
+}

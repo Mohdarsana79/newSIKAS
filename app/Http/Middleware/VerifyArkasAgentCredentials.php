@@ -37,7 +37,7 @@ class VerifyArkasAgentCredentials
             ], 429);
         }
 
-        if (! $this->stateStore->hasAgentToken() || ! $this->stateStore->hasAgentPin()) {
+        if (! $this->stateStore->hasAnyAgentToken() || ! $this->stateStore->hasAgentPin()) {
             return response()->json([
                 'status' => 'error',
                 'message' => 'Akses Agent Sync belum diaktifkan atau token telah dicabut di server SIKAS.',

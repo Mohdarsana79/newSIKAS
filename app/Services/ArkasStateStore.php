@@ -124,12 +124,59 @@ class ArkasStateStore
         $this->writeAtomically($state);
     }
 
+    /**
+     * Generate a fresh 64-character hex token specifically for the ARKAS Auto-Fill Helper,
+     * keeping the Agent Sync (.bat) token independent.
+     */
+    public function rotateHelperToken(): string
+    {
+        $plainToken = bin2hex(random_bytes(32));
+        $state = $this->read();
+        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
+
+        $agent['helper_token_hash'] = hash('sha256', $plainToken);
+        $agent['helper_token_created_at'] = Carbon::now()->toIso8601String();
+        $state['agent'] = $agent;
+
+        $this->writeAtomically($state);
+
+        return $plainToken;
+    }
+
+    /**
+     * Immediately revoke the active Auto-Fill Helper token without affecting the Agent Sync (.bat) token.
+     */
+    public function revokeHelperToken(): void
+    {
+        $state = $this->read();
+        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
+
+        $agent['helper_token_hash'] = null;
+        $agent['helper_token_created_at'] = null;
+        $state['agent'] = $agent;
+
+        $this->writeAtomically($state);
+    }
+
     public function hasAgentToken(): bool
     {
         $state = $this->read();
         $hash = $state['agent']['token_hash'] ?? null;
 
         return is_string($hash) && strlen($hash) === 64;
+    }
+
+    public function hasHelperToken(): bool
+    {
+        $state = $this->read();
+        $hash = $state['agent']['helper_token_hash'] ?? null;
+
+        return is_string($hash) && strlen($hash) === 64;
+    }
+
+    public function hasAnyAgentToken(): bool
+    {
+        return $this->hasAgentToken() || $this->hasHelperToken();
     }
 
     public function hasAgentPin(): bool
@@ -141,7 +188,7 @@ class ArkasStateStore
     }
 
     /**
-     * Verify both Sync Token and PIN in constant time.
+     * Verify either Agent Sync token or Auto-Fill Helper token together with the PIN in constant time.
      */
     public function verifyAgentCredentials(string $plainToken, string $plainPin): bool
     {
@@ -151,14 +198,18 @@ class ArkasStateStore
 
         $state = $this->read();
         $storedTokenHash = $state['agent']['token_hash'] ?? null;
+        $storedHelperTokenHash = $state['agent']['helper_token_hash'] ?? null;
         $storedPinHash = $state['agent']['pin_hash'] ?? null;
 
-        if (! is_string($storedTokenHash) || $storedTokenHash === '' || ! is_string($storedPinHash) || $storedPinHash === '') {
+        if (! is_string($storedPinHash) || $storedPinHash === '') {
             return false;
         }
 
         $incomingHash = hash('sha256', $plainToken);
-        if (! hash_equals($storedTokenHash, $incomingHash)) {
+        $matchesAgent = is_string($storedTokenHash) && strlen($storedTokenHash) === 64 && hash_equals($storedTokenHash, $incomingHash);
+        $matchesHelper = is_string($storedHelperTokenHash) && strlen($storedHelperTokenHash) === 64 && hash_equals($storedHelperTokenHash, $incomingHash);
+
+        if (! $matchesAgent && ! $matchesHelper) {
             return false;
         }
 
@@ -168,7 +219,7 @@ class ArkasStateStore
     /**
      * Safe metadata summary for UI (never exposes hashes or secrets).
      *
-     * @return array{has_token: bool, has_pin: bool, token_created_at: string|null, pin_updated_at: string|null}
+     * @return array{has_token: bool, has_helper_token: bool, has_pin: bool, token_created_at: string|null, helper_token_created_at: string|null, pin_updated_at: string|null}
      */
     public function getAgentSummary(): array
     {
@@ -177,8 +228,10 @@ class ArkasStateStore
 
         return [
             'has_token' => $this->hasAgentToken(),
+            'has_helper_token' => $this->hasHelperToken(),
             'has_pin' => $this->hasAgentPin(),
             'token_created_at' => $this->formatIsoDate($agent['token_created_at'] ?? null),
+            'helper_token_created_at' => $this->formatIsoDate($agent['helper_token_created_at'] ?? null),
             'pin_updated_at' => $this->formatIsoDate($agent['pin_updated_at'] ?? null),
         ];
     }

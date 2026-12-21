@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ArkasSettingController extends Controller
 {
@@ -29,6 +30,8 @@ class ArkasSettingController extends Controller
         $uploadedPath = $arkasEngine->getUploadedDbPath();
         $meta = $this->uploadedFileMetadata($uploadedPath);
         $lastUpload = $stateStore->getLastUpload();
+        $helperBinaryPath = (string) config('arkas.helper_binary_path', storage_path('app/arkas_helper/SIKAS-ARKAS-Helper.exe'));
+        $helperMeta = $this->helperBinaryMetadata($helperBinaryPath);
 
         return response()->json([
             'path' => (string) config('arkas.db_path', ''),
@@ -41,6 +44,7 @@ class ArkasSettingController extends Controller
             'uploaded_size' => $meta['uploaded_size'],
             'last_upload' => $meta['exists'] ? $lastUpload : null,
             'agent' => $stateStore->getAgentSummary(),
+            'helper' => $helperMeta,
             'max_upload_mb' => $chunkService->getMaxUploadMb(),
             'chunk_size_mb' => $chunkService->getChunkSizeMb(),
         ]);
@@ -370,6 +374,68 @@ class ArkasSettingController extends Controller
     }
 
     /**
+     * Mengunduh file portable SIKAS-ARKAS-Helper.exe jika tersedia di server.
+     */
+    public function downloadHelperExe(): BinaryFileResponse|JsonResponse
+    {
+        $binaryPath = (string) config('arkas.helper_binary_path', storage_path('app/arkas_helper/SIKAS-ARKAS-Helper.exe'));
+
+        if ($binaryPath === '' || ! is_file($binaryPath)) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'File SIKAS-ARKAS-Helper.exe belum tersedia di server. Silakan bangun atau unggah binary helper terlebih dahulu.',
+            ], 404);
+        }
+
+        return response()->download($binaryPath, 'SIKAS-ARKAS-Helper.exe', [
+            'Content-Type' => 'application/octet-stream',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    /**
+     * Menghasilkan token Helper independen (tidak mematikan .bat Agent Sync) dan mengunduh sikas-helper.json tanpa PIN.
+     */
+    public function downloadHelperConfig(Request $request, ArkasStateStore $stateStore): Response|JsonResponse
+    {
+        if (! $stateStore->hasAgentPin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Atur PIN Sinkronisasi (4-6 digit) terlebih dahulu sebelum mengunduh konfigurasi Helper.',
+            ], 422);
+        }
+
+        $plainToken = $stateStore->rotateHelperToken();
+        $payload = [
+            'server_url' => rtrim($request->getSchemeAndHttpHost(), '/'),
+            'sync_token' => $plainToken,
+            'generated_at' => Carbon::now()->toIso8601String(),
+        ];
+
+        $json = (string) json_encode($payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+
+        return response($json, 200, [
+            'Content-Type' => 'application/json; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="sikas-helper.json"',
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    /**
+     * Mencabut token Auto-Fill Helper secara independen tanpa mematikan file .bat Agent Sync.
+     */
+    public function revokeHelperToken(ArkasStateStore $stateStore): JsonResponse
+    {
+        $stateStore->revokeHelperToken();
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Token ARKAS Auto-Fill Helper berhasil dicabut. File sikas-helper.json sebelumnya tidak lagi berlaku.',
+            'agent' => $stateStore->getAgentSummary(),
+        ]);
+    }
+
+    /**
      * Helper untuk memperbarui nilai di file .env secara aman.
      */
     protected function updateDotEnv(string $key, string $value): void
@@ -425,6 +491,28 @@ class ArkasSettingController extends Controller
             'exists' => true,
             'uploaded_at' => Carbon::createFromTimestamp((int) filemtime($path))->format('d M Y, H:i'),
             'uploaded_size' => $this->formatBytes((int) filesize($path)),
+        ];
+    }
+
+    /**
+     * Collect formatted metadata for the portable SIKAS-ARKAS-Helper.exe binary.
+     *
+     * @return array{binary_exists: bool, binary_size: string|null, binary_updated_at: string|null}
+     */
+    protected function helperBinaryMetadata(string $path): array
+    {
+        if ($path === '' || ! is_file($path)) {
+            return [
+                'binary_exists' => false,
+                'binary_size' => null,
+                'binary_updated_at' => null,
+            ];
+        }
+
+        return [
+            'binary_exists' => true,
+            'binary_size' => $this->formatBytes((int) filesize($path)),
+            'binary_updated_at' => Carbon::createFromTimestamp((int) filemtime($path))->format('d M Y, H:i'),
         ];
     }
 

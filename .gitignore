@@ -44,3 +44,11 @@ setup_db.sql
 panduan-*.txt
 __pycache__/
 *.pyc
+
+# SIKAS ARKAS Auto-Fill Helper
+tools/sikas-arkas-helper/.venv/
+tools/sikas-arkas-helper/build/
+tools/sikas-arkas-helper/dist/
+tools/sikas-arkas-helper/*.spec
+tools/sikas-arkas-helper/sikas-helper.json
+storage/app/arkas_helper/*.exe

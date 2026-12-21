@@ -115,6 +115,9 @@ Route::get('/rkas/{id}/export-alur-kas-pdf', [RkasController::class, 'exportAlur
 Route::get('/rkas/{id}/export-alur-kas-excel', [RkasController::class, 'exportAlurKasExcel'])->name('rkas.export-alur-kas-excel');
 Route::get('/rkas/{id}/export-rp-pdf', [RkasController::class, 'exportRpPdf'])->name('rkas.export-rp-pdf');
 Route::get('/rkas/{id}/export-rp-excel', [RkasController::class, 'exportRpExcel'])->name('rkas.export-rp-excel');
+Route::get('/rkas/{id}/detail-pembayaran', [RkasController::class, 'detailPembayaran'])->name('rkas.detail-pembayaran');
+Route::get('/rkas/{id}/detail-pembayaran/export-pdf', [RkasController::class, 'exportDetailPembayaranPdf'])->name('rkas.detail-pembayaran.export-pdf');
+Route::get('/rkas/{id}/detail-pembayaran/export-excel', [RkasController::class, 'exportDetailPembayaranExcel'])->name('rkas.detail-pembayaran.export-excel');
 
 // RKAS Perubahan
 Route::get('/rkas-perubahan/{id}', [RkasPerubahanController::class, 'index'])->name('rkas-perubahan.index');
@@ -158,6 +161,9 @@ Route::get('/rkas-perubahan/{id}/export-alur-kas-pdf', [RkasPerubahanController:
 Route::get('/rkas-perubahan/{id}/export-alur-kas-excel', [RkasPerubahanController::class, 'exportAlurKasExcel'])->name('rkas-perubahan.export-alur-kas-excel');
 Route::get('/rkas-perubahan/{id}/export-rp-pdf', [RkasPerubahanController::class, 'exportRpPdf'])->name('rkas-perubahan.export-rp-pdf');
 Route::get('/rkas-perubahan/{id}/export-rp-excel', [RkasPerubahanController::class, 'exportRpExcel'])->name('rkas-perubahan.export-rp-excel');
+Route::get('/rkas-perubahan/{id}/detail-pembayaran', [RkasPerubahanController::class, 'detailPembayaran'])->name('rkas-perubahan.detail-pembayaran');
+Route::get('/rkas-perubahan/{id}/detail-pembayaran/export-pdf', [RkasPerubahanController::class, 'exportDetailPembayaranPdf'])->name('rkas-perubahan.detail-pembayaran.export-pdf');
+Route::get('/rkas-perubahan/{id}/detail-pembayaran/export-excel', [RkasPerubahanController::class, 'exportDetailPembayaranExcel'])->name('rkas-perubahan.detail-pembayaran.export-excel');
 
 // Penatausahaan
 Route::prefix('penatausahaan')->name('penatausahaan.')->group(function () {
@@ -227,6 +233,9 @@ Route::delete('/arkas-tools/upload-db', [ArkasSettingController::class, 'removeU
 Route::post('/arkas-tools/agent/pin', [ArkasSettingController::class, 'saveAgentPin'])->name('arkas-tools.agent-pin');
 Route::post('/arkas-tools/agent/download', [ArkasSettingController::class, 'downloadAgentScript'])->name('arkas-tools.agent-download');
 Route::delete('/arkas-tools/agent/token', [ArkasSettingController::class, 'revokeAgentToken'])->name('arkas-tools.agent-revoke');
+Route::get('/arkas-tools/helper/download-exe', [ArkasSettingController::class, 'downloadHelperExe'])->name('arkas-tools.helper-download-exe');
+Route::post('/arkas-tools/helper/download-config', [ArkasSettingController::class, 'downloadHelperConfig'])->name('arkas-tools.helper-download-config');
+Route::delete('/arkas-tools/helper/token', [ArkasSettingController::class, 'revokeHelperToken'])->name('arkas-tools.helper-revoke');
 Route::post('/arkas-tools/ai-diagnose', [ArkasAiDiagnosticController::class, 'diagnoseSystem'])->name('arkas-tools.ai-diagnose');
 Route::post('/arkas-tools/ai-diagnose-context', [ArkasAiDiagnosticController::class, 'diagnoseContext'])->name('arkas-tools.ai-diagnose-context');
 
@@ -324,7 +333,8 @@ Route::put('/bku/{id}', [BukuKasUmumController::class, 'update'])->name('bku.upd
 Route::delete('/bku/{id}', [BukuKasUmumController::class, 'destroy'])->name('bku.destroy');
 Route::post('/bku/tutup', [BukuKasUmumController::class, 'storePenutupan'])->name('bku.tutup');
 Route::post('/bku/reopen', [BukuKasUmumController::class, 'reopen'])->name('bku.reopen');
-Route::post('/bku/lapor-pajak/{id}', [BukuKasUmumController::class, 'laporPajak'])->name('bku.lapor-pajak');
+Route::post('/bku/lapor-pajak/{id}', [BukuKasUmumController::class, 'laporPajak'])->whereNumber('id')->name('bku.lapor-pajak');
+Route::post('/bku/lapor-pajak-daerah/{id}', [BukuKasUmumController::class, 'laporPajakDaerah'])->whereNumber('id')->name('bku.lapor-pajak-daerah');
 Route::post('/bku/destroy-period', [BukuKasUmumController::class, 'destroyPeriod'])->name('bku.destroy-period');
 Route::get('/bku/check-arkas/{penganggaranId}/{bulan}', [BukuKasUmumController::class, 'checkArkasBkuMonthly'])->name('bku.check-arkas');
 Route::post('/bku/pull-arkas/{penganggaranId}/{bulan}', [BukuKasUmumController::class, 'pullArkasBkuMonthly'])->name('bku.pull-arkas');
