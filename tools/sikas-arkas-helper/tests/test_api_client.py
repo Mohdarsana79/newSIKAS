@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
-from api_client import ApiError, SikasApiClient
+from api_client import ApiError, SikasApiClient, exchange_pairing_code
 
 
 def _make_response(status_code: int, json_data: dict | None = None, headers: dict | None = None) -> MagicMock:
@@ -88,3 +88,29 @@ def test_client_bku_endpoints() -> None:
     assert kwargs["url"] == "https://sikas.test/arkas-agent/bku/progress"
     assert kwargs["json"]["bulan"] == 6
     assert kwargs["json"]["status"] == "done"
+
+
+def test_exchange_pairing_code_success_and_errors() -> None:
+    session = MagicMock()
+    session.request.return_value = _make_response(200, {"status": "ok", "sync_token": "tok_paired_64"})
+
+    token = exchange_pairing_code("https://sikas.test/", "482-915", "123456", session=session)
+    assert token == "tok_paired_64"
+    kwargs = session.request.call_args.kwargs
+    assert kwargs["url"] == "https://sikas.test/arkas-agent/helper/pair"
+    assert kwargs["json"] == {"pairing_code": "482915", "pin": "123456"}
+
+    with pytest.raises(ApiError) as bad_len:
+        exchange_pairing_code("https://sikas.test", "123", "123456", session=session)
+    assert "6 digit" in bad_len.value.message
+
+    session.request.return_value = _make_response(401, {"message": "Kode Pairing tidak valid"})
+    with pytest.raises(ApiError) as exc401:
+        exchange_pairing_code("https://sikas.test", "123456", "000000", session=session)
+    assert exc401.value.status_code == 401
+
+    session.request.return_value = _make_response(429, {"message": "Terkunci", "retry_after": 300})
+    with pytest.raises(ApiError) as exc429:
+        exchange_pairing_code("https://sikas.test", "123456", "000000", session=session)
+    assert exc429.value.status_code == 429
+    assert exc429.value.retry_after == 300

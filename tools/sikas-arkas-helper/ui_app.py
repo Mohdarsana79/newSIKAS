@@ -9,10 +9,19 @@ from typing import Any
 
 import customtkinter as ctk
 
-from api_client import ApiError, SikasApiClient
+from api_client import ApiError, SikasApiClient, exchange_pairing_code
 from arkas_uia import ArkasUiaEngine, FillReport
 from bku_panel import BkuPanel
-from config_loader import APP_VERSION, get_asset_path, load_helper_config, load_settings, save_settings
+from config_loader import (
+    APP_VERSION,
+    clear_dpapi_token,
+    get_asset_path,
+    load_dpapi_token,
+    load_helper_config,
+    load_settings,
+    save_dpapi_token,
+    save_settings,
+)
 from matcher import extract_ptk_name_and_id
 from panel_shared import (
     STATUS_BADGE,
@@ -94,6 +103,8 @@ class HelperApp(ctk.CTk):
 
         self.settings = load_settings()
         self.helper_cfg = load_helper_config()
+        self._dpapi_token = load_dpapi_token()
+        self._auth_mode: str = "saved" if (self.helper_cfg.get("sync_token") or self._dpapi_token) else "pairing"
         self._last_detail_width = 0
 
         self.title(f"SIKAS → ARKAS 4 Helper v{APP_VERSION}")
@@ -208,24 +219,23 @@ class HelperApp(ctk.CTk):
 
         ctk.CTkLabel(
             frame,
-            text="Auto-Fill RKAS via Frontend UI Automation\n(Tidak menyentuh arkas.db • Tanpa Auto-Simpan)",
+            text="Auto-Fill RKAS & BKU via Frontend UI Automation\n(Tidak menyentuh arkas.db • Tanpa Auto-Simpan)",
             justify="left",
             text_color="#64748b",
             font=ctk.CTkFont(size=11),
-        ).grid(row=1, column=0, pady=(0, 14), sticky="w")
+        ).grid(row=1, column=0, pady=(0, 12), sticky="w")
 
-        if self.helper_cfg.get("source_path"):
-            ctk.CTkLabel(
-                frame,
-                text="✓ sikas-helper.json terdeteksi — URL & Token terisi otomatis.\nSilakan masukkan PIN Sinkronisasi untuk memulai sesi.",
-                justify="left",
-                fg_color=("#dcfce7", "#064e3b"),
-                text_color=("#166534", "#a7f3d0"),
-                corner_radius=8,
-                padx=10,
-                pady=8,
-                font=ctk.CTkFont(size=11),
-            ).grid(row=2, column=0, sticky="ew", pady=(0, 12))
+        self.saved_badge_lbl = ctk.CTkLabel(
+            frame,
+            text="",
+            justify="left",
+            fg_color=("#dcfce7", "#064e3b"),
+            text_color=("#166534", "#a7f3d0"),
+            corner_radius=8,
+            padx=10,
+            pady=8,
+            font=ctk.CTkFont(size=11),
+        )
 
         ctk.CTkLabel(frame, text="URL Server SIKAS", font=ctk.CTkFont(size=12, weight="bold")).grid(
             row=3, column=0, sticky="w"
@@ -236,21 +246,50 @@ class HelperApp(ctk.CTk):
         if default_url:
             self.url_entry.insert(0, default_url)
 
-        ctk.CTkLabel(frame, text="Sync Token (dari sikas-helper.json)", font=ctk.CTkFont(size=12, weight="bold")).grid(
-            row=5, column=0, sticky="w"
+        # Panel dinamis auth mode: "saved" | "pairing" | "manual"
+        self.auth_section = ctk.CTkFrame(frame, fg_color="transparent")
+        self.auth_section.grid(row=5, column=0, sticky="ew")
+        self.auth_section.grid_columnconfigure(0, weight=1)
+
+        self.pairing_lbl = ctk.CTkLabel(
+            self.auth_section,
+            text="Kode Pairing 6 Digit (dari Pengaturan SIKAS • 1× pakai)",
+            font=ctk.CTkFont(size=12, weight="bold"),
         )
-        self.token_entry = ctk.CTkEntry(frame, placeholder_text="Token 64 karakter", show="•")
-        self.token_entry.grid(row=6, column=0, sticky="ew", pady=(4, 10))
+        self.pairing_entry = ctk.CTkEntry(
+            self.auth_section,
+            placeholder_text="Contoh: 482-915",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        )
+        self.pairing_entry.bind("<Return>", lambda _e: self._on_connect_click())
+
+        self.token_lbl = ctk.CTkLabel(
+            self.auth_section,
+            text="Sync Token (manual)",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        )
+        self.token_entry = ctk.CTkEntry(self.auth_section, placeholder_text="Token 64 karakter", show="•")
         if self.helper_cfg.get("sync_token"):
             self.token_entry.insert(0, str(self.helper_cfg["sync_token"]))
+
+        self.auth_switch_btn = ctk.CTkButton(
+            self.auth_section,
+            text="",
+            height=24,
+            fg_color="transparent",
+            hover_color=("#e2e8f0", "#1e293b"),
+            text_color=("#2563eb", "#60a5fa"),
+            font=ctk.CTkFont(size=10, weight="bold"),
+            command=self._on_toggle_auth_mode,
+        )
 
         ctk.CTkLabel(
             frame,
             text="PIN Sinkronisasi (4–6 Digit — tidak disimpan ke disk)",
             font=ctk.CTkFont(size=12, weight="bold"),
-        ).grid(row=7, column=0, sticky="w")
+        ).grid(row=6, column=0, sticky="w")
         self.pin_entry = ctk.CTkEntry(frame, placeholder_text="Masukkan PIN", show="•")
-        self.pin_entry.grid(row=8, column=0, sticky="ew", pady=(4, 14))
+        self.pin_entry.grid(row=7, column=0, sticky="ew", pady=(4, 14))
         self.pin_entry.bind("<Return>", lambda _e: self._on_connect_click())
 
         self.connect_btn = ctk.CTkButton(
@@ -259,7 +298,7 @@ class HelperApp(ctk.CTk):
             height=38,
             command=self._on_connect_click,
         )
-        self.connect_btn.grid(row=9, column=0, sticky="ew", pady=(0, 10))
+        self.connect_btn.grid(row=8, column=0, sticky="ew", pady=(0, 10))
 
         self.connect_status_lbl = ctk.CTkLabel(
             frame,
@@ -268,7 +307,7 @@ class HelperApp(ctk.CTk):
             justify="left",
             font=ctk.CTkFont(size=11),
         )
-        self.connect_status_lbl.grid(row=10, column=0, sticky="ew")
+        self.connect_status_lbl.grid(row=9, column=0, sticky="ew")
 
         self.topmost_var = ctk.BooleanVar(value=bool(self.settings.get("always_on_top", True)))
         ctk.CTkCheckBox(
@@ -277,40 +316,130 @@ class HelperApp(ctk.CTk):
             variable=self.topmost_var,
             command=self._toggle_topmost,
             font=ctk.CTkFont(size=11),
-        ).grid(row=11, column=0, sticky="w", pady=(18, 0))
+        ).grid(row=10, column=0, sticky="w", pady=(18, 0))
+
+        self._apply_auth_mode_ui()
+
+    def _apply_auth_mode_ui(self) -> None:
+        self.saved_badge_lbl.grid_forget()
+        self.pairing_lbl.grid_forget()
+        self.pairing_entry.grid_forget()
+        self.token_lbl.grid_forget()
+        self.token_entry.grid_forget()
+        self.auth_switch_btn.grid_forget()
+
+        if self._auth_mode == "saved":
+            src = "sikas-helper.json" if self.helper_cfg.get("sync_token") else "Windows DPAPI (terenkripsi)"
+            self.saved_badge_lbl.configure(
+                text=f"✓ Token tersimpan ({src}) siap digunakan.\nSilakan masukkan PIN Sinkronisasi untuk memulai sesi."
+            )
+            self.saved_badge_lbl.grid(row=2, column=0, sticky="ew", pady=(0, 10))
+            self.auth_switch_btn.configure(text="Pairing Ulang / Ganti Token")
+            self.auth_switch_btn.grid(row=0, column=0, sticky="e", pady=(0, 6))
+        elif self._auth_mode == "pairing":
+            self.pairing_lbl.grid(row=0, column=0, sticky="w")
+            self.pairing_entry.grid(row=1, column=0, sticky="ew", pady=(4, 2))
+            self.auth_switch_btn.configure(text="Pakai Token Manual")
+            self.auth_switch_btn.grid(row=2, column=0, sticky="e", pady=(0, 8))
+        else:
+            self.token_lbl.grid(row=0, column=0, sticky="w")
+            self.token_entry.grid(row=1, column=0, sticky="ew", pady=(4, 2))
+            self.auth_switch_btn.configure(text="Pakai Kode Pairing 6 Digit")
+            self.auth_switch_btn.grid(row=2, column=0, sticky="e", pady=(0, 8))
+
+    def _on_toggle_auth_mode(self) -> None:
+        if self._auth_mode == "saved":
+            self._auth_mode = "pairing"
+        elif self._auth_mode == "pairing":
+            self._auth_mode = "manual"
+        else:
+            self._auth_mode = "pairing"
+        self._apply_auth_mode_ui()
 
     def _toggle_topmost(self) -> None:
         self.attributes("-topmost", bool(self.topmost_var.get()))
 
     def _on_connect_click(self) -> None:
         url = self.url_entry.get().strip().rstrip("/")
-        token = self.token_entry.get().strip()
         pin = self.pin_entry.get().strip()
+        mode = self._auth_mode
 
-        if not url or not token or not pin:
+        if not url or not pin:
             self.connect_status_lbl.configure(
-                text="URL Server, Sync Token, dan PIN wajib diisi.",
+                text="URL Server dan PIN Sinkronisasi wajib diisi.",
                 text_color="#dc2626",
             )
             return
 
+        pairing_code = ""
+        token = ""
+        used_dpapi_saved = False
+        if mode == "pairing":
+            pairing_code = re.sub(r"\D+", "", self.pairing_entry.get())
+            if len(pairing_code) != 6:
+                self.connect_status_lbl.configure(
+                    text="Kode Pairing harus terdiri dari 6 digit angka.",
+                    text_color="#dc2626",
+                )
+                return
+        elif mode == "saved":
+            if self.helper_cfg.get("sync_token"):
+                token = str(self.helper_cfg["sync_token"]).strip()
+            else:
+                token = self._dpapi_token
+                used_dpapi_saved = True
+            if not token:
+                self._auth_mode = "pairing"
+                self._apply_auth_mode_ui()
+                self.connect_status_lbl.configure(
+                    text="Token tersimpan tidak tersedia — silakan masukkan Kode Pairing 6 Digit.",
+                    text_color="#dc2626",
+                )
+                return
+        else:
+            token = self.token_entry.get().strip()
+            if not token:
+                self.connect_status_lbl.configure(
+                    text="Sync Token wajib diisi pada mode manual.",
+                    text_color="#dc2626",
+                )
+                return
+
         self.connect_btn.configure(state="disabled", text="Menghubungkan...")
-        self.connect_status_lbl.configure(text="Memverifikasi koneksi ke server SIKAS...", text_color="#64748b")
+        self.connect_status_lbl.configure(
+            text="Menukar Kode Pairing 6 Digit..." if mode == "pairing" else "Memverifikasi koneksi ke server SIKAS...",
+            text_color="#64748b",
+        )
 
         def worker() -> None:
-            client = SikasApiClient(base_url=url, sync_token=token, pin=pin)
             try:
+                resolved_token = token
+                if mode == "pairing":
+                    resolved_token = exchange_pairing_code(url, pairing_code, pin)
+                client = SikasApiClient(base_url=url, sync_token=resolved_token, pin=pin)
                 client.ping()
+                if mode in ("pairing", "manual") or (mode == "saved" and not used_dpapi_saved):
+                    save_dpapi_token(resolved_token)
                 profile, source = load_effective_profile(api_client=client, arkas_version="4.3.3")
                 options = client.get_options()
             except ApiError as exc:
-                self.after(0, lambda e=exc: self._handle_connect_error(e))
+                self.after(
+                    0,
+                    lambda e=exc, stale_dpapi=used_dpapi_saved: self._handle_connect_error(
+                        e, stale_dpapi_token=stale_dpapi
+                    ),
+                )
                 return
             except Exception as exc:
                 self.after(0, lambda e=str(exc): self._handle_connect_error(f"Gagal terhubung: {e}"))
                 return
 
-            self.after(0, lambda: self._handle_connect_success(client, profile, source, options, url))
+            self.after(
+                0,
+                lambda tok=resolved_token: self._handle_connect_success(
+                    client, profile, source, options, url, saved_token=tok
+                ),
+            )
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -362,12 +491,18 @@ class HelperApp(ctk.CTk):
 
         tick(remaining)
 
-    def _handle_connect_error(self, error: ApiError | str) -> None:
+    def _handle_connect_error(self, error: ApiError | str, *, stale_dpapi_token: bool = False) -> None:
         if isinstance(error, ApiError) and error.status_code == 429 and (error.retry_after or 0) > 0:
             self._start_connect_countdown(int(error.retry_after or 0))
             return
         self._cancel_countdown("_connect_countdown_id")
         msg = error.message if isinstance(error, ApiError) else str(error)
+        if stale_dpapi_token and isinstance(error, ApiError) and error.status_code == 401:
+            clear_dpapi_token()
+            self._dpapi_token = ""
+            self._auth_mode = "pairing"
+            self._apply_auth_mode_ui()
+            msg = f"{msg} Token tersimpan di Windows DPAPI telah dibersihkan — silakan buat Kode Pairing baru."
         self.connect_btn.configure(state="normal", text="Hubungkan & Verifikasi")
         self.connect_status_lbl.configure(text=msg, text_color="#dc2626")
 
@@ -378,11 +513,17 @@ class HelperApp(ctk.CTk):
         source: str,
         options: dict[str, Any],
         url: str,
+        *,
+        saved_token: str = "",
     ) -> None:
         self.api_client = client
         self.profile = profile
         self.profile_source = source
         self.options_data = options
+        if saved_token:
+            self._dpapi_token = saved_token
+            self._auth_mode = "saved"
+            self._apply_auth_mode_ui()
 
         save_settings(
             {
@@ -396,6 +537,7 @@ class HelperApp(ctk.CTk):
 
         self.connect_btn.configure(state="normal", text="Hubungkan & Verifikasi")
         self.pin_entry.delete(0, "end")
+        self.pairing_entry.delete(0, "end")
 
         prof_ver = profile.get("profile_version", "?")
         self.conn_info_lbl.configure(text=f"Terhubung • Profil v{prof_ver} ({source})")

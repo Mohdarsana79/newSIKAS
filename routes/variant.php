@@ -236,6 +236,7 @@ Route::delete('/arkas-tools/agent/token', [ArkasSettingController::class, 'revok
 Route::get('/arkas-tools/helper/download-exe', [ArkasSettingController::class, 'downloadHelperExe'])->name('arkas-tools.helper-download-exe');
 Route::post('/arkas-tools/helper/download-config', [ArkasSettingController::class, 'downloadHelperConfig'])->name('arkas-tools.helper-download-config');
 Route::post('/arkas-tools/helper/download-bundle', [ArkasSettingController::class, 'downloadHelperBundle'])->name('arkas-tools.helper-download-bundle');
+Route::post('/arkas-tools/helper/pairing-code', [ArkasSettingController::class, 'generateHelperPairingCode'])->name('arkas-tools.helper-pairing-code');
 Route::delete('/arkas-tools/helper/token', [ArkasSettingController::class, 'revokeHelperToken'])->name('arkas-tools.helper-revoke');
 Route::post('/arkas-tools/ai-diagnose', [ArkasAiDiagnosticController::class, 'diagnoseSystem'])->name('arkas-tools.ai-diagnose');
 Route::post('/arkas-tools/ai-diagnose-context', [ArkasAiDiagnosticController::class, 'diagnoseContext'])->name('arkas-tools.ai-diagnose-context');

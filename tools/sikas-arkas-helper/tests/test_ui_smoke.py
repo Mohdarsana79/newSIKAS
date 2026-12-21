@@ -269,3 +269,38 @@ def test_table_selection_and_resize_do_not_loop() -> None:
             assert bku_sel.call_count == 0
     finally:
         app.destroy()
+
+
+def test_connect_screen_pairing_and_saved_dpapi_modes() -> None:
+    from unittest.mock import patch
+
+    with (
+        patch("ui_app.load_helper_config", return_value={"server_url": "", "sync_token": "", "source_path": None}),
+        patch("ui_app.load_dpapi_token", return_value=""),
+    ):
+        app = HelperApp()
+        try:
+            app.withdraw()
+            app.update_idletasks()
+            assert app._auth_mode == "pairing"
+            assert bool(app.pairing_entry.winfo_manager()) is True
+            assert bool(app.token_entry.winfo_manager()) is False
+            app._on_toggle_auth_mode()
+            assert app._auth_mode == "manual"
+            assert bool(app.token_entry.winfo_manager()) is True
+        finally:
+            app.destroy()
+
+    with (
+        patch("ui_app.load_helper_config", return_value={"server_url": "", "sync_token": "", "source_path": None}),
+        patch("ui_app.load_dpapi_token", return_value="dpapi_saved_tok"),
+    ):
+        app = HelperApp()
+        try:
+            app.withdraw()
+            app.update_idletasks()
+            assert app._auth_mode == "saved"
+            assert "Windows DPAPI" in app.saved_badge_lbl.cget("text")
+            assert bool(app.pairing_entry.winfo_manager()) is False
+        finally:
+            app.destroy()

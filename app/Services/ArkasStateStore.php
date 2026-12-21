@@ -159,11 +159,104 @@ class ArkasStateStore
     }
 
     /**
-     * Immediately revoke the active Auto-Fill Helper token without affecting the Agent Sync (.bat) token.
+     * Immediately revoke the active Auto-Fill Helper token without affecting the Agent Sync (.bat) token,
+     * and clear any pending 6-digit pairing code.
      */
     public function revokeHelperToken(): void
     {
-        $this->revokeTokenSlot('helper_token_hash', 'helper_token_created_at');
+        $state = $this->read();
+        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
+
+        $agent['helper_token_hash'] = null;
+        $agent['helper_token_created_at'] = null;
+        $agent['pairing_code_hash'] = null;
+        $agent['pairing_expires_at'] = null;
+        $state['agent'] = $agent;
+
+        $this->writeAtomically($state);
+    }
+
+    /**
+     * Generate a short-lived, single-use 6-digit pairing code (stored as SHA-256 hash).
+     *
+     * @return array{code: string, formatted_code: string, expires_at: string, ttl_seconds: int}
+     */
+    public function issueHelperPairingCode(int $ttlSeconds = 300): array
+    {
+        $ttl = max(60, min(900, $ttlSeconds));
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $expiresAt = Carbon::now()->addSeconds($ttl)->toIso8601String();
+
+        $state = $this->read();
+        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
+        $agent['pairing_code_hash'] = hash('sha256', $code);
+        $agent['pairing_expires_at'] = $expiresAt;
+        $state['agent'] = $agent;
+
+        $this->writeAtomically($state);
+
+        return [
+            'code' => $code,
+            'formatted_code' => substr($code, 0, 3).'-'.substr($code, 3, 3),
+            'expires_at' => $expiresAt,
+            'ttl_seconds' => $ttl,
+        ];
+    }
+
+    /**
+     * Exchange a valid single-use 6-digit pairing code + Sync PIN for a fresh Helper token.
+     * Burns the pairing code immediately on success without affecting the Agent Sync (.bat) token.
+     */
+    public function exchangeHelperPairingCode(string $plainCode, string $plainPin): ?string
+    {
+        $digits = preg_replace('/\D+/', '', $plainCode) ?? '';
+        if (strlen($digits) !== 6 || $plainPin === '') {
+            return null;
+        }
+
+        $state = $this->read();
+        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
+        $storedCodeHash = $agent['pairing_code_hash'] ?? null;
+        $expiresAtRaw = $agent['pairing_expires_at'] ?? null;
+        $storedPinHash = $agent['pin_hash'] ?? null;
+
+        if (
+            ! is_string($storedCodeHash)
+            || strlen($storedCodeHash) !== 64
+            || ! is_string($expiresAtRaw)
+            || $expiresAtRaw === ''
+            || ! is_string($storedPinHash)
+            || $storedPinHash === ''
+        ) {
+            return null;
+        }
+
+        try {
+            if (Carbon::parse($expiresAtRaw)->isPast()) {
+                return null;
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (! hash_equals($storedCodeHash, hash('sha256', $digits))) {
+            return null;
+        }
+
+        if (! Hash::check($plainPin, $storedPinHash)) {
+            return null;
+        }
+
+        $plainToken = bin2hex(random_bytes(32));
+        $agent['pairing_code_hash'] = null;
+        $agent['pairing_expires_at'] = null;
+        $agent['helper_token_hash'] = hash('sha256', $plainToken);
+        $agent['helper_token_created_at'] = Carbon::now()->toIso8601String();
+        $state['agent'] = $agent;
+
+        $this->writeAtomically($state);
+
+        return $plainToken;
     }
 
     public function hasAgentToken(): bool

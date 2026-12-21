@@ -738,7 +738,7 @@ class ArkasRkasAutofillTest extends TestCase
             $this->assertIsString($configRaw);
             $this->assertIsString($guideText);
             $this->assertNotEmpty(trim($guideText));
-            $this->assertStringContainsString('v2.1.0', $guideText);
+            $this->assertStringContainsString('v2.2.0', $guideText);
             $this->assertStringContainsString('BKU', $guideText);
             $this->assertStringContainsString('Lapor Pajak', $guideText);
 
@@ -755,5 +755,73 @@ class ArkasRkasAutofillTest extends TestCase
             $zip->close();
             @unlink($zipPath);
         }
+    }
+
+    public function test_helper_pairing_code_flow_single_use_and_isolated_from_bat_token(): void
+    {
+        $readOnlyRole = Role::create([
+            'name' => 'Read Only Pair Tester',
+            'slug' => 'read_only_pair_tester',
+            'permissions' => ['path_arkas' => PermissionCatalog::LEVEL_READ],
+        ]);
+        $readOnlyUser = User::factory()->create(['role' => $readOnlyRole->slug]);
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+
+        // 1. User tanpa izin ditolak 403
+        $this->actingAs($readOnlyUser)->postJson('/arkas-tools/helper/pairing-code')->assertStatus(403);
+
+        // 2. Sebelum PIN diatur -> 422
+        $this->actingAs($bendahara)->postJson('/arkas-tools/helper/pairing-code')->assertStatus(422);
+
+        // 3. Set PIN & rotasi token .bat lama
+        $stateStore = app(ArkasStateStore::class);
+        $stateStore->setAgentPin('246810');
+        $agentToken = $stateStore->rotateAgentToken();
+
+        // 4. Buat Kode Pairing 6 digit
+        $gen = $this->actingAs($bendahara)
+            ->postJson('/arkas-tools/helper/pairing-code')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('ttl_seconds', 300);
+
+        $code = (string) $gen->json('pairing_code');
+        $formatted = (string) $gen->json('formatted_code');
+        $this->assertMatchesRegularExpression('/^\d{6}$/', $code);
+        $this->assertSame(substr($code, 0, 3).'-'.substr($code, 3, 3), $formatted);
+
+        // 5. PIN salah ditolak 401 (kode pairing tidak hangus)
+        $this->postJson('/arkas-agent/helper/pair', [
+            'pairing_code' => $code,
+            'pin' => '999999',
+        ])->assertStatus(401);
+
+        // 6. Kode valid (dengan format XXX-XXX) + PIN benar -> dapat sync_token
+        $pairRes = $this->postJson('/arkas-agent/helper/pair', [
+            'pairing_code' => $formatted,
+            'pin' => '246810',
+        ])->assertOk()->assertJsonPath('status', 'ok');
+
+        $helperToken = (string) $pairRes->json('sync_token');
+        $this->assertSame(64, strlen($helperToken));
+        $this->assertTrue($stateStore->verifyAgentCredentials($helperToken, '246810'));
+        $this->assertTrue($stateStore->verifyAgentCredentials($agentToken, '246810'));
+
+        // 7. Single-use: kode tidak bisa dipakai ulang
+        $this->postJson('/arkas-agent/helper/pair', [
+            'pairing_code' => $code,
+            'pin' => '246810',
+        ])->assertStatus(401);
+
+        // 8. Revoke Helper menghapus kode pairing baru & token Helper, tapi token .bat tetap aktif
+        $gen2 = $this->actingAs($bendahara)->postJson('/arkas-tools/helper/pairing-code')->assertOk();
+        $code2 = (string) $gen2->json('pairing_code');
+        $this->actingAs($bendahara)->deleteJson('/arkas-tools/helper/token')->assertOk();
+
+        $this->postJson('/arkas-agent/helper/pair', [
+            'pairing_code' => $code2,
+            'pin' => '246810',
+        ])->assertStatus(401);
+        $this->assertTrue($stateStore->verifyAgentCredentials($agentToken, '246810'));
     }
 }

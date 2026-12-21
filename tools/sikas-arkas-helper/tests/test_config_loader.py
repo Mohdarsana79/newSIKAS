@@ -1,7 +1,14 @@
 import json
 from pathlib import Path
 
-from config_loader import load_helper_config, load_settings, save_settings
+from config_loader import (
+    clear_dpapi_token,
+    load_dpapi_token,
+    load_helper_config,
+    load_settings,
+    save_dpapi_token,
+    save_settings,
+)
 
 
 def test_load_helper_config_autoloads_and_strips_pin(tmp_path: Path) -> None:
@@ -59,3 +66,25 @@ def test_save_settings_never_persists_pin_or_token(tmp_path: Path) -> None:
     assert reloaded["typing_speed"] == "slow"
     assert reloaded["last_server_url"] == "http://localhost"
     assert reloaded["auto_advance_next"] is False
+
+
+def test_dpapi_token_round_trip_encrypts_and_clears(tmp_path: Path) -> None:
+    import sys
+
+    if sys.platform != "win32":
+        return
+
+    secret = "a1b2c3d4e5f6" * 5 + "abcd"
+    assert save_dpapi_token(secret, data_dir=tmp_path) is True
+
+    dpapi_file = tmp_path / "token.dpapi"
+    assert dpapi_file.is_file()
+    raw_bytes = dpapi_file.read_bytes()
+    assert secret.encode("utf-8") not in raw_bytes
+
+    loaded = load_dpapi_token(data_dir=tmp_path)
+    assert loaded == secret
+
+    clear_dpapi_token(data_dir=tmp_path)
+    assert not dpapi_file.exists()
+    assert load_dpapi_token(data_dir=tmp_path) == ""

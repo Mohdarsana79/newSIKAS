@@ -3,12 +3,54 @@
 namespace App\Http\Controllers;
 
 use App\Services\ArkasRkasAutofillService;
+use App\Services\ArkasStateStore;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rule;
 
 class ArkasRkasAutofillController extends Controller
 {
+    public function pair(Request $request, ArkasStateStore $stateStore): JsonResponse
+    {
+        $rateKey = 'arkas-helper-pair:'.($request->ip() ?: 'unknown');
+        if (RateLimiter::tooManyAttempts($rateKey, 10)) {
+            $retryAfter = RateLimiter::availableIn($rateKey);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => "Terlalu banyak percobaan pairing gagal. Coba lagi dalam {$retryAfter} detik.",
+                'retry_after' => $retryAfter,
+            ], 429)->header('Retry-After', (string) $retryAfter);
+        }
+
+        $validated = $request->validate([
+            'pairing_code' => ['required', 'string', 'max:16'],
+            'pin' => ['required', 'string', 'min:4', 'max:6'],
+        ]);
+
+        $token = $stateStore->exchangeHelperPairingCode(
+            (string) $validated['pairing_code'],
+            (string) $validated['pin']
+        );
+
+        if ($token === null) {
+            RateLimiter::hit($rateKey, 600);
+
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Kode Pairing tidak valid/kedaluwarsa atau PIN salah.',
+            ], 401);
+        }
+
+        RateLimiter::clear($rateKey);
+
+        return response()->json([
+            'status' => 'ok',
+            'sync_token' => $token,
+        ]);
+    }
+
     public function options(ArkasRkasAutofillService $service): JsonResponse
     {
         return response()->json([

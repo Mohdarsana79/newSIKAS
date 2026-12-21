@@ -180,7 +180,10 @@ export default function ArkasConfigModal({
     const [isDownloadingAgent, setIsDownloadingAgent] = useState(false);
     const [isRevokingToken, setIsRevokingToken] = useState(false);
     const [isDownloadingHelperExe, setIsDownloadingHelperExe] = useState(false);
-    const [isDownloadingHelperConfig, setIsDownloadingHelperConfig] = useState(false);
+    const [isGeneratingPairing, setIsGeneratingPairing] = useState(false);
+    const [pairingData, setPairingData] = useState<{ code: string; formatted_code: string; expires_at: string } | null>(null);
+    const [pairingRemainingSec, setPairingRemainingSec] = useState(0);
+    const [copiedPairing, setCopiedPairing] = useState(false);
     const [isDownloadingHelperBundle, setIsDownloadingHelperBundle] = useState(false);
     const [isRevokingHelperToken, setIsRevokingHelperToken] = useState(false);
 
@@ -195,7 +198,7 @@ export default function ArkasConfigModal({
         isDownloadingAgent ||
         isRevokingToken ||
         isDownloadingHelperExe ||
-        isDownloadingHelperConfig ||
+        isGeneratingPairing ||
         isDownloadingHelperBundle ||
         isRevokingHelperToken;
 
@@ -247,7 +250,12 @@ export default function ArkasConfigModal({
     };
 
     useEffect(() => {
-        if (!show) return;
+        if (!show) {
+            setPairingData(null);
+            setPairingRemainingSec(0);
+            setCopiedPairing(false);
+            return;
+        }
         setErrorMsg('');
         setFeedbackMsg('');
         setSelectedDbFile(null);
@@ -256,6 +264,21 @@ export default function ArkasConfigModal({
         setUploadStage('');
         void fetchInfo(true);
     }, [show]);
+
+    useEffect(() => {
+        if (!pairingData) return;
+        const tick = () => {
+            const diffSec = Math.max(0, Math.floor((Date.parse(pairingData.expires_at) - Date.now()) / 1000));
+            setPairingRemainingSec(diffSec);
+            if (diffSec <= 0) {
+                setPairingData(null);
+                setCopiedPairing(false);
+            }
+        };
+        tick();
+        const timer = window.setInterval(tick, 1000);
+        return () => window.clearInterval(timer);
+    }, [pairingData]);
 
     const handleSwitchMode = async (mode: ArkasMode) => {
         setIsSwitchingMode(true);
@@ -545,26 +568,34 @@ export default function ArkasConfigModal({
         }
     };
 
-    const handleDownloadHelperConfig = async () => {
-        setIsDownloadingHelperConfig(true);
+    const handleGeneratePairingCode = async () => {
+        setIsGeneratingPairing(true);
         setErrorMsg('');
         setFeedbackMsg('');
+        setCopiedPairing(false);
         try {
-            const ok = await downloadBlobFile({
-                method: 'post',
-                url: route('arkas-tools.helper-download-config'),
-                filename: 'sikas-helper.json',
-                mimeType: 'application/json',
-                fallbackError: 'Gagal mengunduh konfigurasi sikas-helper.json.',
-            });
-            if (ok) {
-                await fetchInfo(false);
-                setFeedbackMsg(
-                    'Token Helper baru dibuat & sikas-helper.json berhasil diunduh (tanpa memutus file .bat Agent Sync).',
-                );
-            }
+            const res = await axios.post(route('arkas-tools.helper-pairing-code'));
+            const code = String(res.data.pairing_code || '');
+            const formatted = String(res.data.formatted_code || code);
+            const expiresAt = String(res.data.expires_at || '');
+            setPairingData({ code, formatted_code: formatted, expires_at: expiresAt });
+            setPairingRemainingSec(Number(res.data.ttl_seconds || 300));
+            setFeedbackMsg('Kode Pairing 6 Digit siap digunakan (berlaku 5 menit, hanya 1× pakai).');
+        } catch (err) {
+            setErrorMsg(decodeAxiosError(err, 'Gagal membuat Kode Pairing 6 Digit.'));
         } finally {
-            setIsDownloadingHelperConfig(false);
+            setIsGeneratingPairing(false);
+        }
+    };
+
+    const handleCopyPairingCode = async () => {
+        if (!pairingData?.code) return;
+        try {
+            await navigator.clipboard.writeText(pairingData.code);
+            setCopiedPairing(true);
+            window.setTimeout(() => setCopiedPairing(false), 2000);
+        } catch {
+            setCopiedPairing(false);
         }
     };
 
@@ -597,6 +628,9 @@ export default function ArkasConfigModal({
         setFeedbackMsg('');
         try {
             const res = await axios.delete(route('arkas-tools.helper-revoke'));
+            setPairingData(null);
+            setPairingRemainingSec(0);
+            setCopiedPairing(false);
             await fetchInfo(false);
             setFeedbackMsg(res.data.message || 'Token ARKAS Auto-Fill Helper berhasil dicabut.');
         } catch (err) {
@@ -781,7 +815,7 @@ export default function ArkasConfigModal({
                         <div className="space-y-4">
                             <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/70 px-4 py-3 text-[11px] dark:border-indigo-500/20 dark:bg-indigo-500/10">
                                 <p className="font-extrabold text-indigo-800 dark:text-indigo-200">
-                                    Auto-Fill RKAS &amp; BKU ke ARKAS 4.3.3 (Desktop Helper v2.1)
+                                    Auto-Fill RKAS &amp; BKU ke ARKAS 4.3.3 (Desktop Helper v2.2)
                                 </p>
                                 <p className="mt-1 text-[10px] font-medium leading-relaxed text-indigo-700/90 dark:text-indigo-200/80">
                                     Mengisi form RKAS (Awal, Perubahan &amp; Pergeseran), BKU Belanja (3 langkah, perorangan/toko, nomor telepon, multi-item &amp; multi-kegiatan), serta Auto-Fill <strong>Lapor Pajak</strong> lintas bulan &amp; multi-NTPN langsung melalui frontend <strong>ARKAS 4.3.3</strong> tanpa menyentuh <code className="font-bold">arkas.db</code> dan <strong>tidak pernah menekan Simpan otomatis</strong>. Bekerja untuk SIKAS Lokal maupun Online.
@@ -827,7 +861,7 @@ export default function ArkasConfigModal({
                                     </div>
                                 </div>
                                 <p className="mt-1.5 text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
-                                    PIN sama dengan Agent Sync dan tidak pernah disimpan di dalam file <code className="font-bold">sikas-helper.json</code>.
+                                    PIN sama dengan Agent Sync dan tidak pernah disimpan di file maupun log komputer.
                                 </p>
                             </div>
 
@@ -836,7 +870,7 @@ export default function ArkasConfigModal({
                                 <div className="flex flex-wrap items-start justify-between gap-2">
                                     <div>
                                         <p className="text-[11.5px] font-extrabold text-slate-800 dark:text-slate-100">
-                                            2. Unduh Aplikasi Helper &amp; Konfigurasi
+                                            2. Unduh Aplikasi Helper &amp; Hubungkan
                                         </p>
                                         <p className="mt-0.5 text-[10px] font-medium text-slate-400 dark:text-slate-500">
                                             Token Helper terpisah dari token <code className="font-bold">.bat</code> Agent Sync sehingga keduanya bisa aktif bersamaan.
@@ -880,14 +914,10 @@ export default function ArkasConfigModal({
 
                                     <SecondaryButton
                                         type="button"
-                                        onClick={handleDownloadHelperConfig}
+                                        onClick={handleGeneratePairingCode}
                                         disabled={!meta.agent.has_pin || isBusy}
                                     >
-                                        {isDownloadingHelperConfig
-                                            ? 'Membuat Config...'
-                                            : meta.agent.has_helper_token
-                                              ? 'Reset Token & Unduh .json'
-                                              : 'Unduh sikas-helper.json saja'}
+                                        {isGeneratingPairing ? 'Membuat Kode...' : 'Buat Kode Pairing (6 Digit)'}
                                     </SecondaryButton>
 
                                     {meta.agent.has_helper_token && (
@@ -901,8 +931,29 @@ export default function ArkasConfigModal({
                                         </SecondaryButton>
                                     )}
                                 </div>
+
+                                {pairingData && pairingRemainingSec > 0 && (
+                                    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3.5 py-2.5 dark:border-indigo-500/30 dark:bg-indigo-500/10">
+                                        <div>
+                                            <p className="text-[9.5px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                                                Kode Pairing 6 Digit • 1× Pakai
+                                            </p>
+                                            <p className="mt-0.5 font-mono text-2xl font-black tracking-[0.2em] text-indigo-900 dark:text-white">
+                                                {pairingData.formatted_code}
+                                            </p>
+                                            <p className="text-[9.5px] font-medium text-indigo-700/80 dark:text-indigo-200/80">
+                                                Berlaku {String(Math.floor(pairingRemainingSec / 60)).padStart(2, '0')}:
+                                                {String(pairingRemainingSec % 60).padStart(2, '0')} — masukkan di aplikasi .exe bersama PIN.
+                                            </p>
+                                        </div>
+                                        <SecondaryButton type="button" onClick={handleCopyPairingCode}>
+                                            {copiedPairing ? 'Tersalin ✓' : 'Salin Kode'}
+                                        </SecondaryButton>
+                                    </div>
+                                )}
+
                                 <p className="mt-2 text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
-                                    Paket <strong>.zip</strong> berisi <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> + <code className="font-bold">sikas-helper.json</code> + <code className="font-bold">BACA-PANDUAN.txt</code> dalam 1 unduhan (PIN tetap tidak disimpan di file).
+                                    Pilih <strong>Paket .zip</strong> (siap pakai lengkap dengan panduan) atau <strong>.exe saja</strong> lalu hubungkan dengan <strong>Kode Pairing 6 Digit</strong> (token disimpan terenkripsi di Windows DPAPI, PIN tetap tidak disimpan).
                                 </p>
 
                                 {!meta.helper.binary_exists && (

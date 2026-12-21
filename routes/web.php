@@ -112,6 +112,19 @@ Route::get('/pembaharuan/progress/{updateId}', [SystemUpdateController::class, '
     ])
     ->name('system-update.progress');
 
+// Endpoint Pairing 6 Digit stateless untuk standalone SIKAS-ARKAS-Helper.exe (tanpa file .json)
+Route::post('/arkas-agent/helper/pair', [ArkasRkasAutofillController::class, 'pair'])
+    ->name('arkas-agent.helper-pair')
+    ->withoutMiddleware([
+        StartSession::class,
+        ShareErrorsFromSession::class,
+        ValidateCsrfToken::class,
+        PreventRequestForgery::class,
+        HandleInertiaRequests::class,
+        RecordUserActivity::class,
+        EnforceModulePermissions::class,
+    ]);
+
 // Endpoint Agent Sync Laptop ARKAS (autentikasi via X-Arkas-Sync-Token + X-Arkas-Sync-Pin + rate limiter)
 Route::prefix('arkas-agent')
     ->name('arkas-agent.')

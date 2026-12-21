@@ -3,9 +3,69 @@
 from __future__ import annotations
 
 import os
+import re
 from typing import Any
 
 import requests
+
+
+def exchange_pairing_code(
+    base_url: str,
+    pairing_code: str,
+    pin: str,
+    *,
+    session: requests.Session | None = None,
+    timeout: int = 20,
+) -> str:
+    """Menukar Kode Pairing 6 Digit + PIN Sinkronisasi ke server SIKAS menjadi Helper sync_token."""
+    clean_url = base_url.strip().rstrip("/")
+    digits = re.sub(r"\D+", "", str(pairing_code or ""))
+    clean_pin = str(pin or "").strip()
+
+    if not clean_url:
+        raise ApiError("URL server SIKAS belum diisi.")
+    if len(digits) != 6:
+        raise ApiError("Kode Pairing harus terdiri dari 6 digit angka.")
+    if not clean_pin:
+        raise ApiError("PIN Sinkronisasi wajib diisi.")
+
+    sess = session if session is not None else requests.Session()
+    try:
+        response = sess.request(
+            method="POST",
+            url=f"{clean_url}/arkas-agent/helper/pair",
+            headers={"Accept": "application/json"},
+            json={"pairing_code": digits, "pin": clean_pin},
+            timeout=timeout,
+        )
+    except requests.exceptions.SSLError as exc:
+        raise ApiError(
+            "Sertifikat HTTPS server SIKAS tidak valid atau tidak dipercaya. "
+            "Periksa URL server atau koneksi jaringan Anda."
+        ) from exc
+    except requests.exceptions.Timeout as exc:
+        raise ApiError("Waktu tunggu koneksi ke server SIKAS habis (timeout). Periksa jaringan lalu coba lagi.") from exc
+    except requests.exceptions.ConnectionError as exc:
+        raise ApiError("Tidak dapat terhubung ke server SIKAS. Pastikan URL benar dan server sedang aktif.") from exc
+    except requests.exceptions.RequestException as exc:
+        raise ApiError(f"Kesalahan jaringan saat melakukan pairing: {exc}") from exc
+
+    helper_client = SikasApiClient(clean_url, "", clean_pin, session=sess, timeout=timeout)
+    if response.status_code >= 400:
+        raise helper_client._parse_error_response(response)
+
+    try:
+        data = response.json()
+    except ValueError as exc:
+        raise ApiError(
+            "Respons pairing dari server SIKAS bukan JSON valid.",
+            status_code=response.status_code,
+        ) from exc
+
+    token = str((data or {}).get("sync_token") or "").strip() if isinstance(data, dict) else ""
+    if not token:
+        raise ApiError("Server SIKAS tidak mengembalikan sync_token yang valid.", status_code=response.status_code)
+    return token
 
 
 class ApiError(Exception):

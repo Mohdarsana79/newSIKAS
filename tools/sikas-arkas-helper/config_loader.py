@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
 import json
 import os
 import sys
@@ -10,7 +12,7 @@ from typing import Any
 
 SENSITIVE_KEYS = frozenset({"pin", "sync_token", "token", "x-arkas-sync-pin", "x-arkas-sync-token"})
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "always_on_top": True,
@@ -146,3 +148,116 @@ def save_settings(settings: dict[str, Any], data_dir: Path | None = None) -> Pat
     tmp_path.write_text(json.dumps(merged, indent=2, ensure_ascii=False), encoding="utf-8")
     tmp_path.replace(path)
     return path
+
+
+# ─────────────────── WINDOWS DPAPI ENCRYPTED TOKEN STORAGE ───────────────────
+
+class _DataBlob(ctypes.Structure):
+    _fields_ = [
+        ("cbData", ctypes.wintypes.DWORD),
+        ("pbData", ctypes.POINTER(ctypes.c_char)),
+    ]
+
+
+def _dpapi_available() -> bool:
+    return sys.platform == "win32" and hasattr(ctypes, "windll")
+
+
+def dpapi_protect(data: bytes) -> bytes:
+    """Mengenkripsi byte menggunakan Windows DPAPI (terikat ke akun login Windows pengguna saat ini)."""
+    if not _dpapi_available():
+        raise OSError("Windows DPAPI hanya tersedia di Windows.")
+
+    buf = ctypes.create_string_buffer(data, len(data))
+    in_blob = _DataBlob(len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    out_blob = _DataBlob()
+
+    ok = ctypes.windll.crypt32.CryptProtectData(
+        ctypes.byref(in_blob),
+        "SIKAS-ARKAS-Helper Token",
+        None,
+        None,
+        None,
+        0,
+        ctypes.byref(out_blob),
+    )
+    if not ok:
+        raise OSError("CryptProtectData gagal mengenkripsi token.")
+
+    try:
+        return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+
+
+def dpapi_unprotect(blob: bytes) -> bytes:
+    """Mendekripsi byte hasil Windows DPAPI (hanya bisa dibaca oleh akun Windows yang sama)."""
+    if not _dpapi_available():
+        raise OSError("Windows DPAPI hanya tersedia di Windows.")
+
+    buf = ctypes.create_string_buffer(blob, len(blob))
+    in_blob = _DataBlob(len(blob), ctypes.cast(buf, ctypes.POINTER(ctypes.c_char)))
+    out_blob = _DataBlob()
+
+    ok = ctypes.windll.crypt32.CryptUnprotectData(
+        ctypes.byref(in_blob),
+        None,
+        None,
+        None,
+        None,
+        0,
+        ctypes.byref(out_blob),
+    )
+    if not ok:
+        raise OSError("CryptUnprotectData gagal mendekripsi token.")
+
+    try:
+        return ctypes.string_at(out_blob.pbData, out_blob.cbData)
+    finally:
+        ctypes.windll.kernel32.LocalFree(out_blob.pbData)
+
+
+def _dpapi_token_path(data_dir: Path | None = None) -> Path:
+    return get_data_dir(data_dir) / "token.dpapi"
+
+
+def save_dpapi_token(token: str, data_dir: Path | None = None) -> bool:
+    """Menyimpan sync_token terenkripsi via Windows DPAPI ke token.dpapi (PIN tidak pernah disimpan)."""
+    clean = str(token or "").strip()
+    if not clean or not _dpapi_available():
+        return False
+    try:
+        encrypted = dpapi_protect(clean.encode("utf-8"))
+        target = _dpapi_token_path(data_dir)
+        tmp = target.with_suffix(".dpapi.tmp")
+        tmp.write_bytes(encrypted)
+        tmp.replace(target)
+        return True
+    except OSError:
+        return False
+
+
+def load_dpapi_token(data_dir: Path | None = None) -> str:
+    """Memuat & mendekripsi sync_token dari token.dpapi. Mengembalikan '' jika tidak ada/rusak/non-Windows."""
+    if not _dpapi_available():
+        return ""
+    target = _dpapi_token_path(data_dir)
+    if not target.is_file():
+        return ""
+    try:
+        raw = target.read_bytes()
+        if not raw:
+            return ""
+        return dpapi_unprotect(raw).decode("utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def clear_dpapi_token(data_dir: Path | None = None) -> None:
+    """Menghapus token.dpapi tersimpan (dipanggil saat ganti token atau token dicabut di server)."""
+    target = _dpapi_token_path(data_dir)
+    try:
+        if target.is_file():
+            target.unlink()
+    except OSError:
+        pass

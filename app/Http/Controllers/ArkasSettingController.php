@@ -460,23 +460,27 @@ class ArkasSettingController extends Controller
         $plainToken = $stateStore->rotateHelperToken();
         $configJson = $this->buildHelperConfigJson($request, $plainToken);
         $panduan = implode("\r\n", [
-            '=== PANDUAN SINGKAT SIKAS -> ARKAS 4 HELPER (v2.1.0 - RKAS & BKU) ===',
+            '=== PANDUAN SINGKAT SIKAS -> ARKAS 4 HELPER (v2.2.0 - RKAS & BKU) ===',
             '',
-            '1. Ekstrak seluruh isi ZIP ini ke 1 folder yang sama di komputer Windows Anda.',
-            '   Pastikan SIKAS-ARKAS-Helper.exe dan sikas-helper.json tetap berdampingan.',
-            '2. Jalankan SIKAS-ARKAS-Helper.exe (URL server & Sync Token akan terisi otomatis).',
-            '   Masukkan PIN Sinkronisasi (4-6 digit), lalu klik Hubungkan & Verifikasi.',
-            '3. Fitur Utama:',
-            '   - Tab RKAS: Awal, Perubahan, Pergeseran (4 varian BOSP).',
-            '   - Tab BKU: Belanja 3 Langkah (perorangan/toko, nomor telepon, multi-item & multi-kegiatan).',
-            '   - Lapor Pajak: Auto-fill Tanggal Lapor & NTPN (lintas bulan & multi-NTPN pada BKU tertutup).',
-            '   - Tampilan Tabel 8 kolom rapi dengan navigasi keyboard & filter cepat.',
-            '4. Buka form terkait di ARKAS 4, pilih baris di tabel Helper, klik "Isi Form",',
-            '   periksa seluruh isian, lalu klik Simpan sendiri di ARKAS.',
+            'Dua cara mudah menghubungkan Helper ke SIKAS:',
+            'A. Menggunakan Paket .zip ini:',
+            '   1. Ekstrak seluruh isi ZIP ini ke 1 folder yang sama di komputer Windows Anda.',
+            '      Pastikan SIKAS-ARKAS-Helper.exe dan sikas-helper.json tetap berdampingan.',
+            '   2. Jalankan SIKAS-ARKAS-Helper.exe (URL & Token terisi otomatis), masukkan PIN.',
+            'B. Menggunakan 1 File .exe saja (tanpa file .json):',
+            '   1. Di web SIKAS (tab 3. Auto-Fill RKAS & BKU), klik "Buat Kode Pairing (6 Digit)".',
+            '   2. Buka SIKAS-ARKAS-Helper.exe, isi URL Server, Kode Pairing (berlaku 5 menit, 1x pakai), & PIN.',
+            '   3. Token disimpan terenkripsi di Windows DPAPI — besok cukup masukkan PIN saja.',
+            '',
+            'Fitur Utama:',
+            '- Tab RKAS: Awal, Perubahan, Pergeseran (4 varian BOSP).',
+            '- Tab BKU: Belanja 3 Langkah (perorangan/toko, nomor telepon, multi-item & multi-kegiatan).',
+            '- Lapor Pajak: Auto-fill Tanggal Lapor & NTPN (lintas bulan & multi-NTPN pada BKU tertutup).',
+            '- Tampilan Tabel 8 kolom rapi dengan navigasi keyboard & filter cepat.',
             '',
             'Catatan Keamanan:',
             '- Helper TIDAK menyentuh file arkas.db dan TIDAK pernah menekan tombol Simpan/Hapus otomatis.',
-            '- PIN Sinkronisasi tidak pernah disimpan di dalam sikas-helper.json maupun log komputer.',
+            '- PIN Sinkronisasi tidak pernah disimpan di file konfigurasi maupun log komputer.',
             '- Tekan tombol ESC kapan saja untuk menghentikan pengisian otomatis.',
             '',
         ]);
@@ -504,6 +508,30 @@ class ArkasSettingController extends Controller
             'Content-Type' => 'application/zip',
             'Cache-Control' => 'no-store, no-cache, must-revalidate',
         ])->deleteFileAfterSend(true);
+    }
+
+    /**
+     * Membuat kode pairing 6 digit sekali pakai (TTL 5 menit) agar .exe standalone bisa terhubung tanpa sikas-helper.json.
+     */
+    public function generateHelperPairingCode(ArkasStateStore $stateStore): JsonResponse
+    {
+        if (! $stateStore->hasAgentPin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Atur PIN Sinkronisasi (4-6 digit) terlebih dahulu sebelum membuat Kode Pairing.',
+            ], 422);
+        }
+
+        $pairing = $stateStore->issueHelperPairingCode(300);
+
+        return response()->json([
+            'status' => 'ok',
+            'pairing_code' => $pairing['code'],
+            'formatted_code' => $pairing['formatted_code'],
+            'expires_at' => $pairing['expires_at'],
+            'ttl_seconds' => $pairing['ttl_seconds'],
+            'agent' => $stateStore->getAgentSummary(),
+        ]);
     }
 
     /**
