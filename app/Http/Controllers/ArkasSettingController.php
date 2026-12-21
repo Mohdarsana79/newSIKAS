@@ -460,14 +460,14 @@ class ArkasSettingController extends Controller
         $plainToken = $stateStore->rotateHelperToken();
         $configJson = $this->buildHelperConfigJson($request, $plainToken);
         $panduan = implode("\r\n", [
-            '=== PANDUAN SINGKAT SIKAS -> ARKAS 4 HELPER (v1.5.0) ===',
+            '=== PANDUAN SINGKAT SIKAS -> ARKAS 4 HELPER (v2.0.0 - RKAS & BKU) ===',
             '',
             '1. Ekstrak seluruh isi ZIP ini ke 1 folder yang sama di komputer Windows Anda.',
             '   Pastikan SIKAS-ARKAS-Helper.exe dan sikas-helper.json tetap berdampingan.',
             '2. Jalankan SIKAS-ARKAS-Helper.exe (URL server & Sync Token akan terisi otomatis).',
             '   Masukkan PIN Sinkronisasi (4-6 digit), lalu klik Hubungkan & Verifikasi.',
-            '3. Buka form Tambah/Ubah Kegiatan RKAS di ARKAS 4, pilih item di Helper,',
-            '   klik "Isi Form ARKAS", periksa seluruh isian, lalu klik Simpan sendiri di ARKAS.',
+            '3. Pilih tab RKAS atau BKU, buka form terkait di ARKAS 4, pilih item di Helper,',
+            '   klik "Isi Form", periksa seluruh isian, lalu klik Simpan sendiri di ARKAS.',
             '',
             'Catatan Keamanan:',
             '- Helper TIDAK menyentuh file arkas.db dan TIDAK pernah menekan tombol Simpan/Hapus otomatis.',

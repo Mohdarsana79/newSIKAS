@@ -5,10 +5,11 @@ from ui_app import HelperApp
 
 
 def test_no_float_font_sizes_in_ui_app() -> None:
-    ui_path = Path(__file__).resolve().parent.parent / "ui_app.py"
-    source = ui_path.read_text(encoding="utf-8")
-    floats = re.findall(r"CTkFont\([^)]*size\s*=\s*\d+\.\d+", source)
-    assert floats == [], f"Ditemukan ukuran font float pada CTkFont: {floats}"
+    base_dir = Path(__file__).resolve().parent.parent
+    for fname in ("ui_app.py", "bku_panel.py", "table_widget.py"):
+        source = (base_dir / fname).read_text(encoding="utf-8")
+        floats = re.findall(r"CTkFont\([^)]*size\s*=\s*\d+\.\d+", source)
+        assert floats == [], f"Ditemukan ukuran font float pada CTkFont di {fname}: {floats}"
 
 
 def test_helper_app_initializes_without_tcl_error() -> None:
@@ -57,6 +58,10 @@ def test_auto_advance_and_copy_uraian_ux() -> None:
         app.queue_items = [item3, item1, item2]
         app._apply_local_filter(auto_advance_from_key=item1["item_key"])
         assert app.selected_item is item2
+        assert len(app.queue_table.tree.cget("columns")) == 8
+        assert app.queue_table.row_count() == 3
+        assert app.queue_table.tree.item("0", "tags") == ("odd",)
+        assert app.queue_table.tree.item("1", "tags") == ("status_done",)
 
         # Wrap-around saat item terakhir selesai
         item2["progress_status"] = "done"
@@ -119,5 +124,148 @@ def test_handle_progress_error_preserves_queue_and_shows_retry() -> None:
         assert app._failed_progress_status == "done"
         assert "Server sedang sibuk" in app.action_status_lbl.cget("text")
         assert bool(app.action_retry_btn.winfo_manager()) is True
+    finally:
+        app.destroy()
+
+
+def test_bku_tab_switch_checklist_and_progress_retry() -> None:
+    from api_client import ApiError
+
+    app = HelperApp()
+    try:
+        app.withdraw()
+        app._on_tab_change("BKU")
+        assert app.active_tab == "BKU"
+
+        tx_belanja = {
+            "item_key": "1" * 64,
+            "item_fingerprint": "f" * 64,
+            "entry_type": "belanja",
+            "can_autofill": True,
+            "progress_status": "pending",
+            "tanggal": "2026-06-10",
+            "tanggal_label": "10 Juni 2026",
+            "jenis_transaksi": "non-tunai",
+            "is_siplah": True,
+            "nama_toko": "Toko Surya",
+            "nomor_nota": "BNU-01",
+            "uraian": "Belanja ATK",
+            "nominal": 250000,
+            "items": [{"uraian": "Kertas HVS", "volume": 5, "harga_satuan": 50000}],
+            "pajak": {"has_pajak": False},
+        }
+        tx_pajak = {
+            "item_key": "2" * 64,
+            "item_fingerprint": "e" * 64,
+            "entry_type": "lapor_pajak",
+            "can_autofill": True,
+            "progress_status": "pending",
+            "tanggal": "2026-06-12",
+            "tanggal_label": "12 Juni 2026",
+            "tanggal_transaksi": "2026-06-10",
+            "tanggal_transaksi_label": "10 Juni 2026",
+            "uraian": "Lapor PPh 23",
+            "nominal": 10000,
+            "ntpn": "NTPN998877",
+            "ntpn_entries": [{"tanggal_lapor": "2026-06-12", "ntpn": "NTPN998877"}],
+        }
+        tx_kas = {
+            "item_key": "3" * 64,
+            "item_fingerprint": "d" * 64,
+            "entry_type": "penerimaan",
+            "can_autofill": False,
+            "progress_status": "pending",
+            "tanggal": "2026-06-01",
+            "tanggal_label": "1 Juni 2026",
+            "uraian": "BOSP Reguler Tahap 1",
+            "nominal": 5000000,
+        }
+        app.bku_panel.queue_items = [tx_belanja, tx_pajak, tx_kas]
+        app.bku_panel._apply_local_filter()
+        assert len(app.bku_panel.queue_table.tree.cget("columns")) == 8
+        assert app.bku_panel.queue_table.row_count() == 3
+        app.bku_panel._select_item(tx_belanja)
+        assert str(app.bku_panel.fill_btn.cget("state")) == "normal"
+
+        app.bku_panel._select_item(tx_pajak)
+        assert str(app.bku_panel.fill_btn.cget("state")) == "normal"
+        assert app.bku_panel.fill_btn.cget("text") == "Isi Lapor Pajak"
+        assert str(app.bku_panel.copy_ntpn_btn.cget("state")) == "normal"
+
+        app.bku_panel._select_item(tx_kas)
+        assert str(app.bku_panel.fill_btn.cget("state")) == "disabled"
+
+        app.bku_panel._handle_progress_error(ApiError("Timeout server", status_code=500), "done")
+        app.update_idletasks()
+        assert app.bku_panel.queue_items == [tx_belanja, tx_pajak, tx_kas]
+        assert bool(app.bku_panel.action_retry_btn.winfo_manager()) is True
+    finally:
+        app.destroy()
+
+
+def test_table_selection_and_resize_do_not_loop() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    app = HelperApp()
+    try:
+        app.withdraw()
+        rkas_items = [
+            {
+                "item_key": "a" * 64,
+                "item_fingerprint": "1" * 64,
+                "progress_status": "pending",
+                "action_type": "add",
+                "uraian": "Item A",
+                "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}],
+            },
+            {
+                "item_key": "b" * 64,
+                "item_fingerprint": "2" * 64,
+                "progress_status": "done",
+                "action_type": "add",
+                "uraian": "Item B",
+                "alokasi_bulanan": [{"bulan": "Februari", "jumlah": 2}],
+            },
+        ]
+        bku_items = [
+            {
+                "item_key": "c" * 64,
+                "item_fingerprint": "3" * 64,
+                "entry_type": "belanja",
+                "can_autofill": True,
+                "progress_status": "pending",
+                "tanggal": "2026-10-13",
+                "tanggal_label": "13 Oktober 2026",
+                "jenis_transaksi": "non-tunai",
+                "nama_toko": "Hera Cell",
+                "uraian": "Tagihan Listrik",
+                "nominal": 105000,
+                "items": [],
+                "pajak": {"has_pajak": False},
+            },
+        ]
+
+        with (
+            patch.object(app, "_on_table_select", wraps=app._on_table_select) as rkas_sel,
+            patch.object(app.bku_panel, "_on_table_select", wraps=app.bku_panel._on_table_select) as bku_sel,
+        ):
+            app.queue_items = rkas_items
+            app._apply_local_filter()
+            app.bku_panel.queue_items = bku_items
+            app.bku_panel._apply_local_filter()
+
+            # Flush queued async <<TreeviewSelect>> and <Configure> events
+            for _ in range(5):
+                app.update()
+
+            # Trigger resize events repeatedly with tiny jitter (<16px)
+            app._on_detail_resize(SimpleNamespace(width=420))
+            first_width = app._last_detail_width
+            app._on_detail_resize(SimpleNamespace(width=424))
+            assert app._last_detail_width == first_width
+
+            assert rkas_sel.call_count == 0
+            assert bku_sel.call_count == 0
     finally:
         app.destroy()

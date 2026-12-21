@@ -68,3 +68,23 @@ def test_client_handles_connection_error() -> None:
     with pytest.raises(ApiError) as exc:
         client.ping()
     assert "Tidak dapat terhubung" in exc.value.message
+
+
+def test_client_bku_endpoints() -> None:
+    session = MagicMock()
+    session.request.return_value = _make_response(200, {"status": "ok"})
+    client = SikasApiClient("https://sikas.test", "tok64", "123456", device_name="PC-BKU", session=session)
+
+    client.get_bku_options()
+    assert session.request.call_args.kwargs["url"] == "https://sikas.test/arkas-agent/bku/options"
+
+    client.get_bku_queue("reguler", 3, 6)
+    kwargs = session.request.call_args.kwargs
+    assert kwargs["url"] == "https://sikas.test/arkas-agent/bku/queue"
+    assert kwargs["params"] == {"variant": "reguler", "penganggaran_id": 3, "bulan": 6}
+
+    client.save_bku_progress("reguler", 3, 6, "a" * 64, "b" * 64, "done")
+    kwargs = session.request.call_args.kwargs
+    assert kwargs["url"] == "https://sikas.test/arkas-agent/bku/progress"
+    assert kwargs["json"]["bulan"] == 6
+    assert kwargs["json"]["status"] == "done"

@@ -11,10 +11,23 @@ import customtkinter as ctk
 
 from api_client import ApiError, SikasApiClient
 from arkas_uia import ArkasUiaEngine, FillReport
+from bku_panel import BkuPanel
 from config_loader import APP_VERSION, get_asset_path, load_helper_config, load_settings, save_settings
 from matcher import extract_ptk_name_and_id
 from selector_profile import load_effective_profile
+from table_widget import ColumnSpec, QueueTableWidget
 from uia_inspector import save_snapshot_to_file
+
+RKAS_TABLE_COLUMNS: list[ColumnSpec] = [
+    ("no", "No", 38, "center", False),
+    ("aksi", "Aksi", 68, "center", False),
+    ("kegiatan", "Kegiatan", 190, "w", True),
+    ("rekening", "Rekening", 120, "w", False),
+    ("uraian", "Uraian", 240, "w", True),
+    ("bulan", "Bulan", 125, "w", False),
+    ("total", "Total", 105, "e", False),
+    ("status", "Status", 82, "center", False),
+]
 
 logger = logging.getLogger("sikas_arkas_helper")
 
@@ -101,6 +114,7 @@ class HelperApp(ctk.CTk):
 
         self.settings = load_settings()
         self.helper_cfg = load_helper_config()
+        self._last_detail_width = 0
 
         self.title(f"SIKAS → ARKAS 4 Helper v{APP_VERSION}")
         ico_path = get_asset_path("sikas.ico")
@@ -134,6 +148,8 @@ class HelperApp(ctk.CTk):
         self._failed_progress_status: str | None = None
         self.auto_advance_var = ctk.BooleanVar(value=bool(self.settings.get("auto_advance_next", True)))
         self._pending_auto_advance = False
+        self.active_tab = "RKAS"
+        self._bku_loaded = False
 
         # Mapping dropdown filter aktif
         self._year_map: dict[str, int] = {}
@@ -411,8 +427,8 @@ class HelperApp(ctk.CTk):
     def _build_main_screen(self) -> None:
         root = self.main_frame
         root.grid_columnconfigure(0, weight=1)
-        # Daftar kegiatan SIKAS WAJIB selalu tampil minimal ~260px & menyerap sisa tinggi layar
-        root.grid_rowconfigure(3, weight=1, minsize=260)
+        # Row 2 memuat panel aktif (RKAS atau BKU) dan menyerap seluruh sisa tinggi layar
+        root.grid_rowconfigure(2, weight=1, minsize=340)
 
         # Row 0: Bar atas
         topbar = ctk.CTkFrame(root, corner_radius=8)
@@ -450,9 +466,26 @@ class HelperApp(ctk.CTk):
             command=self._disconnect,
         ).grid(row=0, column=3, padx=(2, 6), pady=4)
 
-        # Row 1: Panel Filter Ringkas
-        filters = ctk.CTkFrame(root, corner_radius=8)
-        filters.grid(row=1, column=0, sticky="ew", pady=(0, 4))
+        # Row 1: Tab switcher [ RKAS | BKU ]
+        self.tab_switcher = ctk.CTkSegmentedButton(
+            root,
+            values=["RKAS", "BKU"],
+            height=28,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=self._on_tab_change,
+        )
+        self.tab_switcher.grid(row=1, column=0, sticky="ew", pady=(0, 4))
+        self.tab_switcher.set("RKAS")
+
+        # Row 2: Container RKAS (dipakai default saat tab == 'RKAS')
+        self.rkas_container = ctk.CTkFrame(root, fg_color="transparent")
+        self.rkas_container.grid(row=2, column=0, sticky="nsew")
+        self.rkas_container.grid_columnconfigure(0, weight=1)
+        self.rkas_container.grid_rowconfigure(2, weight=1, minsize=200)
+
+        # Panel filter RKAS
+        filters = ctk.CTkFrame(self.rkas_container, corner_radius=8)
+        filters.grid(row=0, column=0, sticky="ew", pady=(0, 4))
         filters.grid_columnconfigure(0, weight=0)
         filters.grid_columnconfigure(1, weight=1)
         filters.grid_columnconfigure(2, weight=1)
@@ -569,24 +602,30 @@ class HelperApp(ctk.CTk):
             command=self._clear_search,
         ).grid(row=0, column=1, padx=(3, 0))
 
-        # Row 2: Ringkasan progres
+        # Row 1: Ringkasan progres RKAS
         self.summary_lbl = ctk.CTkLabel(
-            root,
+            self.rkas_container,
             text="0 / 0 Selesai",
             font=ctk.CTkFont(size=11, weight="bold"),
             anchor="w",
         )
-        self.summary_lbl.grid(row=2, column=0, sticky="ew", padx=4, pady=(0, 2))
+        self.summary_lbl.grid(row=1, column=0, sticky="ew", padx=4, pady=(0, 2))
 
-        # Row 3: Daftar kartu antrean SIKAS (DOMINAN & SCROLLABLE)
-        self.list_frame = ctk.CTkScrollableFrame(root, corner_radius=8)
-        self.list_frame.grid(row=3, column=0, sticky="nsew", pady=(0, 4))
-        self.list_frame.grid_columnconfigure(0, weight=1)
+        # Row 2: Tabel antrean SIKAS (DOMINAN & SCROLLABLE)
+        self.queue_table = QueueTableWidget(
+            self.rkas_container,
+            columns=RKAS_TABLE_COLUMNS,
+            on_select=self._on_table_select,
+            style_prefix="Rkas",
+        )
+        self.queue_table.grid(row=2, column=0, sticky="nsew", pady=(0, 4))
+        self.list_frame = self.queue_table
 
-        # Row 4: Panel detail item terpilih (RINGKAS & ANTI-TERPOTONG)
-        self.detail_frame = ctk.CTkFrame(root, corner_radius=8)
-        self.detail_frame.grid(row=4, column=0, sticky="ew", pady=(0, 4))
+        # Row 3: Panel detail item terpilih (RINGKAS & ANTI-TERPOTONG)
+        self.detail_frame = ctk.CTkFrame(self.rkas_container, corner_radius=8)
+        self.detail_frame.grid(row=3, column=0, sticky="ew", pady=(0, 4))
         self.detail_frame.grid_columnconfigure(0, weight=1)
+        self.detail_frame.bind("<Configure>", self._on_detail_resize)
 
         detail_header = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
         detail_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 1))
@@ -790,9 +829,19 @@ class HelperApp(ctk.CTk):
         )
         self.auto_advance_chk.grid(row=0, column=3, padx=(4, 0), sticky="e")
 
-        # Row 5: Footer log + tombol Inspeksi
+        # Row 2 (alternatif): Panel BKU / Penatausahaan (di-mount saat tab == 'BKU')
+        self.bku_panel = BkuPanel(
+            root,
+            speed_var=self.speed_var,
+            auto_advance_var=self.auto_advance_var,
+            on_log=self._set_footer_log,
+            on_fill_state_change=self._apply_window_fill_yield,
+            on_auth_expired=self._on_auth_expired_from_panel,
+        )
+
+        # Row 3: Footer log + tombol Inspeksi (dipakai bersama oleh tab RKAS & BKU)
         footer = ctk.CTkFrame(root, corner_radius=8)
-        footer.grid(row=5, column=0, sticky="ew")
+        footer.grid(row=3, column=0, sticky="ew")
         footer.grid_columnconfigure(0, weight=1)
 
         self.log_lbl = ctk.CTkLabel(
@@ -874,17 +923,60 @@ class HelperApp(ctk.CTk):
         self.log_lbl.configure(text=message, text_color=colors.get(level, colors["info"]))
         logger.info("[%s] %s", level, message)
 
+    def _on_tab_change(self, tab_name: str) -> None:
+        self.active_tab = tab_name
+        if tab_name == "BKU":
+            self.rkas_container.grid_forget()
+            self.bku_panel.grid(row=2, column=0, sticky="nsew")
+            if self.api_client and not self._bku_loaded:
+                self._bku_loaded = True
+                self.bku_panel.load_options(self.api_client, self.profile)
+        else:
+            self.bku_panel.grid_forget()
+            self.rkas_container.grid(row=2, column=0, sticky="nsew")
+
+    def _apply_window_fill_yield(self, filling: bool) -> None:
+        if filling:
+            try:
+                self.attributes("-topmost", False)
+                self.lower()
+                self.update_idletasks()
+            except Exception:
+                pass
+        else:
+            try:
+                self.attributes("-topmost", bool(self.topmost_var.get()))
+                self.lift()
+            except Exception:
+                pass
+
+    def _on_auth_expired_from_panel(self, message: str) -> None:
+        self.api_client = None
+        self._bku_loaded = False
+        self.connect_status_lbl.configure(text=message, text_color="#dc2626")
+        self._show_connect_screen()
+
     def _disconnect(self) -> None:
         self.stop_event.set()
         self.api_client = None
+        self._bku_loaded = False
         self.queue_items = []
         self.queue_error = None
         self.selected_item = None
+        self.bku_panel.reset_state()
+        self.active_tab = "RKAS"
+        self.tab_switcher.set("RKAS")
+        self.bku_panel.grid_forget()
+        self.rkas_container.grid(row=2, column=0, sticky="nsew")
         self.connect_status_lbl.configure(text="Sesi diputus. Masukkan PIN untuk terhubung kembali.", text_color="#64748b")
         self._show_connect_screen()
 
     def _refresh_all(self) -> None:
         if not self.api_client:
+            return
+        if self.active_tab == "BKU":
+            self._bku_loaded = True
+            self.bku_panel.load_options(self.api_client, self.profile)
             return
         client = self.api_client
 
@@ -1193,109 +1285,66 @@ class HelperApp(ctk.CTk):
             self._select_item(None)
             self._render_queue_cards()
 
-    def _render_queue_cards(self) -> None:
-        for child in self.list_frame.winfo_children():
-            child.destroy()
+    def _on_table_select(self, item: dict[str, Any]) -> None:
+        self._select_item(item, rerender=False)
 
+    def _on_detail_resize(self, event: Any) -> None:
+        width = int(getattr(event, "width", 0) or 0)
+        if width < 180 or abs(width - self._last_detail_width) < 16:
+            return
+        self._last_detail_width = width
+        self.detail_title_lbl.configure(wraplength=max(180, width - 84))
+        self.detail_meta_lbl.configure(wraplength=max(200, width - 24))
+        self.diff_lbl.configure(wraplength=max(200, width - 24))
+
+    def _render_queue_cards(self) -> None:
         if self.is_loading_queue:
-            ctk.CTkLabel(
-                self.list_frame,
-                text="⏳ Memuat data RKAS dari SIKAS...",
-                text_color="#64748b",
-                font=ctk.CTkFont(size=11),
-            ).grid(row=0, column=0, pady=28)
+            self.queue_table.show_loading("⏳ Memuat data RKAS dari SIKAS...")
             return
 
         if self.queue_error:
-            err_box = ctk.CTkFrame(
-                self.list_frame,
-                fg_color=("#fee2e2", "#450a0a"),
-                border_width=1,
-                border_color=("#fca5a5", "#dc2626"),
-                corner_radius=8,
+            self.queue_table.show_error(
+                "⚠ Gagal memuat data dari SIKAS",
+                self.queue_error,
+                on_retry=self._load_queue,
             )
-            err_box.grid(row=0, column=0, sticky="ew", padx=6, pady=12)
-            err_box.grid_columnconfigure(0, weight=1)
-
-            ctk.CTkLabel(
-                err_box,
-                text="⚠ Gagal memuat data dari SIKAS",
-                text_color=("#991b1b", "#fecaca"),
-                font=ctk.CTkFont(size=11, weight="bold"),
-                anchor="w",
-            ).grid(row=0, column=0, padx=10, pady=(10, 4), sticky="ew")
-
-            ctk.CTkLabel(
-                err_box,
-                text=self.queue_error,
-                text_color=("#7f1d1d", "#fca5a5"),
-                font=ctk.CTkFont(size=10),
-                wraplength=360,
-                justify="left",
-                anchor="w",
-            ).grid(row=1, column=0, padx=10, pady=(0, 8), sticky="ew")
-
-            ctk.CTkButton(
-                err_box,
-                text="Coba Muat Ulang",
-                height=28,
-                fg_color="#dc2626",
-                hover_color="#b91c1c",
-                command=self._load_queue,
-            ).grid(row=2, column=0, padx=10, pady=(0, 10), sticky="ew")
             return
 
         if not self.filtered_items:
-            ctk.CTkLabel(
-                self.list_frame,
-                text="Tidak ada item RKAS sesuai filter.",
-                text_color="#64748b",
-                font=ctk.CTkFont(size=11),
-            ).grid(row=0, column=0, pady=24)
+            self.queue_table.show_empty("Tidak ada item RKAS sesuai filter.")
             return
 
         selected_key = self.selected_item.get("item_key") if self.selected_item else None
+        rows: list[tuple[dict[str, Any], tuple[str, ...], str | None]] = []
 
-        for idx, item in enumerate(self.filtered_items):
-            uraian = _truncate(str(item.get("uraian_arkas") or item.get("uraian") or "-"), 48)
+        for idx, item in enumerate(self.filtered_items, start=1):
+            uraian = str(item.get("uraian_arkas") or item.get("uraian") or "-")
             p_status = str(item.get("progress_status") or "pending")
-            p_label, p_color = STATUS_BADGE.get(p_status, ("BELUM", "#64748b"))
+            p_label, _p_color = STATUS_BADGE.get(p_status, ("BELUM", "#64748b"))
             a_type = str(item.get("action_type") or "add")
-            a_label, a_color = ACTION_BADGE.get(a_type, ("TAMBAH", "#2563eb"))
+            a_label, _a_color = ACTION_BADGE.get(a_type, ("TAMBAH", "#2563eb"))
 
             keg_kode = str(item.get("kode_kegiatan") or "-")
-            keg_nama = _truncate(str(item.get("nama_kegiatan") or ""), 38)
+            keg_nama = str(item.get("nama_kegiatan") or "").strip()
+            keg_text = f"{keg_kode} {keg_nama}".strip() if keg_nama else keg_kode
             rek_kode = str(item.get("kode_rekening") or "-")
-            months = _format_months_badge(item.get("alokasi_bulanan") or [])
+            months = _format_months_badge(item.get("alokasi_bulanan") or []) or "-"
+            total_text = format_rupiah(item.get("total_anggaran"))
 
-            line2 = f"{keg_kode} • {keg_nama}" if keg_nama else keg_kode
-            line3 = f"{rek_kode} • {months or '-'} • {format_rupiah(item.get('total_anggaran'))}  [{p_label}]"
-            text = f"[{a_label}] {uraian}\n{line2}\n{line3}"
+            status_tag: str | None = None
+            if a_type == "delete":
+                status_tag = "action_delete"
+            elif p_status == "done":
+                status_tag = "status_done"
+            elif p_status == "skipped":
+                status_tag = "status_skipped"
+            elif p_status == "stale":
+                status_tag = "status_stale"
 
-            is_selected = selected_key is not None and item.get("item_key") == selected_key
-            if is_selected:
-                fg = ("#dbeafe", "#1e3a5f")
-                border_color = "#2563eb"
-                border_w = 2
-            else:
-                fg = ("#f8fafc", "#1e293b")
-                border_color = p_color if p_status != "pending" else a_color
-                border_w = 1
+            values = (str(idx), a_label, keg_text, rek_kode, uraian, months, total_text, p_label)
+            rows.append((item, values, status_tag))
 
-            btn = ctk.CTkButton(
-                self.list_frame,
-                text=text,
-                anchor="w",
-                fg_color=fg,
-                hover_color=("#e2e8f0", "#334155"),
-                text_color=("#0f172a", "#f8fafc"),
-                border_width=border_w,
-                border_color=border_color,
-                corner_radius=8,
-                font=ctk.CTkFont(size=10),
-                command=lambda it=item: self._select_item(it, rerender=True),
-            )
-            btn.grid(row=idx, column=0, sticky="ew", padx=2, pady=2)
+        self.queue_table.set_rows(rows, selected_key=str(selected_key) if selected_key else None)
 
     def _select_item(self, item: dict[str, Any] | None, rerender: bool = False, preserve_banner: bool = False) -> None:
         self.selected_item = item
@@ -1389,6 +1438,8 @@ class HelperApp(ctk.CTk):
 
         if rerender:
             self._render_queue_cards()
+        else:
+            self.queue_table.select_key(item.get("item_key"))
 
     def _selected_months(self) -> list[dict[str, Any]]:
         return [m for m, var in self.month_vars if var.get()]

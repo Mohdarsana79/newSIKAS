@@ -1,7 +1,7 @@
 {
-  "profile_version": "1.3.0",
+  "profile_version": "2.2.0",
   "arkas_version": "4.3.3",
-  "updated_at": "2026-12-21",
+  "updated_at": "2026-12-22",
   "window": {
     "title_contains": ["ARKAS"],
     "process_name_contains": ["arkas_desktop"],
@@ -57,6 +57,96 @@
     "satuan_input": {
       "control_type": "EditControl",
       "automation_id_template": "anggaran_bulan.{index}.satuan"
+    }
+  },
+  "bku": {
+    "dialog_root": {
+      "automation_id": "dialog-content",
+      "fallback_automation_id": "dialog-description"
+    },
+    "forbidden_button_labels": [
+      "button-submit",
+      "Simpan",
+      "Simpan Pembelanjaan",
+      "Hapus",
+      "Ya, Hapus",
+      "Tutup BKU"
+    ],
+    "stepper_labels": {
+      "1": "Detail Transaksi",
+      "2": "Detail Barang/Jasa",
+      "3": "Perhitungan Pajak"
+    },
+    "selectors": {
+      "siplah_checkbox": {
+        "control_type": "CheckBoxControl",
+        "name_contains": ["checkbox-is-siplah"]
+      },
+      "tanggal_transaksi_input": {
+        "control_type": "EditControl",
+        "automation_id": "transactionDate"
+      },
+      "jenis_transaksi_select": {
+        "control_type": "ButtonControl",
+        "automation_id_prefix": "headlessui-listbox-button-"
+      },
+      "nama_toko_input": {
+        "control_type": "EditControl",
+        "automation_id": "storeName"
+      },
+      "alamat_toko_input": {
+        "control_type": "EditControl",
+        "automation_id": "storeAddress"
+      },
+      "telepon_toko_input": {
+        "control_type": "EditControl",
+        "automation_id": "storeTelephone"
+      },
+      "npwp_input": {
+        "control_type": "EditControl",
+        "automation_id": "storeNPWP"
+      },
+      "nomor_nota_input": {
+        "control_type": "EditControl",
+        "automation_id": "noNota"
+      },
+      "tanggal_nota_input": {
+        "control_type": "EditControl",
+        "automation_id": "shoppingDate"
+      },
+      "kegiatan_input": {
+        "control_type": "EditControl",
+        "automation_id_template": "kegiatanList.{index}.kegiatan"
+      },
+      "rekening_input": {
+        "control_type": "EditControl",
+        "automation_id_template": "kegiatanList.{index}.rekeningBelanja"
+      },
+      "uraian_jumlah_input": {
+        "control_type": "EditControl",
+        "automation_id_template": "kegiatanList.0.uraianList.{index}.jumlah"
+      },
+      "uraian_harga_input": {
+        "control_type": "EditControl",
+        "automation_id_template": "kegiatanList.0.uraianList.{index}.hargaSatuan"
+      },
+      "step_action_button": {
+        "control_type": "ButtonControl",
+        "name_contains": ["button-submit"]
+      },
+      "lapor_pajak_tanggal_input": {
+        "control_type": "EditControl",
+        "automation_id_template": "ntpns.{index}.tanggalLapor"
+      },
+      "lapor_pajak_ntpn_input": {
+        "control_type": "EditControl",
+        "automation_id_template": "ntpns.{index}.ntpn"
+      },
+      "lapor_pajak_tambah_btn": {
+        "control_type": "TextControl",
+        "name_contains": ["Tambah NTPN"],
+        "click_parent_if_text": true
+      }
     }
   },
   "timings_ms": {

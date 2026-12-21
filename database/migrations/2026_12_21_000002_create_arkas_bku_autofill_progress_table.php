@@ -1,0 +1,38 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('arkas_bku_autofill_progress', function (Blueprint $table) {
+            $table->id();
+            $table->string('variant', 32);
+            $table->unsignedBigInteger('penganggaran_id');
+            $table->unsignedTinyInteger('bulan');
+            $table->string('item_key', 64);
+            $table->string('item_fingerprint', 64);
+            $table->string('status', 16);
+            $table->string('device_name', 120)->nullable();
+            $table->timestamp('marked_at')->nullable();
+            $table->timestamps();
+
+            $table->unique(
+                ['variant', 'penganggaran_id', 'bulan', 'item_key'],
+                'arkas_bku_autofill_progress_unique'
+            );
+            $table->index(
+                ['variant', 'penganggaran_id', 'bulan'],
+                'arkas_bku_autofill_progress_scope_idx'
+            );
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('arkas_bku_autofill_progress');
+    }
+};

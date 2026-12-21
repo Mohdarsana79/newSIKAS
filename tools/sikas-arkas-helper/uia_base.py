@@ -446,10 +446,23 @@ class ArkasUiaBase:
             )
         raise ElementNotFoundError(f"Elemen '{selector_key}' tidak ditemukan atau belum aktif di form ARKAS 4.")
 
-    def _safe_click(self, control: Any, hwnd: int) -> None:
+    def _safe_click(self, control: Any, hwnd: int, left_biased: bool = False) -> None:
         self.check_abort()
         self.assert_arkas_focused(hwnd)
         self.assert_not_forbidden(control)
+        if left_biased:
+            rect = self._safe_rect(control)
+            if rect is not None and (rect[2] - rect[0]) > 240:
+                try:
+                    import uiautomation as auto
+
+                    width = rect[2] - rect[0]
+                    x = rect[0] + min(width // 2, 120)
+                    y = (rect[1] + rect[3]) // 2
+                    auto.Click(x, y)
+                    return
+                except Exception:
+                    pass
         try:
             control.Click(simulateMove=False)
         except Exception:
@@ -458,7 +471,7 @@ class ArkasUiaBase:
             except Exception as exc:
                 raise ElementNotFoundError(f"Gagal mengklik elemen '{getattr(control, 'Name', '')}': {exc}") from exc
 
-    def _type_or_paste(self, control: Any, text: str, hwnd: int) -> None:
+    def _type_or_paste(self, control: Any, text: str, hwnd: int, left_biased: bool = False) -> None:
         import pyperclip
         import uiautomation as auto
 
@@ -470,7 +483,7 @@ class ArkasUiaBase:
             control.SetFocus()
         except Exception:
             pass
-        self._safe_click(control, hwnd)
+        self._safe_click(control, hwnd, left_biased=left_biased)
         self._sleep_guarded(self._timing_sec("after_focus", 120), hwnd)
 
         old_clipboard = ""

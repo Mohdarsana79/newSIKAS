@@ -4,6 +4,7 @@ use App\Config\VariantConfig;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AiCopilotTtsController;
 use App\Http\Controllers\ArkasAgentController;
+use App\Http\Controllers\ArkasBkuAutofillController;
 use App\Http\Controllers\ArkasRkasAutofillController;
 use App\Http\Controllers\BapController;
 use App\Http\Controllers\DashboardController;
@@ -135,6 +136,11 @@ Route::prefix('arkas-agent')
         Route::get('/rkas/queue', [ArkasRkasAutofillController::class, 'queue'])->name('rkas-queue');
         Route::post('/rkas/progress', [ArkasRkasAutofillController::class, 'progress'])->name('rkas-progress');
         Route::get('/rkas/profile', [ArkasRkasAutofillController::class, 'profile'])->name('rkas-profile');
+
+        // Auto-Fill BKU / Penatausahaan helper endpoints (v2)
+        Route::get('/bku/options', [ArkasBkuAutofillController::class, 'options'])->name('bku-options');
+        Route::get('/bku/queue', [ArkasBkuAutofillController::class, 'queue'])->name('bku-queue');
+        Route::post('/bku/progress', [ArkasBkuAutofillController::class, 'progress'])->name('bku-progress');
     });
 
 Route::get('/dashboard', [DashboardController::class, 'index'])->middleware(['auth', 'verified'])->name('dashboard');

@@ -777,14 +777,14 @@ export default function ArkasConfigModal({
                             </div>
                         </div>
                     ) : activeTab === 'helper' ? (
-                        /* ================= TAB 3: AUTO-FILL RKAS KE ARKAS 4 ================= */
+                        /* ================= TAB 3: AUTO-FILL RKAS & BKU KE ARKAS 4 ================= */
                         <div className="space-y-4">
                             <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/70 px-4 py-3 text-[11px] dark:border-indigo-500/20 dark:bg-indigo-500/10">
                                 <p className="font-extrabold text-indigo-800 dark:text-indigo-200">
-                                    Auto-Fill RKAS ke ARKAS 4.3.3 (Desktop Helper)
+                                    Auto-Fill RKAS &amp; BKU ke ARKAS 4.3.3 (Desktop Helper v2.0)
                                 </p>
                                 <p className="mt-1 text-[10px] font-medium leading-relaxed text-indigo-700/90 dark:text-indigo-200/80">
-                                    Mengisi form RKAS (Awal, Perubahan &amp; Pergeseran untuk 4 varian BOSP) langsung melalui antarmuka frontend <strong>ARKAS 4.3.3</strong> tanpa menyentuh <code className="font-bold">arkas.db</code> dan <strong>tidak pernah menekan Simpan otomatis</strong>. Bekerja untuk SIKAS Lokal maupun Online.
+                                    Mengisi form RKAS (Awal, Perubahan &amp; Pergeseran) serta BKU / Penatausahaan (Tambah Pembelanjaan + checklist Tarik/Setor/Lapor Pajak untuk 4 varian BOSP) langsung melalui frontend <strong>ARKAS 4.3.3</strong> tanpa menyentuh <code className="font-bold">arkas.db</code> dan <strong>tidak pernah menekan Simpan otomatis</strong>. Bekerja untuk SIKAS Lokal maupun Online.
                                 </p>
                             </div>
 
@@ -926,7 +926,7 @@ export default function ArkasConfigModal({
                                 <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[10px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
                                     <li>Ekstrak paket <code className="font-bold">SIKAS-ARKAS-Helper-Paket.zip</code> ke 1 folder (atau simpan <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> dan <code className="font-bold">sikas-helper.json</code> di folder yang sama).</li>
                                     <li>Jalankan Helper → URL &amp; Token otomatis terisi → ketik PIN lalu klik <strong>Hubungkan</strong>.</li>
-                                    <li>Buka form Tambah/Ubah Kegiatan di ARKAS 4, pilih item di Helper, klik <strong>Isi Form ARKAS</strong>, periksa hasilnya lalu klik <strong>Simpan</strong> sendiri di ARKAS.</li>
+                                    <li>Pilih tab <strong>RKAS</strong> atau <strong>BKU</strong>, buka form terkait di ARKAS 4, pilih item di Helper, klik <strong>Isi Form</strong>, periksa hasilnya lalu klik <strong>Simpan</strong> sendiri di ARKAS.</li>
                                 </ol>
                             </div>
                         </div>

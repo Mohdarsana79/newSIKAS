@@ -770,6 +770,7 @@ class ArkasBkuSyncService
                 'tanggal_lapor' => $taxSettlement['tanggal_lapor'],
                 'nama_toko' => $tx['nama_toko'] ?: null,
                 'alamat_toko' => $tx['alamat_toko'] ?: null,
+                'nomor_telepon' => ! empty($tx['nomor_telepon']) ? trim((string) $tx['nomor_telepon']) : null,
                 'npwp' => $tx['npwp'] ?: null,
                 'nomor_nota' => $sikasNomorNota,
                 'nomor_nota_arkas' => $nomorNotaArkas,

@@ -200,3 +200,39 @@ class SikasApiClient:
 
     def get_profile(self, arkas_version: str = "4.3.3") -> dict[str, Any]:
         return self._request("GET", "/arkas-agent/rkas/profile", params={"arkas_version": arkas_version})
+
+    def get_bku_options(self) -> dict[str, Any]:
+        return self._request("GET", "/arkas-agent/bku/options")
+
+    def get_bku_queue(
+        self,
+        variant: str,
+        penganggaran_id: int,
+        bulan: int,
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {
+            "variant": variant,
+            "penganggaran_id": int(penganggaran_id),
+            "bulan": int(bulan),
+        }
+        return self._request("GET", "/arkas-agent/bku/queue", params=params)
+
+    def save_bku_progress(
+        self,
+        variant: str,
+        penganggaran_id: int,
+        bulan: int,
+        item_key: str,
+        item_fingerprint: str,
+        status: str,
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {
+            "variant": variant,
+            "penganggaran_id": int(penganggaran_id),
+            "bulan": int(bulan),
+            "item_key": item_key,
+            "item_fingerprint": item_fingerprint,
+            "status": status,
+            "device_name": self.device_name,
+        }
+        return self._request("POST", "/arkas-agent/bku/progress", json_body=body)
