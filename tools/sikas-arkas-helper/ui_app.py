@@ -1,0 +1,1479 @@
+"""Antarmuka Floating Side-Panel (CustomTkinter) untuk SIKAS -> ARKAS 4 Auto-Fill Helper."""
+
+from __future__ import annotations
+
+import logging
+import re
+import threading
+from typing import Any
+
+import customtkinter as ctk
+
+from api_client import ApiError, SikasApiClient
+from arkas_uia import ArkasUiaEngine, FillReport
+from config_loader import load_helper_config, load_settings, save_settings
+from selector_profile import load_effective_profile
+from uia_inspector import save_snapshot_to_file
+
+logger = logging.getLogger("sikas_arkas_helper")
+
+MODE_LABELS = {
+    "awal": "RKAS Awal",
+    "perubahan": "RKAS Perubahan",
+    "pergeseran": "RKAS Pergeseran",
+}
+LABEL_TO_MODE = {v: k for k, v in MODE_LABELS.items()}
+
+STATUS_FILTERS = {
+    "Semua": "all",
+    "Belum": "pending",
+    "Selesai": "done",
+    "Lewati": "skipped",
+    "Cek Ulang": "stale",
+}
+
+STATUS_BADGE = {
+    "pending": ("BELUM", "#64748b"),
+    "done": ("SELESAI", "#059669"),
+    "skipped": ("LEWATI", "#d97706"),
+    "stale": ("CEK ULANG", "#b45309"),
+}
+
+ACTION_BADGE = {
+    "add": ("TAMBAH", "#2563eb"),
+    "update": ("UBAH", "#7c3aed"),
+    "delete": ("HAPUS", "#dc2626"),
+}
+
+ALL_KEGIATAN_LABEL = "Semua Kegiatan"
+ALL_BULAN_LABEL = "Semua Bulan"
+BULAN_OPTIONS = [
+    ALL_BULAN_LABEL,
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
+]
+
+
+def _format_months_badge(alokasi: list[dict[str, Any]]) -> str:
+    if not alokasi:
+        return "-"
+    labels = [str(m.get("bulan") or "")[:3] for m in alokasi if str(m.get("bulan") or "").strip()]
+    count = len(labels)
+    if count >= 12:
+        return "12 bln (Jan–Des)"
+    if count > 3:
+        return f"{count} bln ({', '.join(labels[:3])}, ...)"
+    return ", ".join(labels)
+
+
+def format_rupiah(value: float | int | None) -> str:
+    try:
+        num = int(round(float(value or 0)))
+    except (TypeError, ValueError):
+        num = 0
+    return f"Rp {num:,}".replace(",", ".")
+
+
+def _truncate(text: str, max_len: int) -> str:
+    s = str(text or "").strip()
+    return s if len(s) <= max_len else s[: max_len - 3] + "..."
+
+
+class HelperApp(ctk.CTk):
+    """Floating side-panel split vertikal proporsional always-on-top untuk ARKAS 4.3.3."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+        ctk.set_appearance_mode("System")
+        ctk.set_default_color_theme("blue")
+
+        self.settings = load_settings()
+        self.helper_cfg = load_helper_config()
+
+        self.title("SIKAS → ARKAS 4 Helper")
+        self.geometry(self._initial_geometry())
+        self.minsize(400, 580)
+        self.attributes("-topmost", bool(self.settings.get("always_on_top", True)))
+
+        # State aplikasi
+        self.api_client: SikasApiClient | None = None
+        self.profile: dict[str, Any] = {}
+        self.profile_source: str = "bundled"
+        self.options_data: dict[str, Any] = {"years": [], "penganggarans": []}
+        self.queue_items: list[dict[str, Any]] = []
+        self.filtered_items: list[dict[str, Any]] = []
+        self.queue_summary: dict[str, int] = {"total": 0, "pending": 0, "done": 0, "skipped": 0, "stale": 0}
+        self.queue_error: str | None = None
+        self.is_loading_queue = False
+        self.selected_item: dict[str, Any] | None = None
+        self.month_vars: list[tuple[dict[str, Any], ctk.BooleanVar]] = []
+        self.show_per_field = False
+
+        self.stop_event = threading.Event()
+        self.is_filling = False
+        self._connect_countdown_id: str | None = None
+        self._main_countdown_id: str | None = None
+        self._failed_progress_status: str | None = None
+
+        # Mapping dropdown filter aktif
+        self._year_map: dict[str, int] = {}
+        self._variant_map: dict[str, dict[str, Any]] = {}
+        self._pergeseran_map: dict[str, dict[str, Any]] = {}
+        self._kegiatan_map: dict[str, str] = {}
+
+        # Container layar utama
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+
+        self.connect_frame = ctk.CTkFrame(self, fg_color="transparent")
+        self.main_frame = ctk.CTkFrame(self, fg_color="transparent")
+
+        self._build_connect_screen()
+        self._build_main_screen()
+        self._show_connect_screen()
+
+        self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+    def _initial_geometry(self) -> str:
+        try:
+            screen_w = int(self.winfo_screenwidth())
+            screen_h = int(self.winfo_screenheight())
+        except Exception:
+            screen_w, screen_h = 1366, 768
+
+        default_w = 440
+        default_h = min(820, max(640, screen_h - 80))
+        default_x = max(0, screen_w - default_w - 15)
+        default_y = 24
+
+        raw = str(self.settings.get("window_geometry") or "").strip()
+        match = re.match(r"^(\d+)x(\d+)(?:([+-]\d+)([+-]\d+))?$", raw)
+        if match:
+            w = max(420, int(match.group(1)))
+            h = min(max(640, int(match.group(2))), max(640, screen_h - 60))
+            if match.group(3) is not None and match.group(4) is not None:
+                return f"{w}x{h}{match.group(3)}{match.group(4)}"
+            return f"{w}x{h}+{max(0, screen_w - w - 15)}+{default_y}"
+
+        return f"{default_w}x{default_h}+{default_x}+{default_y}"
+
+    def _on_close(self) -> None:
+        self.stop_event.set()
+        save_settings(
+            {
+                "always_on_top": bool(self.topmost_var.get()),
+                "typing_speed": self.speed_var.get(),
+                "window_geometry": self.geometry(),
+                "last_server_url": self.url_entry.get().strip().rstrip("/"),
+            }
+        )
+        self.destroy()
+
+    def _show_connect_screen(self) -> None:
+        self.main_frame.grid_forget()
+        self.connect_frame.grid(row=0, column=0, sticky="nsew", padx=14, pady=14)
+
+    def _show_main_screen(self) -> None:
+        self.connect_frame.grid_forget()
+        self.main_frame.grid(row=0, column=0, sticky="nsew", padx=8, pady=6)
+
+    # ─────────────────────────── LAYAR KONEKSI ───────────────────────────
+
+    def _build_connect_screen(self) -> None:
+        frame = self.connect_frame
+        frame.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(
+            frame,
+            text="SIKAS → ARKAS 4 Helper",
+            font=ctk.CTkFont(size=18, weight="bold"),
+        ).grid(row=0, column=0, pady=(12, 2), sticky="w")
+
+        ctk.CTkLabel(
+            frame,
+            text="Auto-Fill RKAS via Frontend UI Automation\n(Tidak menyentuh arkas.db • Tanpa Auto-Simpan)",
+            justify="left",
+            text_color="#64748b",
+            font=ctk.CTkFont(size=11),
+        ).grid(row=1, column=0, pady=(0, 14), sticky="w")
+
+        if self.helper_cfg.get("source_path"):
+            ctk.CTkLabel(
+                frame,
+                text="✓ sikas-helper.json terdeteksi — URL & Token terisi otomatis.\nSilakan masukkan PIN Sinkronisasi untuk memulai sesi.",
+                justify="left",
+                fg_color=("#dcfce7", "#064e3b"),
+                text_color=("#166534", "#a7f3d0"),
+                corner_radius=8,
+                padx=10,
+                pady=8,
+                font=ctk.CTkFont(size=11),
+            ).grid(row=2, column=0, sticky="ew", pady=(0, 12))
+
+        ctk.CTkLabel(frame, text="URL Server SIKAS", font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=3, column=0, sticky="w"
+        )
+        self.url_entry = ctk.CTkEntry(frame, placeholder_text="http://localhost atau https://sikas.sekolah.id")
+        self.url_entry.grid(row=4, column=0, sticky="ew", pady=(4, 10))
+        default_url = self.helper_cfg.get("server_url") or self.settings.get("last_server_url") or ""
+        if default_url:
+            self.url_entry.insert(0, default_url)
+
+        ctk.CTkLabel(frame, text="Sync Token (dari sikas-helper.json)", font=ctk.CTkFont(size=12, weight="bold")).grid(
+            row=5, column=0, sticky="w"
+        )
+        self.token_entry = ctk.CTkEntry(frame, placeholder_text="Token 64 karakter", show="•")
+        self.token_entry.grid(row=6, column=0, sticky="ew", pady=(4, 10))
+        if self.helper_cfg.get("sync_token"):
+            self.token_entry.insert(0, str(self.helper_cfg["sync_token"]))
+
+        ctk.CTkLabel(
+            frame,
+            text="PIN Sinkronisasi (4–6 Digit — tidak disimpan ke disk)",
+            font=ctk.CTkFont(size=12, weight="bold"),
+        ).grid(row=7, column=0, sticky="w")
+        self.pin_entry = ctk.CTkEntry(frame, placeholder_text="Masukkan PIN", show="•")
+        self.pin_entry.grid(row=8, column=0, sticky="ew", pady=(4, 14))
+        self.pin_entry.bind("<Return>", lambda _e: self._on_connect_click())
+
+        self.connect_btn = ctk.CTkButton(
+            frame,
+            text="Hubungkan & Verifikasi",
+            height=38,
+            command=self._on_connect_click,
+        )
+        self.connect_btn.grid(row=9, column=0, sticky="ew", pady=(0, 10))
+
+        self.connect_status_lbl = ctk.CTkLabel(
+            frame,
+            text="",
+            wraplength=390,
+            justify="left",
+            font=ctk.CTkFont(size=11),
+        )
+        self.connect_status_lbl.grid(row=10, column=0, sticky="ew")
+
+        self.topmost_var = ctk.BooleanVar(value=bool(self.settings.get("always_on_top", True)))
+        ctk.CTkCheckBox(
+            frame,
+            text="Always-on-Top (tetap di atas ARKAS)",
+            variable=self.topmost_var,
+            command=self._toggle_topmost,
+            font=ctk.CTkFont(size=11),
+        ).grid(row=11, column=0, sticky="w", pady=(18, 0))
+
+    def _toggle_topmost(self) -> None:
+        self.attributes("-topmost", bool(self.topmost_var.get()))
+
+    def _on_connect_click(self) -> None:
+        url = self.url_entry.get().strip().rstrip("/")
+        token = self.token_entry.get().strip()
+        pin = self.pin_entry.get().strip()
+
+        if not url or not token or not pin:
+            self.connect_status_lbl.configure(
+                text="URL Server, Sync Token, dan PIN wajib diisi.",
+                text_color="#dc2626",
+            )
+            return
+
+        self.connect_btn.configure(state="disabled", text="Menghubungkan...")
+        self.connect_status_lbl.configure(text="Memverifikasi koneksi ke server SIKAS...", text_color="#64748b")
+
+        def worker() -> None:
+            client = SikasApiClient(base_url=url, sync_token=token, pin=pin)
+            try:
+                client.ping()
+                profile, source = load_effective_profile(api_client=client, arkas_version="4.3.3")
+                options = client.get_options()
+            except ApiError as exc:
+                self.after(0, lambda e=exc: self._handle_connect_error(e))
+                return
+            except Exception as exc:
+                self.after(0, lambda e=str(exc): self._handle_connect_error(f"Gagal terhubung: {e}"))
+                return
+
+            self.after(0, lambda: self._handle_connect_success(client, profile, source, options, url))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _cancel_countdown(self, attr_name: str) -> None:
+        timer_id = getattr(self, attr_name, None)
+        if timer_id is not None:
+            try:
+                self.after_cancel(timer_id)
+            except Exception:
+                pass
+            setattr(self, attr_name, None)
+
+    def _start_connect_countdown(self, seconds: int) -> None:
+        self._cancel_countdown("_connect_countdown_id")
+        remaining = max(1, int(seconds))
+
+        def tick(rem: int) -> None:
+            if rem <= 0:
+                self._connect_countdown_id = None
+                self.connect_btn.configure(state="normal", text="Hubungkan & Verifikasi")
+                self.connect_status_lbl.configure(
+                    text="Silakan coba hubungkan kembali.",
+                    text_color="#64748b",
+                )
+                return
+            self.connect_btn.configure(state="disabled", text=f"Tunggu ({rem} dtk)")
+            self.connect_status_lbl.configure(
+                text=f"Terlalu banyak percobaan. Coba lagi dalam {rem} detik...",
+                text_color="#b45309",
+            )
+            self._connect_countdown_id = self.after(1000, lambda: tick(rem - 1))
+
+        tick(remaining)
+
+    def _start_main_countdown(self, seconds: int, prefix_msg: str) -> None:
+        self._cancel_countdown("_main_countdown_id")
+        remaining = max(1, int(seconds))
+
+        def tick(rem: int) -> None:
+            if rem <= 0:
+                self._main_countdown_id = None
+                self._set_footer_log("info", "Masa tunggu selesai — silakan coba lagi.")
+                return
+            msg = f"{prefix_msg} Coba lagi dalam {rem} detik..."
+            self._set_footer_log("warning", msg)
+            if self.action_banner.winfo_manager():
+                self.action_status_lbl.configure(text=msg)
+            self._main_countdown_id = self.after(1000, lambda: tick(rem - 1))
+
+        tick(remaining)
+
+    def _handle_connect_error(self, error: ApiError | str) -> None:
+        if isinstance(error, ApiError) and error.status_code == 429 and (error.retry_after or 0) > 0:
+            self._start_connect_countdown(int(error.retry_after or 0))
+            return
+        self._cancel_countdown("_connect_countdown_id")
+        msg = error.message if isinstance(error, ApiError) else str(error)
+        self.connect_btn.configure(state="normal", text="Hubungkan & Verifikasi")
+        self.connect_status_lbl.configure(text=msg, text_color="#dc2626")
+
+    def _handle_connect_success(
+        self,
+        client: SikasApiClient,
+        profile: dict[str, Any],
+        source: str,
+        options: dict[str, Any],
+        url: str,
+    ) -> None:
+        self.api_client = client
+        self.profile = profile
+        self.profile_source = source
+        self.options_data = options
+
+        save_settings(
+            {
+                "always_on_top": bool(self.topmost_var.get()),
+                "typing_speed": self.speed_var.get(),
+                "window_geometry": self.geometry(),
+                "last_server_url": url,
+            }
+        )
+
+        self.connect_btn.configure(state="normal", text="Hubungkan & Verifikasi")
+        self.pin_entry.delete(0, "end")
+
+        prof_ver = profile.get("profile_version", "?")
+        self.conn_info_lbl.configure(text=f"Terhubung • Profil v{prof_ver} ({source})")
+        self._show_main_screen()
+        self._populate_year_options()
+
+    # ─────────────────────────── LAYAR ANTREAN ───────────────────────────
+
+    def _build_main_screen(self) -> None:
+        root = self.main_frame
+        root.grid_columnconfigure(0, weight=1)
+        # Daftar kegiatan SIKAS WAJIB selalu tampil minimal ~260px & menyerap sisa tinggi layar
+        root.grid_rowconfigure(3, weight=1, minsize=260)
+
+        # Row 0: Bar atas
+        topbar = ctk.CTkFrame(root, corner_radius=8)
+        topbar.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        topbar.grid_columnconfigure(0, weight=1)
+
+        self.conn_info_lbl = ctk.CTkLabel(
+            topbar,
+            text="Terhubung",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            anchor="w",
+        )
+        self.conn_info_lbl.grid(row=0, column=0, padx=8, pady=4, sticky="w")
+
+        ctk.CTkCheckBox(
+            topbar,
+            text="Pin",
+            variable=self.topmost_var,
+            command=self._toggle_topmost,
+            width=44,
+            checkbox_width=15,
+            checkbox_height=15,
+            font=ctk.CTkFont(size=10),
+        ).grid(row=0, column=1, padx=3)
+
+        ctk.CTkButton(topbar, text="↻", width=28, height=24, command=self._refresh_all).grid(row=0, column=2, padx=2)
+        ctk.CTkButton(
+            topbar,
+            text="Putus",
+            width=44,
+            height=24,
+            fg_color="#64748b",
+            hover_color="#475569",
+            font=ctk.CTkFont(size=10),
+            command=self._disconnect,
+        ).grid(row=0, column=3, padx=(2, 6), pady=4)
+
+        # Row 1: Panel Filter Ringkas
+        filters = ctk.CTkFrame(root, corner_radius=8)
+        filters.grid(row=1, column=0, sticky="ew", pady=(0, 4))
+        filters.grid_columnconfigure(0, weight=0)
+        filters.grid_columnconfigure(1, weight=1)
+        filters.grid_columnconfigure(2, weight=1)
+
+        self.year_var = ctk.StringVar(value="-")
+        self.year_menu = ctk.CTkOptionMenu(
+            filters,
+            variable=self.year_var,
+            values=["-"],
+            width=76,
+            height=26,
+            font=ctk.CTkFont(size=11),
+            command=self._on_year_change,
+        )
+        self.year_menu.grid(row=0, column=0, padx=(6, 2), pady=(6, 3), sticky="ew")
+
+        self.variant_var = ctk.StringVar(value="-")
+        self.variant_menu = ctk.CTkOptionMenu(
+            filters,
+            variable=self.variant_var,
+            values=["-"],
+            height=26,
+            font=ctk.CTkFont(size=11),
+            command=self._on_variant_change,
+        )
+        self.variant_menu.grid(row=0, column=1, padx=2, pady=(6, 3), sticky="ew")
+
+        self.mode_var = ctk.StringVar(value="RKAS Awal")
+        self.mode_menu = ctk.CTkOptionMenu(
+            filters,
+            variable=self.mode_var,
+            values=list(MODE_LABELS.values()),
+            height=26,
+            font=ctk.CTkFont(size=11),
+            command=self._on_mode_change,
+        )
+        self.mode_menu.grid(row=0, column=2, padx=(2, 6), pady=(6, 3), sticky="ew")
+
+        # Baris 1 (hanya tampil saat mode == pergeseran)
+        self.pergeseran_var = ctk.StringVar(value="-")
+        self.pergeseran_menu = ctk.CTkOptionMenu(
+            filters,
+            variable=self.pergeseran_var,
+            values=["-"],
+            height=26,
+            font=ctk.CTkFont(size=11),
+            command=lambda _v: self._load_queue(),
+        )
+
+        # Baris 2: Filter Kegiatan + Bulan + Status
+        keg_row = ctk.CTkFrame(filters, fg_color="transparent")
+        keg_row.grid(row=2, column=0, columnspan=3, sticky="ew", padx=6, pady=2)
+        keg_row.grid_columnconfigure(0, weight=1)
+        keg_row.grid_columnconfigure(1, weight=0)
+        keg_row.grid_columnconfigure(2, weight=0)
+
+        self.kegiatan_filter_var = ctk.StringVar(value=ALL_KEGIATAN_LABEL)
+        self.kegiatan_filter_menu = ctk.CTkOptionMenu(
+            keg_row,
+            variable=self.kegiatan_filter_var,
+            values=[ALL_KEGIATAN_LABEL],
+            height=26,
+            font=ctk.CTkFont(size=10),
+            command=lambda _v: self._apply_local_filter(),
+        )
+        self.kegiatan_filter_menu.grid(row=0, column=0, padx=(0, 3), sticky="ew")
+
+        self.bulan_filter_var = ctk.StringVar(value=ALL_BULAN_LABEL)
+        self.bulan_filter_menu = ctk.CTkOptionMenu(
+            keg_row,
+            variable=self.bulan_filter_var,
+            values=BULAN_OPTIONS,
+            width=98,
+            height=26,
+            font=ctk.CTkFont(size=10),
+            command=lambda _v: self._apply_local_filter(),
+        )
+        self.bulan_filter_menu.grid(row=0, column=1, padx=(0, 3), sticky="ew")
+
+        self.status_filter_var = ctk.StringVar(value="Semua")
+        self.status_filter_menu = ctk.CTkOptionMenu(
+            keg_row,
+            variable=self.status_filter_var,
+            values=list(STATUS_FILTERS.keys()),
+            width=84,
+            height=26,
+            font=ctk.CTkFont(size=10),
+            command=lambda _v: self._apply_local_filter(),
+        )
+        self.status_filter_menu.grid(row=0, column=2, sticky="ew")
+
+        # Baris 3: Search + Clear
+        search_row = ctk.CTkFrame(filters, fg_color="transparent")
+        search_row.grid(row=3, column=0, columnspan=3, sticky="ew", padx=6, pady=(2, 6))
+        search_row.grid_columnconfigure(0, weight=1)
+
+        self.search_entry = ctk.CTkEntry(
+            search_row,
+            height=26,
+            font=ctk.CTkFont(size=11),
+            placeholder_text="Cari uraian / kode / rekening...",
+        )
+        self.search_entry.grid(row=0, column=0, sticky="ew")
+        self.search_entry.bind("<KeyRelease>", lambda _e: self._apply_local_filter())
+
+        ctk.CTkButton(
+            search_row,
+            text="×",
+            width=26,
+            height=26,
+            fg_color="#64748b",
+            hover_color="#475569",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            command=self._clear_search,
+        ).grid(row=0, column=1, padx=(3, 0))
+
+        # Row 2: Ringkasan progres
+        self.summary_lbl = ctk.CTkLabel(
+            root,
+            text="0 / 0 Selesai",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            anchor="w",
+        )
+        self.summary_lbl.grid(row=2, column=0, sticky="ew", padx=4, pady=(0, 2))
+
+        # Row 3: Daftar kartu antrean SIKAS (DOMINAN & SCROLLABLE)
+        self.list_frame = ctk.CTkScrollableFrame(root, corner_radius=8)
+        self.list_frame.grid(row=3, column=0, sticky="nsew", pady=(0, 4))
+        self.list_frame.grid_columnconfigure(0, weight=1)
+
+        # Row 4: Panel detail item terpilih (RINGKAS & ANTI-TERPOTONG)
+        self.detail_frame = ctk.CTkFrame(root, corner_radius=8)
+        self.detail_frame.grid(row=4, column=0, sticky="ew", pady=(0, 4))
+        self.detail_frame.grid_columnconfigure(0, weight=1)
+
+        self.detail_title_lbl = ctk.CTkLabel(
+            self.detail_frame,
+            text="Pilih 1 item dari daftar kegiatan di atas.",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            justify="left",
+            wraplength=400,
+            anchor="w",
+        )
+        self.detail_title_lbl.grid(row=0, column=0, sticky="ew", padx=8, pady=(6, 1))
+
+        self.detail_meta_lbl = ctk.CTkLabel(
+            self.detail_frame,
+            text="",
+            font=ctk.CTkFont(size=10),
+            text_color="#64748b",
+            justify="left",
+            wraplength=400,
+            anchor="w",
+        )
+        self.detail_meta_lbl.grid(row=1, column=0, sticky="ew", padx=8, pady=(0, 3))
+
+        self.diff_lbl = ctk.CTkLabel(
+            self.detail_frame,
+            text="",
+            font=ctk.CTkFont(size=10),
+            justify="left",
+            wraplength=400,
+            anchor="w",
+            fg_color=("#ede9fe", "#2e1065"),
+            corner_radius=6,
+            padx=6,
+            pady=3,
+        )
+
+        # Area checkbox bulan RINGKAS (CTkFrame biasa 4 kolom agar tidak memakan tinggi layar)
+        self.months_frame = ctk.CTkFrame(self.detail_frame, fg_color=("gray94", "gray17"), corner_radius=6)
+        self.months_frame.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 4))
+        self.months_frame.grid_columnconfigure((0, 1, 2, 3), weight=1)
+
+        # Banner status / error langsung di atas tombol Isi Form agar selalu terbaca
+        self.action_banner = ctk.CTkFrame(self.detail_frame, corner_radius=6)
+        self.action_banner.grid_columnconfigure(0, weight=1)
+
+        self.action_status_lbl = ctk.CTkLabel(
+            self.action_banner,
+            text="",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            justify="left",
+            wraplength=310,
+            padx=8,
+            pady=4,
+            anchor="w",
+        )
+        self.action_status_lbl.grid(row=0, column=0, sticky="ew")
+
+        self.action_retry_btn = ctk.CTkButton(
+            self.action_banner,
+            text="Coba Lagi",
+            width=72,
+            height=22,
+            font=ctk.CTkFont(size=10, weight="bold"),
+            fg_color="#dc2626",
+            hover_color="#b91c1c",
+            command=self._on_retry_progress_click,
+        )
+
+        # Bar aksi 1: Isi Form + kecepatan + toggle Per Field
+        action_top = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
+        action_top.grid(row=5, column=0, sticky="ew", padx=8, pady=(0, 3))
+        action_top.grid_columnconfigure(0, weight=1)
+
+        self.fill_btn = ctk.CTkButton(
+            action_top,
+            text="Isi Form ARKAS",
+            height=30,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            state="disabled",
+            command=self._on_fill_click,
+        )
+        self.fill_btn.grid(row=0, column=0, sticky="ew")
+
+        self.speed_var = ctk.StringVar(value=str(self.settings.get("typing_speed") or "normal"))
+        self.speed_menu = ctk.CTkOptionMenu(
+            action_top,
+            variable=self.speed_var,
+            values=["normal", "slow"],
+            width=74,
+            height=30,
+            font=ctk.CTkFont(size=10),
+        )
+        self.speed_menu.grid(row=0, column=1, padx=(4, 0))
+
+        self.per_field_toggle_btn = ctk.CTkButton(
+            action_top,
+            text="Per Field ▾",
+            width=78,
+            height=30,
+            fg_color="#475569",
+            hover_color="#334155",
+            font=ctk.CTkFont(size=10),
+            command=self._toggle_per_field_bar,
+        )
+        self.per_field_toggle_btn.grid(row=0, column=2, padx=(4, 0))
+
+        # Bar Isi Per Field (tersembunyi secara default supaya hemat tinggi)
+        self.field_bar = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
+        for i in range(5):
+            self.field_bar.grid_columnconfigure(i, weight=1)
+
+        self.field_btns: list[ctk.CTkButton] = []
+        for idx, (label, key) in enumerate(
+            [
+                ("Keg", "kegiatan"),
+                ("Rek", "rekening"),
+                ("Uraian", "uraian"),
+                ("Harga", "harga_satuan"),
+                ("Bulan", "bulan"),
+            ]
+        ):
+            btn = ctk.CTkButton(
+                self.field_bar,
+                text=label,
+                height=24,
+                font=ctk.CTkFont(size=10),
+                fg_color="#475569",
+                hover_color="#334155",
+                state="disabled",
+                command=lambda k=key: self._on_fill_single_field(k),
+            )
+            btn.grid(row=0, column=idx, padx=1, sticky="ew")
+            self.field_btns.append(btn)
+
+        # Bar aksi 2: Status progres
+        status_bar = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
+        status_bar.grid(row=7, column=0, sticky="ew", padx=8, pady=(1, 6))
+        status_bar.grid_columnconfigure((0, 1, 2), weight=1)
+
+        self.done_btn = ctk.CTkButton(
+            status_bar,
+            text="✓ Selesai",
+            height=26,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            fg_color="#059669",
+            hover_color="#047857",
+            state="disabled",
+            command=lambda: self._mark_progress("done"),
+        )
+        self.done_btn.grid(row=0, column=0, padx=(0, 2), sticky="ew")
+
+        self.skip_btn = ctk.CTkButton(
+            status_bar,
+            text="Lewati",
+            height=26,
+            font=ctk.CTkFont(size=11),
+            fg_color="#d97706",
+            hover_color="#b45309",
+            state="disabled",
+            command=lambda: self._mark_progress("skipped"),
+        )
+        self.skip_btn.grid(row=0, column=1, padx=2, sticky="ew")
+
+        self.reset_btn = ctk.CTkButton(
+            status_bar,
+            text="Reset",
+            height=26,
+            font=ctk.CTkFont(size=11),
+            fg_color="#64748b",
+            hover_color="#475569",
+            state="disabled",
+            command=lambda: self._mark_progress("pending"),
+        )
+        self.reset_btn.grid(row=0, column=2, padx=(2, 0), sticky="ew")
+
+        # Row 5: Footer log + tombol Inspeksi
+        footer = ctk.CTkFrame(root, corner_radius=8)
+        footer.grid(row=5, column=0, sticky="ew")
+        footer.grid_columnconfigure(0, weight=1)
+
+        self.log_lbl = ctk.CTkLabel(
+            footer,
+            text="",
+            justify="left",
+            wraplength=305,
+            font=ctk.CTkFont(size=10),
+            anchor="w",
+        )
+        self.log_lbl.grid(row=0, column=0, padx=8, pady=5, sticky="ew")
+
+        self.inspect_btn = ctk.CTkButton(
+            footer,
+            text="Inspeksi UI",
+            width=78,
+            height=24,
+            font=ctk.CTkFont(size=10),
+            fg_color="#334155",
+            hover_color="#1e293b",
+            command=self._on_inspect_click,
+        )
+        self.inspect_btn.grid(row=0, column=1, padx=(0, 6), pady=5)
+
+    def _toggle_per_field_bar(self) -> None:
+        self.show_per_field = not self.show_per_field
+        if self.show_per_field:
+            self.field_bar.grid(row=6, column=0, sticky="ew", padx=8, pady=(0, 3))
+            self.per_field_toggle_btn.configure(text="Per Field ▴")
+        else:
+            self.field_bar.grid_forget()
+            self.per_field_toggle_btn.configure(text="Per Field ▾")
+
+    def _clear_action_banner(self) -> None:
+        self._failed_progress_status = None
+        self.action_retry_btn.grid_forget()
+        self.action_banner.grid_forget()
+
+    def _on_retry_progress_click(self) -> None:
+        if self._failed_progress_status:
+            status = self._failed_progress_status
+            self._mark_progress(status)
+
+    def _set_action_banner(self, level: str | None, message: str = "", show_retry: bool = False) -> None:
+        if not level or not message:
+            self._clear_action_banner()
+            return
+        palette = {
+            "info": (("#dbeafe", "#1e3a5f"), ("#1e40af", "#bfdbfe")),
+            "success": (("#dcfce7", "#064e3b"), ("#166534", "#a7f3d0")),
+            "warning": (("#fef3c7", "#451a03"), ("#92400e", "#fcd34d")),
+            "error": (("#fee2e2", "#450a0a"), ("#991b1b", "#fca5a5")),
+        }
+        fg, tc = palette.get(level, palette["info"])
+        self.action_banner.configure(fg_color=fg)
+        self.action_status_lbl.configure(
+            text=message,
+            fg_color=fg,
+            text_color=tc,
+            wraplength=310 if show_retry else 390,
+        )
+        if show_retry:
+            self.action_retry_btn.grid(row=0, column=1, padx=(0, 6), pady=4, sticky="e")
+        else:
+            self.action_retry_btn.grid_forget()
+        self.action_banner.grid(row=4, column=0, sticky="ew", padx=8, pady=(0, 4))
+
+    def _clear_search(self) -> None:
+        self.search_entry.delete(0, "end")
+        self._apply_local_filter()
+
+    def _set_footer_log(self, level: str, message: str) -> None:
+        colors = {
+            "info": ("#334155", "#cbd5e1"),
+            "success": ("#047857", "#6ee7b7"),
+            "warning": ("#b45309", "#fcd34d"),
+            "error": ("#b91c1c", "#fca5a5"),
+        }
+        self.log_lbl.configure(text=message, text_color=colors.get(level, colors["info"]))
+        logger.info("[%s] %s", level, message)
+
+    def _disconnect(self) -> None:
+        self.stop_event.set()
+        self.api_client = None
+        self.queue_items = []
+        self.queue_error = None
+        self.selected_item = None
+        self.connect_status_lbl.configure(text="Sesi diputus. Masukkan PIN untuk terhubung kembali.", text_color="#64748b")
+        self._show_connect_screen()
+
+    def _refresh_all(self) -> None:
+        if not self.api_client:
+            return
+        client = self.api_client
+
+        def worker() -> None:
+            try:
+                options = client.get_options()
+            except ApiError as exc:
+                self.after(0, lambda e=exc: self._handle_api_error(e))
+                return
+            self.after(0, lambda: self._on_options_refreshed(options))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_options_refreshed(self, options: dict[str, Any]) -> None:
+        self.options_data = options
+        self._load_queue()
+
+    def _handle_api_error(self, exc: ApiError) -> None:
+        if exc.status_code == 401:
+            self._cancel_countdown("_main_countdown_id")
+            self.api_client = None
+            self.connect_status_lbl.configure(text=exc.message, text_color="#dc2626")
+            self._show_connect_screen()
+            return
+        self.is_loading_queue = False
+        self.queue_error = exc.message
+        self.queue_items = []
+        self.summary_lbl.configure(text="Gagal memuat antrean RKAS")
+        self._render_queue_cards()
+        self._select_item(None)
+        self._set_footer_log("error", exc.message)
+        if exc.status_code == 429 and (exc.retry_after or 0) > 0:
+            self._start_main_countdown(int(exc.retry_after or 0), "Terlalu banyak permintaan.")
+
+    def _handle_progress_error(self, exc: ApiError, failed_status: str) -> None:
+        if exc.status_code == 401:
+            self._cancel_countdown("_main_countdown_id")
+            self.api_client = None
+            self.connect_status_lbl.configure(text=exc.message, text_color="#dc2626")
+            self._show_connect_screen()
+            return
+        # Pertahankan antrean lokal & item terpilih, tampilkan error + tombol Coba Lagi
+        self._failed_progress_status = failed_status
+        self._set_action_banner("error", f"Gagal menyimpan status: {exc.message}", show_retry=True)
+        self._set_footer_log("error", f"Gagal menyimpan status: {exc.message}")
+        if exc.status_code == 429 and (exc.retry_after or 0) > 0:
+            self._start_main_countdown(int(exc.retry_after or 0), "Terlalu banyak permintaan.")
+
+    # ─────────────────────────── FILTER & DATA ───────────────────────────
+
+    def _populate_year_options(self) -> None:
+        years = self.options_data.get("years") or []
+        self._year_map = {}
+        labels: list[str] = []
+        for entry in years:
+            tahun = int(entry.get("tahun_anggaran") or 0)
+            if tahun <= 0:
+                continue
+            label = str(tahun)
+            self._year_map[label] = tahun
+            labels.append(label)
+
+        if not labels:
+            self.year_menu.configure(values=["-"])
+            self.year_var.set("-")
+            self.variant_menu.configure(values=["-"])
+            self.variant_var.set("-")
+            self._set_footer_log("warning", "Belum ada data penganggaran di server SIKAS.")
+            return
+
+        self.year_menu.configure(values=labels)
+        self.year_var.set(labels[0])
+        self._on_year_change(labels[0])
+
+    def _on_year_change(self, year_label: str) -> None:
+        tahun = self._year_map.get(year_label)
+        self._variant_map = {}
+        labels: list[str] = []
+        for year_entry in self.options_data.get("years") or []:
+            if int(year_entry.get("tahun_anggaran") or 0) != tahun:
+                continue
+            for v in year_entry.get("variants") or []:
+                lbl = str(v.get("variant_title") or v.get("variant"))
+                self._variant_map[lbl] = v
+                labels.append(lbl)
+
+        if not labels:
+            self.variant_menu.configure(values=["-"])
+            self.variant_var.set("-")
+            return
+
+        self.variant_menu.configure(values=labels)
+        self.variant_var.set(labels[0])
+        self._on_variant_change(labels[0])
+
+    def _on_variant_change(self, variant_label: str) -> None:
+        v_entry = self._variant_map.get(variant_label) or {}
+        modes = [MODE_LABELS["awal"]]
+        if v_entry.get("supports_perubahan"):
+            modes.append(MODE_LABELS["perubahan"])
+        pergeserans = v_entry.get("pergeserans") or []
+        if pergeserans:
+            modes.append(MODE_LABELS["pergeseran"])
+
+        self.mode_menu.configure(values=modes)
+        if self.mode_var.get() not in modes:
+            self.mode_var.set(modes[0])
+
+        self._populate_pergeseran_options(pergeserans)
+        self._on_mode_change(self.mode_var.get())
+
+    def _populate_pergeseran_options(self, pergeserans: list[dict[str, Any]]) -> None:
+        self._pergeseran_map = {}
+        labels: list[str] = []
+        for sess in pergeserans:
+            lbl = f"#{sess.get('urutan')} {sess.get('scope_label')} ({sess.get('status')})"
+            self._pergeseran_map[lbl] = sess
+            labels.append(lbl)
+
+        if labels:
+            self.pergeseran_menu.configure(values=labels)
+            self.pergeseran_var.set(labels[0])
+        else:
+            self.pergeseran_menu.configure(values=["-"])
+            self.pergeseran_var.set("-")
+
+    def _on_mode_change(self, mode_label: str) -> None:
+        mode = LABEL_TO_MODE.get(mode_label, "awal")
+        if mode == "pergeseran":
+            self.pergeseran_menu.grid(row=1, column=0, columnspan=3, padx=6, pady=2, sticky="ew")
+        else:
+            self.pergeseran_menu.grid_forget()
+        self._load_queue()
+
+    def _populate_kegiatan_filter(self) -> None:
+        prev_label = self.kegiatan_filter_var.get()
+        seen: dict[str, str] = {}
+        for item in self.queue_items:
+            kode = str(item.get("kode_kegiatan") or "").strip()
+            nama = str(item.get("nama_kegiatan") or "").strip()
+            if not kode or kode in seen:
+                continue
+            seen[kode] = nama
+
+        self._kegiatan_map = {}
+        labels = [ALL_KEGIATAN_LABEL]
+        for kode in sorted(seen.keys()):
+            nama_short = _truncate(seen[kode], 32)
+            lbl = f"{kode} — {nama_short}" if nama_short else kode
+            self._kegiatan_map[lbl] = kode
+            labels.append(lbl)
+
+        self.kegiatan_filter_menu.configure(values=labels)
+        if prev_label in labels:
+            self.kegiatan_filter_var.set(prev_label)
+        else:
+            self.kegiatan_filter_var.set(ALL_KEGIATAN_LABEL)
+
+    def _current_selection(self) -> tuple[str, int, str, int] | None:
+        v_entry = self._variant_map.get(self.variant_var.get())
+        if not v_entry:
+            return None
+        variant = str(v_entry.get("variant"))
+        penganggaran_id = int(v_entry.get("penganggaran_id"))
+        mode = LABEL_TO_MODE.get(self.mode_var.get(), "awal")
+        pergeseran_id = 0
+        if mode == "pergeseran":
+            sess = self._pergeseran_map.get(self.pergeseran_var.get())
+            if not sess:
+                return None
+            pergeseran_id = int(sess.get("id"))
+        return variant, penganggaran_id, mode, pergeseran_id
+
+    def _load_queue(self) -> None:
+        if not self.api_client:
+            return
+        sel = self._current_selection()
+        if sel is None:
+            self.queue_items = []
+            self.queue_error = None
+            self.is_loading_queue = False
+            self._apply_local_filter()
+            return
+
+        variant, penganggaran_id, mode, pergeseran_id = sel
+        client = self.api_client
+        self.is_loading_queue = True
+        self.queue_error = None
+        self._render_queue_cards()
+        self._set_footer_log("info", "Memuat antrean RKAS dari SIKAS...")
+
+        def worker() -> None:
+            try:
+                data = client.get_queue(variant, penganggaran_id, mode, pergeseran_id)
+            except ApiError as exc:
+                self.after(0, lambda e=exc: self._handle_api_error(e))
+                return
+            except Exception as exc:
+                self.after(
+                    0,
+                    lambda e=str(exc): self._handle_api_error(ApiError(f"Gagal memuat antrean: {e}")),
+                )
+                return
+            self.after(0, lambda: self._on_queue_loaded(data))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_queue_loaded(self, data: dict[str, Any]) -> None:
+        prev_key = self.selected_item.get("item_key") if self.selected_item else None
+        self.is_loading_queue = False
+        self.queue_error = None
+        self.queue_items = list(data.get("items") or [])
+        self.queue_summary = dict(data.get("summary") or {})
+
+        self._populate_kegiatan_filter()
+        self._apply_local_filter(keep_key=prev_key)
+
+        total = int(self.queue_summary.get("total") or 0)
+        self._set_footer_log("info", f"Siap: {total} item RKAS dimuat dari SIKAS.")
+
+    def _apply_local_filter(self, keep_key: str | None = None) -> None:
+        if self.queue_error or self.is_loading_queue:
+            self._render_queue_cards()
+            return
+
+        status_filter = STATUS_FILTERS.get(self.status_filter_var.get(), "all")
+        keg_label = self.kegiatan_filter_var.get()
+        keg_code = self._kegiatan_map.get(keg_label, "") if keg_label != ALL_KEGIATAN_LABEL else ""
+        bulan_filter = self.bulan_filter_var.get()
+        query = self.search_entry.get().strip().lower()
+
+        filtered: list[dict[str, Any]] = []
+        for item in self.queue_items:
+            if keg_code and str(item.get("kode_kegiatan") or "").strip() != keg_code:
+                continue
+            if bulan_filter != ALL_BULAN_LABEL:
+                has_month = any(
+                    str(m.get("bulan") or "").strip().lower() == bulan_filter.lower()
+                    for m in (item.get("alokasi_bulanan") or [])
+                )
+                if not has_month:
+                    continue
+            if status_filter != "all" and item.get("progress_status") != status_filter:
+                continue
+            if query:
+                haystack = " ".join(
+                    [
+                        str(item.get("kode_kegiatan") or ""),
+                        str(item.get("nama_kegiatan") or ""),
+                        str(item.get("kode_rekening") or ""),
+                        str(item.get("uraian") or ""),
+                        str(item.get("uraian_arkas") or ""),
+                    ]
+                ).lower()
+                if query not in haystack:
+                    continue
+            filtered.append(item)
+
+        self.filtered_items = filtered
+
+        stale = int(self.queue_summary.get("stale") or 0)
+        done = int(self.queue_summary.get("done") or 0)
+        total = int(self.queue_summary.get("total") or 0)
+        summary_text = f"Menampilkan {len(filtered)} dari {total} item  •  {done} Selesai"
+        if stale > 0:
+            summary_text += f"  •  ⚠ {stale} Cek Ulang"
+        self.summary_lbl.configure(text=summary_text)
+
+        if keep_key:
+            reselected = next((it for it in filtered if it.get("item_key") == keep_key), None)
+            if reselected:
+                self._select_item(reselected, rerender=True)
+                return
+
+        if filtered:
+            self._select_item(filtered[0], rerender=True)
+        else:
+            self._select_item(None)
+            self._render_queue_cards()
+
+    def _render_queue_cards(self) -> None:
+        for child in self.list_frame.winfo_children():
+            child.destroy()
+
+        if self.is_loading_queue:
+            ctk.CTkLabel(
+                self.list_frame,
+                text="⏳ Memuat data RKAS dari SIKAS...",
+                text_color="#64748b",
+                font=ctk.CTkFont(size=11),
+            ).grid(row=0, column=0, pady=28)
+            return
+
+        if self.queue_error:
+            err_box = ctk.CTkFrame(
+                self.list_frame,
+                fg_color=("#fee2e2", "#450a0a"),
+                border_width=1,
+                border_color=("#fca5a5", "#dc2626"),
+                corner_radius=8,
+            )
+            err_box.grid(row=0, column=0, sticky="ew", padx=6, pady=12)
+            err_box.grid_columnconfigure(0, weight=1)
+
+            ctk.CTkLabel(
+                err_box,
+                text="⚠ Gagal memuat data dari SIKAS",
+                text_color=("#991b1b", "#fecaca"),
+                font=ctk.CTkFont(size=11, weight="bold"),
+                anchor="w",
+            ).grid(row=0, column=0, padx=10, pady=(10, 4), sticky="ew")
+
+            ctk.CTkLabel(
+                err_box,
+                text=self.queue_error,
+                text_color=("#7f1d1d", "#fca5a5"),
+                font=ctk.CTkFont(size=10),
+                wraplength=360,
+                justify="left",
+                anchor="w",
+            ).grid(row=1, column=0, padx=10, pady=(0, 8), sticky="ew")
+
+            ctk.CTkButton(
+                err_box,
+                text="Coba Muat Ulang",
+                height=28,
+                fg_color="#dc2626",
+                hover_color="#b91c1c",
+                command=self._load_queue,
+            ).grid(row=2, column=0, padx=10, pady=(0, 10), sticky="ew")
+            return
+
+        if not self.filtered_items:
+            ctk.CTkLabel(
+                self.list_frame,
+                text="Tidak ada item RKAS sesuai filter.",
+                text_color="#64748b",
+                font=ctk.CTkFont(size=11),
+            ).grid(row=0, column=0, pady=24)
+            return
+
+        selected_key = self.selected_item.get("item_key") if self.selected_item else None
+
+        for idx, item in enumerate(self.filtered_items):
+            uraian = _truncate(str(item.get("uraian_arkas") or item.get("uraian") or "-"), 48)
+            p_status = str(item.get("progress_status") or "pending")
+            p_label, p_color = STATUS_BADGE.get(p_status, ("BELUM", "#64748b"))
+            a_type = str(item.get("action_type") or "add")
+            a_label, a_color = ACTION_BADGE.get(a_type, ("TAMBAH", "#2563eb"))
+
+            keg_kode = str(item.get("kode_kegiatan") or "-")
+            keg_nama = _truncate(str(item.get("nama_kegiatan") or ""), 38)
+            rek_kode = str(item.get("kode_rekening") or "-")
+            months = _format_months_badge(item.get("alokasi_bulanan") or [])
+
+            line2 = f"{keg_kode} • {keg_nama}" if keg_nama else keg_kode
+            line3 = f"{rek_kode} • {months or '-'} • {format_rupiah(item.get('total_anggaran'))}  [{p_label}]"
+            text = f"[{a_label}] {uraian}\n{line2}\n{line3}"
+
+            is_selected = selected_key is not None and item.get("item_key") == selected_key
+            if is_selected:
+                fg = ("#dbeafe", "#1e3a5f")
+                border_color = "#2563eb"
+                border_w = 2
+            else:
+                fg = ("#f8fafc", "#1e293b")
+                border_color = p_color if p_status != "pending" else a_color
+                border_w = 1
+
+            btn = ctk.CTkButton(
+                self.list_frame,
+                text=text,
+                anchor="w",
+                fg_color=fg,
+                hover_color=("#e2e8f0", "#334155"),
+                text_color=("#0f172a", "#f8fafc"),
+                border_width=border_w,
+                border_color=border_color,
+                corner_radius=8,
+                font=ctk.CTkFont(size=10),
+                command=lambda it=item: self._select_item(it, rerender=True),
+            )
+            btn.grid(row=idx, column=0, sticky="ew", padx=2, pady=2)
+
+    def _select_item(self, item: dict[str, Any] | None, rerender: bool = False, preserve_banner: bool = False) -> None:
+        self.selected_item = item
+        for child in self.months_frame.winfo_children():
+            child.destroy()
+        self.month_vars = []
+
+        if item is None:
+            self.detail_title_lbl.configure(text="Pilih 1 item dari daftar kegiatan di atas.")
+            self.detail_meta_lbl.configure(text="")
+            self.diff_lbl.grid_forget()
+            self.months_frame.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 4))
+            if not preserve_banner:
+                self._clear_action_banner()
+            self.fill_btn.configure(state="disabled", text="Isi Form ARKAS")
+            for btn in self.field_btns:
+                btn.configure(state="disabled")
+            self.done_btn.configure(state="disabled")
+            self.skip_btn.configure(state="disabled")
+            self.reset_btn.configure(state="disabled")
+            return
+
+        uraian = str(item.get("uraian_arkas") or item.get("uraian") or "-")
+        self.detail_title_lbl.configure(text=_truncate(uraian, 78))
+        self.detail_meta_lbl.configure(
+            text=(
+                f"Keg: {item.get('kode_kegiatan') or '-'}  |  Rek: {item.get('kode_rekening') or '-'}\n"
+                f"Harga: {format_rupiah(item.get('harga_satuan'))} / {item.get('satuan') or '-'}  |  "
+                f"Total: {format_rupiah(item.get('total_anggaran'))}"
+            )
+        )
+
+        action_type = str(item.get("action_type") or "add")
+        if action_type == "update" and isinstance(item.get("before"), dict) and isinstance(item.get("after"), dict):
+            b = item["before"]
+            a = item["after"]
+            self.diff_lbl.configure(
+                text=(
+                    f"Sebelum: {b.get('bulan')} • {b.get('jumlah')} {b.get('satuan')} × {format_rupiah(b.get('harga_satuan'))}\n"
+                    f"Sesudah: {a.get('bulan')} • {a.get('jumlah')} {a.get('satuan')} × {format_rupiah(a.get('harga_satuan'))}"
+                )
+            )
+            self.diff_lbl.grid(row=2, column=0, sticky="ew", padx=8, pady=(0, 3))
+        else:
+            self.diff_lbl.grid_forget()
+
+        is_delete = action_type == "delete"
+        if is_delete:
+            # Item HAPUS hanya berupa pengingat manual — sembunyikan checkbox bulan & tampilkan banner instruksi
+            self.months_frame.grid_forget()
+            self._set_action_banner(
+                "warning",
+                "Item ini DIHAPUS di SIKAS. Hapus baris terkait secara manual di ARKAS 4, lalu klik '✓ Selesai'.",
+            )
+            self.fill_btn.configure(state="disabled", text="Hapus Manual di ARKAS")
+            for btn in self.field_btns:
+                btn.configure(state="disabled")
+        else:
+            self.months_frame.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 4))
+            if not preserve_banner:
+                self._clear_action_banner()
+
+            # Checkbox bulan (4 kolom rapat di dalam CTkFrame biasa)
+            alokasi = item.get("alokasi_bulanan") or []
+            for idx, m in enumerate(alokasi):
+                var = ctk.BooleanVar(value=True)
+                bulan_short = str(m.get("bulan") or "")[:3]
+                cb = ctk.CTkCheckBox(
+                    self.months_frame,
+                    text=f"{bulan_short} ({m.get('jumlah')})",
+                    variable=var,
+                    font=ctk.CTkFont(size=10),
+                    checkbox_width=14,
+                    checkbox_height=14,
+                )
+                cb.grid(row=idx // 4, column=idx % 4, sticky="w", padx=(4, 4), pady=2)
+                self.month_vars.append((m, var))
+
+            self.fill_btn.configure(
+                state="normal",
+                text="Isi Perubahan" if action_type == "update" else "Isi Form ARKAS",
+            )
+            for btn in self.field_btns:
+                btn.configure(state="normal")
+
+        self.done_btn.configure(state="normal")
+        self.skip_btn.configure(state="normal")
+        self.reset_btn.configure(state="normal")
+
+        if rerender:
+            self._render_queue_cards()
+
+    def _selected_months(self) -> list[dict[str, Any]]:
+        return [m for m, var in self.month_vars if var.get()]
+
+    # ─────────────────────────── EKSEKUSI AUTO-FILL ───────────────────────────
+
+    def _set_filling_state(self, filling: bool) -> None:
+        self.is_filling = filling
+        if filling:
+            self.fill_btn.configure(
+                state="normal",
+                text="Batalkan (ESC)",
+                fg_color="#dc2626",
+                hover_color="#b91c1c",
+            )
+            for btn in self.field_btns:
+                btn.configure(state="disabled")
+            # Sementara turunkan jendela Helper agar tidak menutupi kolom kanan modal ARKAS (Harga/Tambah Bulan)
+            try:
+                self.attributes("-topmost", False)
+                self.lower()
+                self.update_idletasks()
+            except Exception:
+                pass
+        else:
+            try:
+                self.attributes("-topmost", bool(self.topmost_var.get()))
+                self.lift()
+            except Exception:
+                pass
+            self.fill_btn.configure(
+                fg_color=("#3B8ED0", "#1F6AA5"),
+                hover_color=("#36719F", "#144870"),
+            )
+            self._select_item(self.selected_item, preserve_banner=True)
+
+    def _on_fill_click(self) -> None:
+        if self.is_filling:
+            self.stop_event.set()
+            return
+        if not self.selected_item:
+            return
+        item = self.selected_item
+        months = self._selected_months()
+        speed = self.speed_var.get()
+
+        self.stop_event.clear()
+        self._set_filling_state(True)
+        self._set_action_banner("info", "Mengisi form ARKAS 4... Tekan ESC untuk membatalkan.")
+        self._set_footer_log("info", "Mengisi form ARKAS 4... Tekan ESC untuk membatalkan.")
+
+        def worker() -> None:
+            engine = ArkasUiaEngine(
+                profile=self.profile,
+                speed=speed,
+                on_log=lambda lvl, msg: self.after(0, lambda l=lvl, m=msg: self._set_footer_log(l, m)),
+                stop_event=self.stop_event,
+            )
+            report = engine.fill_item(item, selected_months=months)
+            self.after(0, lambda: self._on_fill_done(report))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_fill_single_field(self, field_key: str) -> None:
+        if self.is_filling or not self.selected_item:
+            return
+        item = self.selected_item
+        months = self._selected_months()
+        speed = self.speed_var.get()
+
+        self.stop_event.clear()
+        self._set_filling_state(True)
+        self._set_action_banner("info", f"Mengisi field '{field_key}'...")
+        self._set_footer_log("info", f"Mengisi field '{field_key}'...")
+
+        def worker() -> None:
+            engine = ArkasUiaEngine(
+                profile=self.profile,
+                speed=speed,
+                on_log=lambda lvl, msg: self.after(0, lambda l=lvl, m=msg: self._set_footer_log(l, m)),
+                stop_event=self.stop_event,
+            )
+            report = engine.fill_single_field(field_key, item, selected_months=months)
+            self.after(0, lambda: self._on_fill_done(report))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_fill_done(self, report: FillReport) -> None:
+        self._set_filling_state(False)
+        if report.status == "filled":
+            level = "warning" if "perlu cek manual" in report.message.lower() else "success"
+            self._set_action_banner(level, report.message)
+            self._set_footer_log(level, report.message)
+        elif report.status in ("manual_required", "aborted", "blocked"):
+            self._set_action_banner("warning", report.message)
+            self._set_footer_log("warning", report.message)
+        else:
+            self._set_action_banner("error", report.message)
+            self._set_footer_log("error", report.message)
+
+    def _mark_progress(self, status: str) -> None:
+        if not self.api_client or not self.selected_item:
+            return
+        sel = self._current_selection()
+        if sel is None:
+            return
+
+        variant, penganggaran_id, mode, pergeseran_id = sel
+        item = self.selected_item
+        client = self.api_client
+        item_key = str(item.get("item_key"))
+        item_fingerprint = str(item.get("item_fingerprint"))
+
+        def worker() -> None:
+            try:
+                client.save_progress(
+                    variant=variant,
+                    penganggaran_id=penganggaran_id,
+                    mode=mode,
+                    item_key=item_key,
+                    item_fingerprint=item_fingerprint,
+                    status=status,
+                    pergeseran_id=pergeseran_id,
+                )
+            except ApiError as exc:
+                self.after(0, lambda e=exc, s=status: self._handle_progress_error(e, s))
+                return
+            self.after(0, lambda: self._on_progress_saved(status))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_progress_saved(self, status: str) -> None:
+        self._cancel_countdown("_main_countdown_id")
+        self._clear_action_banner()
+        label = {"done": "Selesai", "skipped": "Dilewati", "pending": "Belum"}.get(status, status)
+        self._set_footer_log("success", f"Status item disimpan: {label}.")
+        self._load_queue()
+
+    def _on_inspect_click(self) -> None:
+        self.inspect_btn.configure(state="disabled", text="Merekam...")
+        self._set_footer_log("info", "Merekam Accessibility Tree ARKAS 4...")
+
+        def worker() -> None:
+            try:
+                saved_path = save_snapshot_to_file(profile=self.profile)
+            except Exception as exc:
+                self.after(0, lambda e=str(exc): self._on_inspect_done(None, e))
+                return
+            self.after(0, lambda p=saved_path: self._on_inspect_done(p, None))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_inspect_done(self, saved_path: Any, error_msg: str | None) -> None:
+        self.inspect_btn.configure(state="normal", text="Inspeksi UI")
+        if error_msg:
+            self._set_footer_log("error", f"Inspeksi gagal: {error_msg}")
+            return
+        self._set_footer_log("success", f"Snapshot UIA disimpan: {saved_path}")

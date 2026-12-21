@@ -1,0 +1,6 @@
+requests>=2.32.0
+uiautomation>=2.0.20
+customtkinter>=5.2.2
+pyperclip>=1.9.0
+pytest>=8.0.0
+pyinstaller>=6.10.0
