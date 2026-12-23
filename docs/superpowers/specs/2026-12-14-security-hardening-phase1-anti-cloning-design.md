@@ -29,13 +29,13 @@ Oleh karena itu, seluruh proteksi harus memenuhi prinsip **Defense-in-Depth** ta
   - Mengecek pengecualian path (`up`, `arkas-agent/*`).
   - Memeriksa `User-Agent` (case-insensitive) terhadap `config('security.blocked_user_agents')`. Jika cocok, langsung mengembalikan **HTTP 403** (`Access denied.` atau JSON 403) dengan header `X-Robots-Tag`. Browser pengguna normal tidak terpengaruh.
 - **`App\Http\Middleware\SecurityHeaders`** (di-append ke grup `web`):
-  - Memasang `X-Frame-Options: DENY` (anti-clickjacking & anti-iframe mirroring).
+  - Memasang `X-Frame-Options: SAMEORIGIN` (anti-clickjacking eksternal & mengizinkan modal pratinjau PDF internal same-origin).
   - Memasang `X-Content-Type-Options: nosniff`.
   - Memasang `Referrer-Policy: strict-origin-when-cross-origin`.
   - Memasang `Permissions-Policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self)` (menjaga fitur STT Copilot tetap berjalan).
   - Memasang `X-Robots-Tag: noindex, nofollow, noai, noimageai` di seluruh respons aplikasi (blokir pengindeksan Google & pelatihan AI sambil tetap dapat diakses langsung via tautan oleh warga/sekolah).
   - Menghapus header `X-Powered-By`.
-  - Memasang `Content-Security-Policy` (`default-src 'self'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `object-src 'none'`, `img-src 'self' data: blob: https:`, `media-src 'self' blob: data:`, `font-src 'self' data:`, `frame-src 'self' blob:`, `worker-src 'self' blob:`, serta penyesuaian otomatis host `localhost`/`127.0.0.1` hanya saat file `public/hot` Vite dev mode aktif).
+  - Memasang `Content-Security-Policy` (`default-src 'self'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'self'`, `object-src 'none'` pada HTML serta `object-src 'self' blob:` khusus respons `application/pdf`, `img-src 'self' data: blob: https:`, `media-src 'self' blob: data:`, `font-src 'self' data:`, `frame-src 'self' blob:`, `worker-src 'self' blob:`, serta penyesuaian otomatis host `localhost`/`127.0.0.1`/IPv6 dev hanya saat file `public/hot` Vite dev mode aktif).
   - Memasang `Strict-Transport-Security: max-age=31536000; includeSubDomains` **hanya** jika `$request->isSecure()` bernilai `true`, sehingga aman 100% untuk `http://localhost` Laragon.
 
 ### 2.2 Perbaikan Kritis Reset Password OTP & Rate Limiting Menyeluruh

@@ -418,6 +418,7 @@ class SpjPrintManifestService
             'tanda_terima' => [],
             'bast' => [],
             'surat_pesanan' => [],
+            'shp' => [],
             'bap' => [],
             'spk' => [],
             'sppd' => [],
@@ -1507,10 +1508,14 @@ class SpjPrintManifestService
         $bastRecords = ($penganggaran && $bastClass)
             ? $bastClass::query()
                 ->where($fk, $penganggaran->id)
-                ->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
-                    $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                ->where(function ($q) use ($startDate, $endDate) {
+                    $q->whereHas('bukuKasUmum', function ($sub) use ($startDate, $endDate) {
+                        $sub->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    })->orWhereHas('bukuKasUmums', function ($sub) use ($startDate, $endDate) {
+                        $sub->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    });
                 })
-                ->with('bukuKasUmum:id,tanggal_transaksi,uraian')
+                ->with(['bukuKasUmum:id,tanggal_transaksi,uraian', 'bukuKasUmums:id,tanggal_transaksi,uraian'])
                 ->orderBy('id')
                 ->get()
             : collect();
@@ -1531,14 +1536,16 @@ class SpjPrintManifestService
                 ? $bast->nomor_bast
                 : ('#'.($index + 1));
 
+            $primaryBku = $bast->bukuKasUmum ?? $bast->bukuKasUmums->first();
+
             $bastChunks[] = [
                 'id' => 'bast:'.$bast->id,
                 'label' => 'BAST — '.$labelSuffix,
                 'url' => $defaultUrl,
                 'fallback_url' => $defaultUrl,
                 'urls_by_template' => $urlsByTemplate,
-                'month' => $bast->bukuKasUmum?->tanggal_transaksi
-                    ? (int) Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->month
+                'month' => $primaryBku?->tanggal_transaksi
+                    ? (int) Carbon::parse($primaryBku->tanggal_transaksi)->month
                     : null,
                 'is_custom_template' => false,
             ];
@@ -1574,10 +1581,14 @@ class SpjPrintManifestService
         $spRecords = ($penganggaran && $spClass)
             ? $spClass::query()
                 ->where($fk, $penganggaran->id)
-                ->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
-                    $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                ->where(function ($query) use ($startDate, $endDate) {
+                    $query->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
+                        $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    })->orWhereHas('bukuKasUmums', function ($q) use ($startDate, $endDate) {
+                        $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    });
                 })
-                ->with('bukuKasUmum:id,tanggal_transaksi,uraian')
+                ->with(['bukuKasUmum:id,tanggal_transaksi,uraian', 'bukuKasUmums:id,tanggal_transaksi,uraian'])
                 ->orderBy('id')
                 ->get()
             : collect();
@@ -1594,9 +1605,11 @@ class SpjPrintManifestService
                     'template' => $tpl['template_id'],
                 ]);
             }
-            $labelSuffix = trim((string) ($sp->nomor_surat ?? '')) !== ''
-                ? $sp->nomor_surat
+            $labelSuffix = trim((string) ($sp->nomor_sp ?? '')) !== ''
+                ? $sp->nomor_sp
                 : ('#'.($index + 1));
+
+            $primaryBku = $sp->bukuKasUmum ?? $sp->bukuKasUmums->first();
 
             $spChunks[] = [
                 'id' => 'surat_pesanan:'.$sp->id,
@@ -1604,8 +1617,8 @@ class SpjPrintManifestService
                 'url' => $defaultUrl,
                 'fallback_url' => $defaultUrl,
                 'urls_by_template' => $urlsByTemplate,
-                'month' => $sp->bukuKasUmum?->tanggal_transaksi
-                    ? (int) Carbon::parse($sp->bukuKasUmum->tanggal_transaksi)->month
+                'month' => $primaryBku?->tanggal_transaksi
+                    ? (int) Carbon::parse($primaryBku->tanggal_transaksi)->month
                     : null,
                 'is_custom_template' => false,
             ];
@@ -1631,6 +1644,79 @@ class SpjPrintManifestService
             'chunks' => $spChunks,
         ];
 
+        // 4b. SHP — Surat Hasil Pemeriksaan (per record terfilter periode)
+        $shpClass = VariantConfig::getModelClass('shp', $variant);
+        $shpTemplates = array_merge([
+            ['id' => 'default', 'label' => 'Format Standar SIKAS', 'is_custom' => false, 'template_id' => null],
+        ], $customTemplates['shp'] ?? []);
+
+        $shpChunks = [];
+        $shpRecords = ($penganggaran && $shpClass)
+            ? $shpClass::query()
+                ->where($fk, $penganggaran->id)
+                ->where(function ($query) use ($startDate, $endDate) {
+                    $query->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
+                        $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    })->orWhereHas('bukuKasUmums', function ($q) use ($startDate, $endDate) {
+                        $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    });
+                })
+                ->with(['bukuKasUmum:id,tanggal_transaksi,uraian', 'bukuKasUmums:id,tanggal_transaksi,uraian'])
+                ->orderBy('id')
+                ->get()
+            : collect();
+
+        foreach ($shpRecords as $index => $shp) {
+            $defaultUrl = $this->variantRoute($variant, 'shp.preview', [
+                'id' => $shp->id,
+                'paperSize' => $paperSize,
+            ]);
+            $urlsByTemplate = ['default' => $defaultUrl];
+            foreach ($customTemplates['shp'] ?? [] as $tpl) {
+                $urlsByTemplate[$tpl['id']] = $this->variantRoute($variant, 'shp.custom.preview', [
+                    'id' => $shp->id,
+                    'template' => $tpl['template_id'],
+                ]);
+            }
+            $labelSuffix = trim((string) ($shp->nomor_shp ?? '')) !== ''
+                ? $shp->nomor_shp
+                : ('#'.($index + 1));
+
+            $primaryBku = $shp->bukuKasUmum ?? $shp->bukuKasUmums->first();
+
+            $shpChunks[] = [
+                'id' => 'shp:'.$shp->id,
+                'label' => 'SHP — '.$labelSuffix,
+                'url' => $defaultUrl,
+                'fallback_url' => $defaultUrl,
+                'urls_by_template' => $urlsByTemplate,
+                'month' => $primaryBku?->tanggal_transaksi
+                    ? (int) Carbon::parse($primaryBku->tanggal_transaksi)->month
+                    : null,
+                'is_custom_template' => false,
+            ];
+        }
+
+        $items[] = [
+            'key' => 'shp',
+            'label' => 'Surat Hasil Pemeriksaan (SHP)',
+            'chapter_key' => 'bukti_transaksi',
+            'status' => count($shpChunks) > 0 ? 'ready' : 'empty',
+            'count' => count($shpChunks),
+            'summary_text' => count($shpChunks) > 0
+                ? count($shpChunks).' dokumen SHP siap cetak'
+                : 'Belum ada SHP pada periode ini',
+            'shortcut_url' => $this->variantRoute($variant, 'shp.index'),
+            'default_enabled' => count($shpChunks) > 0,
+            'default_template' => 'default',
+            'available_templates' => $shpTemplates,
+            'default_paper_size' => $paperSize,
+            'default_orientation' => 'portrait',
+            'default_font_size' => '11pt',
+            'print_param_schema' => 'camel',
+            'chunks' => $shpChunks,
+        ];
+
         // 5. BAP — Berita Acara Pembayaran (per record terfilter periode)
         $bapClass = VariantConfig::getModelClass('bap', $variant);
         $bapTemplates = array_merge([
@@ -1641,10 +1727,14 @@ class SpjPrintManifestService
         $bapRecords = ($penganggaran && $bapClass)
             ? $bapClass::query()
                 ->where($fk, $penganggaran->id)
-                ->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
-                    $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                ->where(function ($query) use ($startDate, $endDate) {
+                    $query->whereHas('bukuKasUmum', function ($q) use ($startDate, $endDate) {
+                        $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    })->orWhereHas('bukuKasUmums', function ($q) use ($startDate, $endDate) {
+                        $q->whereBetween('tanggal_transaksi', [$startDate, $endDate]);
+                    });
                 })
-                ->with('bukuKasUmum:id,tanggal_transaksi,uraian')
+                ->with(['bukuKasUmum:id,tanggal_transaksi,uraian', 'bukuKasUmums:id,tanggal_transaksi,uraian'])
                 ->orderBy('id')
                 ->get()
             : collect();
@@ -1665,14 +1755,16 @@ class SpjPrintManifestService
                 ? $bap->nomor_bap
                 : ('#'.($index + 1));
 
+            $primaryBku = $bap->bukuKasUmum ?? $bap->bukuKasUmums->first();
+
             $bapChunks[] = [
                 'id' => 'bap:'.$bap->id,
                 'label' => 'BAP — '.$labelSuffix,
                 'url' => $defaultUrl,
                 'fallback_url' => $defaultUrl,
                 'urls_by_template' => $urlsByTemplate,
-                'month' => $bap->bukuKasUmum?->tanggal_transaksi
-                    ? (int) Carbon::parse($bap->bukuKasUmum->tanggal_transaksi)->month
+                'month' => $primaryBku?->tanggal_transaksi
+                    ? (int) Carbon::parse($primaryBku->tanggal_transaksi)->month
                     : null,
                 'is_custom_template' => false,
             ];

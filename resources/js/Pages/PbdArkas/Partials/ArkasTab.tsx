@@ -359,10 +359,14 @@ export default function ArkasTab({
         setAiError(null);
         setAiGenerating(true);
         try {
-            const res = await axios.post(route('pbd-arkas.ai.suggest-arkas', plan.id), {
-                rkjp_item_ids: selectedRkjpIds,
-                catatan_anggaran: catatanAnggaran,
-            });
+            const res = await axios.post(
+                route('pbd-arkas.ai.suggest-arkas', plan.id),
+                {
+                    rkjp_item_ids: selectedRkjpIds,
+                    catatan_anggaran: catatanAnggaran,
+                },
+                { timeout: 180000 },
+            );
             if (res.data?.success && Array.isArray(res.data.items)) {
                 setAiDraftItems(
                     res.data.items.map((row: AiArkasSuggestionItem) => ({
@@ -370,6 +374,11 @@ export default function ArkasTab({
                         _selected: true,
                     })),
                 );
+                if (Array.isArray(res.data.warnings) && res.data.warnings.length > 0) {
+                    const warnText = `Sebagian batch tidak selesai: ${res.data.warnings[0]}`;
+                    setAiError(warnText);
+                    onNotify('error', warnText);
+                }
             } else {
                 const msg = res.data?.message || 'AI gagal merincikan anggaran ARKAS.';
                 setAiError(msg);

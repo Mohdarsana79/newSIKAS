@@ -6,6 +6,7 @@ use App\Config\VariantConfig;
 use App\Models\BkuAuditLog;
 use App\Models\SekolahProfile;
 use App\Models\User;
+use App\Services\BastBkuService;
 use App\Services\BukuKasService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -182,9 +183,9 @@ class BkuAuditScanner
 
         $keywordsAset = ['laptop', 'komputer', 'printer', 'infokus', 'proyektor', 'lemari', 'ac split', 'meja rapat', 'kursi siswa', 'server', 'sound system'];
 
-        // Kumpulkan ID BAST yang sudah ada pada BKU bulan ini
+        // Kumpulkan ID BAST yang sudah ada pada BKU bulan ini (termasuk BAST multi-BKU di tabel pivot)
         $bkuIds = $transactions->pluck('id')->all();
-        $existingBastBkuIds = $bastClass::whereIn(VariantConfig::bkuFk($variant), $bkuIds)->pluck(VariantConfig::bkuFk($variant))->all();
+        $existingBastBkuIds = app(BastBkuService::class)->existingBastBkuIds($variant, $bkuIds);
 
         foreach ($transactions as $trx) {
             $amount = (float) $trx->dibelanjakan;

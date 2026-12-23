@@ -7,6 +7,7 @@ use App\Models\Penganggaran;
 use App\Models\Sekolah;
 use App\Models\SekolahProfile;
 use App\Services\BukuKasService;
+use App\Services\ExternalStorageService;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -271,172 +272,13 @@ class BeritaAcaraPenutupanController extends Controller
     }
 
     /**
-     * Ambil currentSaldo dari BKP Umum - VERSI DIPERBAIKI
+     * Ambil currentSaldo dari BKP Umum melalui BukuKasService.
      */
     private function getCurrentSaldoFromBkpUmum($penganggaran_id, $tahun, $bulan, $bulanAngka)
     {
-        try {
-            Log::info('=== MULAI PERHITUNGAN SALDO BUKU DARI BKP UMUM ===', [
-                VariantConfig::penganggaranFk($this->variant) => $penganggaran_id,
-                'tahun' => $tahun,
-                'bulan' => $bulan,
-                'bulan_angka' => $bulanAngka,
-            ]);
+        $bkpCalc = $this->getDataFromBkpUmumCalculation($penganggaran_id, $tahun, $bulan, $bulanAngka);
 
-            // Ambil semua data yang diperlukan untuk BKP Umum
-            $penerimaanDanas = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                ->orderBy('tanggal_terima', 'asc')
-                ->get();
-
-            $penarikanTunais = ($this->PenarikanTunai)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                ->whereMonth('tanggal_penarikan', $bulanAngka)
-                ->whereYear('tanggal_penarikan', $tahun)
-                ->orderBy('tanggal_penarikan', 'asc')
-                ->get();
-
-            $setorTunais = ($this->SetorTunai)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                ->whereMonth('tanggal_setor', $bulanAngka)
-                ->whereYear('tanggal_setor', $tahun)
-                ->orderBy('tanggal_setor', 'asc')
-                ->get();
-
-            $bkuData = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                ->whereMonth('tanggal_transaksi', $bulanAngka)
-                ->whereYear('tanggal_transaksi', $tahun)
-                ->where('is_bunga_record', false)
-                ->with(['kodeKegiatan', 'rekeningBelanja'])
-                ->orderBy('tanggal_transaksi', 'asc')
-                ->get();
-
-            $bungaRecord = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                ->whereMonth('tanggal_transaksi', $bulanAngka)
-                ->whereYear('tanggal_transaksi', $tahun)
-                ->where('is_bunga_record', true)
-                ->first();
-
-            // PERBAIKAN: Gunakan method dari BukuKasService untuk hitung saldo awal
-            $saldoAwal = $this->bukuKasService->hitungSaldoAwalBkpUmum($penganggaran_id, $tahun, $bulan);
-            $saldoAwalTunai = $this->bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran_id, $bulanAngka);
-
-            Log::info('Saldo Awal dari Service:', [
-                'saldoAwal' => $saldoAwal,
-                'saldoAwalTunai' => $saldoAwalTunai,
-            ]);
-
-            // Hitung total penerimaan dasar
-            $totalPenerimaan = $saldoAwal; // + $saldoAwalTunai; // Correct logic might be just saldoAwal if it includes physics.
-            // Wait, hitungSaldoAwalBkpUmum usually returns the ending balance of previous month (Tunai + Bank).
-            // Let's assume saldoAwal is correct.
-
-            // Recalculating logic based on user code provided in prompt:
-            // $totalPenerimaan = $saldoAwal + $saldoAwalTunai;
-            // This looks like double counting if saldoAwal implies total balance.
-            // But the user PROMPTED this logic. I must follow the user's logic unless it's clearly broken.
-            // "Gunakan method dari BukuKasService untuk hitung saldo awal... $saldoAwal = ... $saldoAwalTunai = ... $totalPenerimaan = $saldoAwal + $saldoAwalTunai;"
-            // Code provided by user says:
-            // $saldoAwal = $this->bukuKasService->hitungSaldoAwalBkpUmum($penganggaran_id, $tahun, $bulan);
-            // $saldoAwalTunai = $this->bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran_id, $bulanAngka);
-            // $totalPenerimaan = $saldoAwal + $saldoAwalTunai;
-
-            // I will use strict provided logic.
-
-            $totalPenerimaan = $saldoAwal + $saldoAwalTunai;
-
-            // Tambahkan penerimaan dana di bulan ini
-            $penerimaanBulanIni = $penerimaanDanas->filter(function ($penerimaan) use ($bulanAngka) {
-                return Carbon::parse($penerimaan->tanggal_terima)->month == $bulanAngka;
-            });
-            $totalPenerimaanDanaBulanIni = $penerimaanBulanIni->sum('jumlah_dana');
-            $totalPenerimaan += $totalPenerimaanDanaBulanIni;
-
-            // Tambahkan penarikan tunai
-            $totalPenarikanTunai = $penarikanTunais->sum('jumlah_penarikan');
-            $totalPenerimaan += $totalPenarikanTunai;
-
-            // PERBAIKAN: Hitung bunga bank yang EFEKTIF (hanya yang belum ada NTPN)
-            $bungaEfektif = 0;
-            $bungaRecordInfo = [
-                'ada_bunga_record' => ! is_null($bungaRecord),
-                'bunga_bank' => $bungaRecord ? $bungaRecord->bunga_bank : 0,
-                'pajak_bunga_bank' => $bungaRecord ? $bungaRecord->pajak_bunga_bank : 0,
-                'ntpn' => $bungaRecord ? $bungaRecord->ntpn : null,
-                'bunga_efektif' => 0,
-            ];
-
-            if ($bungaRecord) {
-                // Jika bunga sudah ada NTPN, maka bunga - pajak = 0 (tidak mempengaruhi saldo)
-                if (empty($bungaRecord->ntpn)) {
-                    $bungaEfektif = $bungaRecord->bunga_bank - $bungaRecord->pajak_bunga_bank;
-                    $bungaRecordInfo['bunga_efektif'] = $bungaEfektif;
-                    $bungaRecordInfo['keterangan'] = 'Bunga efektif (belum ada NTPN)';
-                } else {
-                    $bungaRecordInfo['keterangan'] = 'Bunga tidak efektif (sudah ada NTPN)';
-                }
-            }
-            $totalPenerimaan += $bungaEfektif;
-
-            Log::info('Komponen Penerimaan:', [
-                'totalPenerimaanDanaBulanIni' => $totalPenerimaanDanaBulanIni,
-                'totalPenarikanTunai' => $totalPenarikanTunai,
-                'bungaRecord' => $bungaRecordInfo,
-                'totalPenerimaan_sebelum_pajak' => $totalPenerimaan,
-            ]);
-
-            // Hitung pajak untuk BKP Umum
-            $pajakPenerimaan = 0;
-            $pajakPengeluaran = 0;
-            $pajakDaerahPenerimaan = 0;
-            $pajakDaerahPengeluaran = 0;
-
-            foreach ($bkuData as $transaksi) {
-                // Pajak Pusat
-                if ($transaksi->total_pajak > 0) {
-                    $pajakPenerimaan += $transaksi->total_pajak;
-                    if (! empty($transaksi->ntpn)) {
-                        $pajakPengeluaran += $transaksi->total_pajak;
-                    }
-                }
-
-                // Pajak Daerah
-                if ($transaksi->total_pajak_daerah > 0) {
-                    $pajakDaerahPenerimaan += $transaksi->total_pajak_daerah;
-                    if (! empty($transaksi->ntpn)) {
-                        $pajakDaerahPengeluaran += $transaksi->total_pajak_daerah;
-                    }
-                }
-            }
-
-            // Tambahkan SEMUA pajak ke total
-            $totalPenerimaan += $pajakPenerimaan + $pajakDaerahPenerimaan;
-
-            // Hitung total pengeluaran
-            $totalSetorTunai = $setorTunais->sum('jumlah_setor');
-            $totalBelanja = $bkuData->sum('total_transaksi_kotor');
-            $totalPengeluaran = $totalSetorTunai + $totalBelanja + $pajakPengeluaran + $pajakDaerahPengeluaran;
-
-            $currentSaldo = $totalPenerimaan - $totalPengeluaran;
-
-            Log::info('Komponen Pengeluaran:', [
-                'totalSetorTunai' => $totalSetorTunai,
-                'totalBelanja' => $totalBelanja,
-                'pajakPengeluaran' => $pajakPengeluaran,
-                'pajakDaerahPengeluaran' => $pajakDaerahPengeluaran,
-                'totalPengeluaran' => $totalPengeluaran,
-            ]);
-
-            Log::info('Hasil Akhir Perhitungan Saldo Buku:', [
-                'totalPenerimaan' => $totalPenerimaan,
-                'totalPengeluaran' => $totalPengeluaran,
-                'currentSaldo' => $currentSaldo,
-            ]);
-
-            return $currentSaldo;
-        } catch (\Exception $e) {
-            Log::error('Error getCurrentSaldoFromBkpUmum: '.$e->getMessage());
-            Log::error('Stack trace: '.$e->getTraceAsString());
-
-            return 0;
-        }
+        return (float) (($bkpCalc['totalPenerimaan'] ?? 0) - ($bkpCalc['totalPengeluaran'] ?? 0));
     }
 
     /**
@@ -534,7 +376,7 @@ class BeritaAcaraPenutupanController extends Controller
                 'isHtml5ParserEnabled' => true,
                 'isRemoteEnabled' => true,
                 'isPhpEnabled' => true,
-                'chroot' => app(\App\Services\ExternalStorageService::class)->dompdfChrootPaths(),
+                'chroot' => app(ExternalStorageService::class)->dompdfChrootPaths(),
             ]);
 
             $filename = "Berita_Acara_Pemeriksaan_Kas_{$bulanInput}_{$tahun}.pdf";

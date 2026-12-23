@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class PbdPlan extends Model
 {
@@ -25,6 +26,11 @@ class PbdPlan extends Model
         'tanggal_update_rapor',
         'file_rapor_path',
         'file_rapor_original_name',
+        'dapodik_file_path',
+        'dapodik_file_original_name',
+        'dapodik_downloaded_at',
+        'dapodik_profile_json',
+        'dapodik_uploaded_at',
         'sumber_dana_acuan',
         'target_pagu_anggaran',
         'status',
@@ -49,6 +55,8 @@ class PbdPlan extends Model
             'target_pagu_anggaran' => 'float',
             'ai_analysis_json' => 'array',
             'ai_analyzed_at' => 'datetime',
+            'dapodik_profile_json' => 'array',
+            'dapodik_uploaded_at' => 'datetime',
             'tanggal_pengesahan' => 'date:Y-m-d',
         ];
     }
@@ -76,6 +84,11 @@ class PbdPlan extends Model
     public function arkasItems(): HasMany
     {
         return $this->hasMany(PbdArkasItem::class, 'pbd_plan_id')->orderBy('urutan')->orderBy('id');
+    }
+
+    public function report(): HasOne
+    {
+        return $this->hasOne(PbdReport::class, 'pbd_plan_id');
     }
 
     public function creator(): BelongsTo

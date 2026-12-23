@@ -7,11 +7,13 @@ use App\Exports\Pbd\PbdArkasSheet;
 use App\Models\PbdArkasItem;
 use App\Models\PbdPlan;
 use App\Models\PbdRaporIndicator;
+use App\Models\PbdRaporRecommendation;
 use App\Models\PbdRkjpItem;
 use App\Models\RefBarang;
 use App\Models\Role;
 use App\Models\SekolahProfile;
 use App\Models\User;
+use App\Services\Pbd\RaporPendidikanExcelParser;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Http\UploadedFile;
@@ -694,5 +696,317 @@ class PbdArkasTest extends TestCase
         ])->assertForbidden();
 
         $this->actingAs($reader)->postJson(route('pbd-arkas.ai.analyze-rapor', $plan))->assertForbidden();
+    }
+
+    public function test_detect_capaian_level_recognizes_belum_memadai_without_breaking_tidak_tersedia(): void
+    {
+        $parser = app(RaporPendidikanExcelParser::class);
+
+        $this->assertSame(
+            PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI,
+            $parser->detectCapaianLevel('Capaian Belum Memadai', 'FFFFFFFF')
+        );
+        $this->assertSame(
+            PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI,
+            $parser->detectCapaianLevel('Belum Memadai', null)
+        );
+        $this->assertSame(
+            PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA,
+            $parser->detectCapaianLevel('Capaian Tidak Tersedia', 'FFFFFFFF')
+        );
+    }
+
+    public function test_upload_workbook_with_capaian_belum_memadai_on_prioritas_and_keseluruhan_sets_belum_memadai(): void
+    {
+        Storage::fake('local');
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+
+        $spreadsheet = new Spreadsheet;
+        $rapor = $spreadsheet->getActiveSheet();
+        $rapor->setTitle('2. LAPORAN RAPOR');
+        $rapor->setCellValue('A1', 'LAPORAN RAPOR PENDIDIKAN SD NEGERI 1 BANGKIR TAHUN 2026');
+        $rapor->fromArray(['No', 'Indikator', 'Capaian', 'Skor Rapor 2026'], null, 'A7');
+        $rapor->fromArray(['D.4', "Iklim Keamanan\nDeskripsi", 'Capaian Tidak Tersedia', '49,37'], null, 'A8');
+
+        $keseluruhan = $spreadsheet->createSheet();
+        $keseluruhan->setTitle('2.1 REKOM. KESELURUHAN');
+        $keseluruhan->fromArray(['No', 'Identifikasi', 'Capaian', 'Skor', 'Akar Masalah', '', 'Kegiatan Benahi'], null, 'A6');
+        $keseluruhan->fromArray([1, 'D.4 Iklim Keamanan Satuan Pendidikan', 'Capaian Belum Memadai', '49,37', 'D.4 Iklim keamanan', 'D.4.4 Perundungan', 'Pencegahan perundungan'], null, 'A8');
+
+        $prioritas = $spreadsheet->createSheet();
+        $prioritas->setTitle('2.2 REKOM. PRIORITAS');
+        $prioritas->fromArray(['No', 'Identifikasi', 'Capaian', 'Skor', 'Akar Masalah', '', 'Kegiatan Benahi'], null, 'A6');
+        $prioritas->fromArray([1, 'D.4 Iklim Keamanan Satuan Pendidikan', 'Capaian Belum Memadai', '49,37', 'D.4 Iklim keamanan', 'D.4.4 Perundungan', 'Pencegahan perundungan'], null, 'A8');
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'rapor_bm_').'.xlsx';
+        (new Xlsx($spreadsheet))->save($tmpPath);
+        $uploaded = new UploadedFile(
+            $tmpPath,
+            'Rapor_Belum_Memadai_2026.xlsx',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            null,
+            true
+        );
+
+        $this->actingAs($bendahara)
+            ->post(route('pbd-arkas.plans.store'), ['file' => $uploaded])
+            ->assertRedirect();
+
+        $plan = PbdPlan::firstOrFail();
+        $this->assertSame(
+            PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA,
+            $plan->indicators()->firstOrFail()->capaian_level
+        );
+        $this->assertSame(
+            PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI,
+            $plan->recommendations()->where('sumber_sheet', PbdRaporRecommendation::SHEET_PRIORITAS)->firstOrFail()->capaian_level
+        );
+        $this->assertSame(
+            PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI,
+            $plan->recommendations()->where('sumber_sheet', PbdRaporRecommendation::SHEET_KESELURUHAN)->firstOrFail()->capaian_level
+        );
+    }
+
+    public function test_rkjp_single_and_batch_store_accepts_belum_memadai_capaian_level(): void
+    {
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+        $plan = PbdPlan::create([
+            'tahun_rapor' => 2026,
+            'tahun_perencanaan' => 2027,
+            'nama_satuan' => 'SD Negeri 1 Bangkir',
+        ]);
+
+        $this->actingAs($bendahara)
+            ->postJson(route('pbd-arkas.rkjp.store', $plan), [
+                'kode_indikator' => 'D.4',
+                'capaian_level' => PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI,
+                'identifikasi' => 'D.4 Iklim Keamanan',
+                'akar_masalah' => 'D.4.4 Perundungan',
+                'kegiatan_benahi' => 'Pencegahan perundungan',
+                'penjelasan_implementasi' => 'Sosialisasi anti perundungan',
+                'butuh_biaya' => false,
+                'sumber_input' => 'rekomendasi',
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->actingAs($bendahara)
+            ->postJson(route('pbd-arkas.rkjp.batch', $plan), [
+                'items' => [[
+                    'kode_indikator' => 'A.1',
+                    'capaian_level' => PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI,
+                    'identifikasi' => 'A.1 Kemampuan Literasi',
+                    'akar_masalah' => 'A.1.2 Membaca Teks Sastra',
+                    'kegiatan_benahi' => 'Penguatan literasi',
+                    'penjelasan_implementasi' => 'Membaca 15 menit',
+                    'butuh_biaya' => true,
+                    'sumber_input' => 'rekomendasi',
+                ]],
+            ])
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $this->assertSame(
+            2,
+            $plan->rkjpItems()->where('capaian_level', PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI)->count()
+        );
+    }
+
+    public function test_backfill_migration_updates_legacy_belum_memadai_rows_only(): void
+    {
+        $plan = PbdPlan::create([
+            'tahun_rapor' => 2026,
+            'tahun_perencanaan' => 2027,
+            'nama_satuan' => 'SD Negeri 1 Bangkir',
+        ]);
+
+        $indBm = $plan->indicators()->create([
+            'kode_indikator' => 'A.1',
+            'nama_indikator' => 'Literasi',
+            'capaian_label' => 'Capaian Belum Memadai',
+            'capaian_level' => PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA,
+            'urutan' => 1,
+        ]);
+        $indTersedia = $plan->indicators()->create([
+            'kode_indikator' => 'C.3',
+            'nama_indikator' => 'Pelatihan',
+            'capaian_label' => 'Capaian Tidak Tersedia',
+            'capaian_level' => PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA,
+            'urutan' => 2,
+        ]);
+
+        $recBm = $plan->recommendations()->create([
+            'sumber_sheet' => PbdRaporRecommendation::SHEET_PRIORITAS,
+            'no_urut' => 1,
+            'identifikasi_kode' => 'D.4',
+            'identifikasi_nama' => 'D.4 Iklim Keamanan',
+            'capaian_label' => 'Capaian Belum Memadai',
+            'capaian_level' => PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA,
+            'kegiatan_benahi' => 'Benahi keamanan',
+        ]);
+        $recTersedia = $plan->recommendations()->create([
+            'sumber_sheet' => PbdRaporRecommendation::SHEET_KESELURUHAN,
+            'no_urut' => 2,
+            'identifikasi_kode' => 'C.3',
+            'identifikasi_nama' => 'C.3 Pelatihan',
+            'capaian_label' => 'Capaian Tidak Tersedia',
+            'capaian_level' => PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA,
+            'kegiatan_benahi' => 'Benahi pelatihan',
+        ]);
+
+        $migration = require database_path('migrations/2026_12_15_110000_backfill_belum_memadai_capaian_level.php');
+        $migration->up();
+        $migration->up(); // Idempotent saat dijalankan ulang
+
+        $this->assertSame(PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI, $indBm->fresh()->capaian_level);
+        $this->assertSame(PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA, $indTersedia->fresh()->capaian_level);
+        $this->assertSame(PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI, $recBm->fresh()->capaian_level);
+        $this->assertSame(PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA, $recTersedia->fresh()->capaian_level);
+    }
+
+    public function test_suggest_arkas_retries_on_max_tokens_and_reports_clear_truncation_error(): void
+    {
+        $user = User::factory()->create(['role' => 'bendahara', 'deepseek_api_key' => 'sk-test-retry']);
+
+        $plan = PbdPlan::create([
+            'tahun_rapor' => 2026,
+            'tahun_perencanaan' => 2027,
+            'nama_satuan' => 'SMPN Uji Retry',
+            'npsn' => '40201111',
+            'target_pagu_anggaran' => 10000000,
+        ]);
+
+        $rkjp = $plan->rkjpItems()->create([
+            'identifikasi' => 'A.1 Literasi',
+            'akar_masalah' => 'A.1.1 Membaca Teks Informasi',
+            'kegiatan_benahi' => 'Pengadaan buku bacaan',
+            'penjelasan_implementasi' => 'Menambah koleksi buku nonteks',
+            'butuh_biaya' => true,
+        ]);
+
+        // 1st call hits max_tokens with empty content; 2nd retry (without response_format) succeeds with array content blocks
+        Http::fakeSequence('*/chat/completions')
+            ->push([
+                'choices' => [[
+                    'finish_reason' => 'max_tokens',
+                    'message' => ['content' => ''],
+                ]],
+            ], 200)
+            ->push([
+                'choices' => [[
+                    'finish_reason' => 'stop',
+                    'message' => [
+                        'content' => [
+                            ['type' => 'thinking', 'text' => 'internal reasoning ignored'],
+                            [
+                                'type' => 'text',
+                                'text' => json_encode([
+                                    'items' => [[
+                                        'rkjp_item_id' => $rkjp->id,
+                                        'kegiatan_benahi' => 'Pengadaan buku bacaan',
+                                        'penjelasan_implementasi' => 'Menambah buku nonteks',
+                                        'kegiatan_arkas' => 'Pengembangan perpustakaan',
+                                        'uraian_kegiatan_arkas' => 'Buku Nonteks Bermutu',
+                                        'uraian_sikas' => 'Buku Bacaan Nonteks',
+                                        'bulan_dianggarkan' => 'Maret',
+                                        'jumlah' => 10,
+                                        'satuan' => 'Eksemplar',
+                                        'harga_satuan' => 50000,
+                                    ]],
+                                ]),
+                            ],
+                        ],
+                    ],
+                ]],
+            ], 200)
+            // Exhausted retries return clear Indonesian truncation message
+            ->push([
+                'choices' => [[
+                    'finish_reason' => 'max_tokens',
+                    'message' => ['content' => ''],
+                ]],
+            ], 200)
+            ->push([
+                'choices' => [[
+                    'finish_reason' => 'MAX_TOKENS',
+                    'message' => ['content' => ''],
+                ]],
+            ], 200);
+
+        $this->actingAs($user)
+            ->postJson(route('pbd-arkas.ai.suggest-arkas', $plan), ['rkjp_item_ids' => [$rkjp->id]])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('items.0.uraian_sikas', 'Buku Bacaan Nonteks')
+            ->assertJsonPath('items.0.total', 500000)
+            ->assertJsonPath('total_estimasi', 500000);
+
+        $failRes = $this->actingAs($user)
+            ->postJson(route('pbd-arkas.ai.suggest-arkas', $plan), ['rkjp_item_ids' => [$rkjp->id]])
+            ->assertStatus(422)
+            ->assertJsonPath('success', false);
+
+        $this->assertStringContainsString('batas token model tercapai', (string) $failRes->json('message'));
+    }
+
+    public function test_suggest_arkas_auto_chunks_more_than_three_rkjp_items(): void
+    {
+        $user = User::factory()->create(['role' => 'bendahara', 'deepseek_api_key' => 'sk-test-chunk']);
+
+        $plan = PbdPlan::create([
+            'tahun_rapor' => 2026,
+            'tahun_perencanaan' => 2027,
+            'nama_satuan' => 'SMPN Uji Chunk',
+            'npsn' => '40202222',
+            'target_pagu_anggaran' => 50000000,
+        ]);
+
+        $ids = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $ids[] = $plan->rkjpItems()->create([
+                'identifikasi' => "Indikator {$i}",
+                'akar_masalah' => "Akar {$i}",
+                'kegiatan_benahi' => "Program {$i}",
+                'penjelasan_implementasi' => "Langkah {$i}",
+                'butuh_biaya' => true,
+            ])->id;
+        }
+
+        $callCount = 0;
+        Http::fake([
+            '*/chat/completions' => function () use (&$callCount, $ids) {
+                $callCount++;
+                $slice = $callCount === 1 ? array_slice($ids, 0, 3) : array_slice($ids, 3, 2);
+                $items = array_map(static fn (int $id) => [
+                    'rkjp_item_id' => $id,
+                    'kegiatan_benahi' => "Program {$id}",
+                    'penjelasan_implementasi' => "Langkah {$id}",
+                    'kegiatan_arkas' => 'Kegiatan ARKAS',
+                    'uraian_kegiatan_arkas' => "Belanja {$id}",
+                    'uraian_sikas' => "Belanja SIKAS {$id}",
+                    'bulan_dianggarkan' => 'April',
+                    'jumlah' => 2,
+                    'satuan' => 'Paket',
+                    'harga_satuan' => 100000,
+                ], $slice);
+
+                return Http::response([
+                    'choices' => [[
+                        'finish_reason' => 'stop',
+                        'message' => ['content' => json_encode(['items' => $items])],
+                    ]],
+                ], 200);
+            },
+        ]);
+
+        $res = $this->actingAs($user)
+            ->postJson(route('pbd-arkas.ai.suggest-arkas', $plan), ['rkjp_item_ids' => $ids])
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(5, 'items')
+            ->assertJsonPath('total_estimasi', 1000000);
+
+        $this->assertSame(2, $callCount);
+        $this->assertNotEmpty($res->json('items.4.uraian_sikas'));
     }
 }

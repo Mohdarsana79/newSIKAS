@@ -205,30 +205,48 @@
                 </tr>
             </thead>
             <tbody>
-                @forelse($uraianDetails as $index => $detail)
-                @php 
-                    $subtotal = ($detail->volume * $detail->harga_satuan);
-                @endphp
-                <tr>
-                    <td>{{ $index + 1 }}</td>
-                    <td class="text-left">{{ $detail->uraian }}</td>
-                    <td>{{ $detail->volume }}</td>
-                    <td>{{ $detail->satuan }}</td>
-                    <td>{{ $detail->kondisi ?? 'Baik' }}</td>
-                    <td class="text-right">{{ number_format($detail->harga_satuan, 0, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format($subtotal, 0, ',', '.') }}</td>
-                </tr>
-                @empty
-                <tr>
-                    <td>1</td>
-                    <td class="text-left">{{ $bku->uraian_opsional ?? $bku->uraian }}</td>
-                    <td>1</td>
-                    <td>Paket</td>
-                    <td>Baik</td>
-                    <td class="text-right">{{ number_format($totalKeseluruhan, 0, ',', '.') }}</td>
-                    <td class="text-right">{{ number_format($totalKeseluruhan, 0, ',', '.') }}</td>
-                </tr>
-                @endforelse
+                @if(isset($combinedItems) && count($combinedItems) > 0)
+                    @foreach($combinedItems as $index => $item)
+                    @php
+                        $volRaw = (float) ($item['volume'] ?? 0);
+                        $volFormatted = fmod($volRaw, 1.0) == 0.0 ? (int) $volRaw : $volRaw;
+                    @endphp
+                    <tr>
+                        <td>{{ $index + 1 }}</td>
+                        <td class="text-left">{{ $item['uraian'] }}</td>
+                        <td>{{ $volFormatted }}</td>
+                        <td>{{ $item['satuan'] }}</td>
+                        <td>{{ $item['kondisi'] ?? 'Baik' }}</td>
+                        <td class="text-right">{{ number_format($item['harga_satuan'], 0, ',', '.') }}</td>
+                        <td class="text-right">{{ number_format($item['subtotal'], 0, ',', '.') }}</td>
+                    </tr>
+                    @endforeach
+                @else
+                    @forelse($uraianDetails as $index => $detail)
+                    @php 
+                        $subtotal = ($detail->volume * $detail->harga_satuan);
+                    @endphp
+                    <tr>
+                        <td>{{ $index + 1 }}</td>
+                        <td class="text-left">{{ $detail->uraian }}</td>
+                        <td>{{ $detail->volume }}</td>
+                        <td>{{ $detail->satuan }}</td>
+                        <td>{{ $detail->kondisi ?? 'Baik' }}</td>
+                        <td class="text-right">{{ number_format($detail->harga_satuan, 0, ',', '.') }}</td>
+                        <td class="text-right">{{ number_format($subtotal, 0, ',', '.') }}</td>
+                    </tr>
+                    @empty
+                    <tr>
+                        <td>1</td>
+                        <td class="text-left">{{ $bku->uraian_opsional ?? $bku->uraian }}</td>
+                        <td>1</td>
+                        <td>Paket</td>
+                        <td>Baik</td>
+                        <td class="text-right">{{ number_format($totalKeseluruhan, 0, ',', '.') }}</td>
+                        <td class="text-right">{{ number_format($totalKeseluruhan, 0, ',', '.') }}</td>
+                    </tr>
+                    @endforelse
+                @endif
                 <tr>
                     <td colspan="6" class="text-right" style="font-weight: bold;">Total Keseluruhan</td>
                     <td class="text-right" style="font-weight: bold;">{{ number_format($totalKeseluruhan, 0, ',', '.') }}</td>

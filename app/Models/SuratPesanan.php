@@ -2,31 +2,19 @@
 
 namespace App\Models;
 
+use App\Config\VariantConfig;
+use App\Models\Traits\HasSuratPesananBehavior;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class SuratPesanan extends Model
 {
-    use HasFactory;
+    use HasFactory, HasSuratPesananBehavior;
 
     protected $guarded = ['id'];
 
-    protected $casts = [
-        'custom_variables' => 'array',
-    ];
-
-    public function sekolah()
+    protected function suratPesananVariantKey(): string
     {
-        return $this->belongsTo(SekolahProfile::class, 'sekolah_id');
-    }
-
-    public function penganggaran()
-    {
-        return $this->belongsTo(Penganggaran::class);
-    }
-
-    public function bukuKasUmum()
-    {
-        return $this->belongsTo(BukuKasUmum::class);
+        return VariantConfig::REGULER;
     }
 }

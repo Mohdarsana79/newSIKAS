@@ -196,21 +196,11 @@ class Sp2bController extends Controller
                 $startDate = Carbon::create($tahun, $bulan, 1)->format('Y-m-d');
                 $endDate = Carbon::create($tahun, $bulan, 1)->endOfMonth()->format('Y-m-d');
 
-                $sisaTunaiSebelum = $bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $bulan);
-                $sisaBankSebelum = $bukuKasService->hitungSaldoBankSebelumBulan($penganggaran->id, $bulan);
-                $saldoAwal = $sisaTunaiSebelum + $sisaBankSebelum;
+                $saldoAwal = $bukuKasService->hitungSaldoDanaMurniSebelumBulan($penganggaran->id, (int) $bulan);
 
                 // Tambahkan saldo awal dari penerimaan dana jika bulan 1
-                if ($bulan == 1) {
-                    $tahap1Option = VariantConfig::sumberDanaTahap1($this->variant);
-                    if ($tahap1Option) {
-                        $penerimaanAwal = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                            ->where('sumber_dana', $tahap1Option)
-                            ->first();
-                        if ($penerimaanAwal && $penerimaanAwal->saldo_awal) {
-                            $saldoAwal += $penerimaanAwal->saldo_awal;
-                        }
-                    }
+                if ((int) $bulan === 1) {
+                    $saldoAwal += $this->resolveInitialCarryoverBalance($penganggaran->id);
                 }
 
                 $pendapatan = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
@@ -228,28 +218,17 @@ class Sp2bController extends Controller
                     if ((string) $tahap === '1' || $isEmptyRange) {
                         $saldoAwal = 0;
                     } else {
-                        $saldoAwal = $bukuKasService->hitungSaldoTunaiSampaiTanggal($penganggaran->id, $startDate, false)
-                            + $bukuKasService->hitungSaldoBankSampaiTanggal($penganggaran->id, $startDate, false);
+                        $saldoAwal = $bukuKasService->hitungSaldoDanaMurniSampaiTanggal($penganggaran->id, $startDate, false);
                     }
                 } else {
                     $startMonth = $tahap == '1' ? 1 : 7;
 
-                    // Getting previous balance
-                    $sisaTunaiSebelum = $bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $startMonth);
-                    $sisaBankSebelum = $bukuKasService->hitungSaldoBankSebelumBulan($penganggaran->id, $startMonth);
-                    $saldoAwal = $sisaTunaiSebelum + $sisaBankSebelum;
+                    // Getting previous pure fund balance (excludes unpaid tax withholdings)
+                    $saldoAwal = $bukuKasService->hitungSaldoDanaMurniSebelumBulan($penganggaran->id, $startMonth);
 
                     // Tambahkan Saldo Awal (Luncuran) jika Tahap 1
-                    if ($tahap == '1') {
-                        $tahap1Option = VariantConfig::sumberDanaTahap1($this->variant);
-                        if ($tahap1Option) {
-                            $penerimaanAwal = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                                ->where('sumber_dana', $tahap1Option)
-                                ->first();
-                            if ($penerimaanAwal && $penerimaanAwal->saldo_awal) {
-                                $saldoAwal += $penerimaanAwal->saldo_awal;
-                            }
-                        }
+                    if ((string) $tahap === '1') {
+                        $saldoAwal += $this->resolveInitialCarryoverBalance($penganggaran->id);
                     }
                 }
 
@@ -330,6 +309,22 @@ class Sp2bController extends Controller
         } catch (\Exception $e) {
             return response()->json(['error' => $e->getMessage().' Line: '.$e->getLine()], 500);
         }
+    }
+
+    protected function resolveInitialCarryoverBalance(int $penganggaranId): float
+    {
+        $tahap1Option = VariantConfig::sumberDanaTahap1($this->variant);
+        if (! $tahap1Option) {
+            return 0.0;
+        }
+
+        $penerimaanAwal = ($this->PenerimaanDana)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
+            ->where('sumber_dana', $tahap1Option)
+            ->first();
+
+        return ($penerimaanAwal && $penerimaanAwal->saldo_awal)
+            ? (float) $penerimaanAwal->saldo_awal
+            : 0.0;
     }
 
     public function generatePdf($id)

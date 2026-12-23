@@ -851,7 +851,7 @@ export default function Sp2bTab() {
                     label="Saldo Akhir"
                     value={formatCurrency(formData.saldo_akhir)}
                     tone={formData.saldo_akhir < 0 ? 'rose' : 'mint'}
-                    sublabel="Akumulasi saldo akhir kas periode terpilih"
+                    sublabel="Saldo akhir dana murni periode terpilih (di luar titipan pajak)"
                 />
 
                 <LaporanCustomVariablesSection

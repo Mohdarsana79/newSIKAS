@@ -23,6 +23,8 @@ interface LastUploadMeta {
 interface AgentMeta {
     has_token: boolean;
     has_helper_token: boolean;
+    can_copy_helper_token: boolean;
+    helper_token_preview: string | null;
     has_pin: boolean;
     token_created_at: string | null;
     helper_token_created_at: string | null;
@@ -69,6 +71,8 @@ const DEFAULT_META: ArkasMetaState = {
     agent: {
         has_token: false,
         has_helper_token: false,
+        can_copy_helper_token: false,
+        helper_token_preview: null,
         has_pin: false,
         token_created_at: null,
         helper_token_created_at: null,
@@ -184,7 +188,11 @@ export default function ArkasConfigModal({
     const [pairingData, setPairingData] = useState<{ code: string; formatted_code: string; expires_at: string } | null>(null);
     const [pairingRemainingSec, setPairingRemainingSec] = useState(0);
     const [copiedPairing, setCopiedPairing] = useState(false);
-    const [isDownloadingHelperBundle, setIsDownloadingHelperBundle] = useState(false);
+    const [isGeneratingHelperToken, setIsGeneratingHelperToken] = useState(false);
+    const [isRevealingHelperToken, setIsRevealingHelperToken] = useState(false);
+    const [revealedHelperToken, setRevealedHelperToken] = useState<string | null>(null);
+    const [showHelperToken, setShowHelperToken] = useState(false);
+    const [copiedHelperToken, setCopiedHelperToken] = useState(false);
     const [isRevokingHelperToken, setIsRevokingHelperToken] = useState(false);
 
     const [errorMsg, setErrorMsg] = useState('');
@@ -199,7 +207,8 @@ export default function ArkasConfigModal({
         isRevokingToken ||
         isDownloadingHelperExe ||
         isGeneratingPairing ||
-        isDownloadingHelperBundle ||
+        isGeneratingHelperToken ||
+        isRevealingHelperToken ||
         isRevokingHelperToken;
 
     const fetchInfo = async (syncTab = false) => {
@@ -219,6 +228,8 @@ export default function ArkasConfigModal({
                 agent: {
                     has_token: Boolean(res.data.agent?.has_token),
                     has_helper_token: Boolean(res.data.agent?.has_helper_token),
+                    can_copy_helper_token: Boolean(res.data.agent?.can_copy_helper_token),
+                    helper_token_preview: res.data.agent?.helper_token_preview || null,
                     has_pin: Boolean(res.data.agent?.has_pin),
                     token_created_at: res.data.agent?.token_created_at || null,
                     helper_token_created_at: res.data.agent?.helper_token_created_at || null,
@@ -254,6 +265,9 @@ export default function ArkasConfigModal({
             setPairingData(null);
             setPairingRemainingSec(0);
             setCopiedPairing(false);
+            setRevealedHelperToken(null);
+            setShowHelperToken(false);
+            setCopiedHelperToken(false);
             return;
         }
         setErrorMsg('');
@@ -588,37 +602,114 @@ export default function ArkasConfigModal({
         }
     };
 
-    const handleCopyPairingCode = async () => {
-        if (!pairingData?.code) return;
+    const copyTextReliable = async (text: string): Promise<boolean> => {
         try {
-            await navigator.clipboard.writeText(pairingData.code);
-            setCopiedPairing(true);
-            window.setTimeout(() => setCopiedPairing(false), 2000);
+            if (navigator.clipboard && window.isSecureContext) {
+                await navigator.clipboard.writeText(text);
+                return true;
+            }
         } catch {
-            setCopiedPairing(false);
+            // fallback below
+        }
+
+        try {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            const ok = document.execCommand('copy');
+            ta.remove();
+            return ok;
+        } catch {
+            return false;
         }
     };
 
-    const handleDownloadHelperBundle = async () => {
-        setIsDownloadingHelperBundle(true);
+    const handleCopyPairingCode = async () => {
+        if (!pairingData?.code) return;
+        const ok = await copyTextReliable(pairingData.code);
+        setCopiedPairing(ok);
+        if (ok) {
+            window.setTimeout(() => setCopiedPairing(false), 2000);
+        }
+    };
+
+    const handleGenerateHelperToken = async () => {
+        setIsGeneratingHelperToken(true);
         setErrorMsg('');
         setFeedbackMsg('');
+        setCopiedHelperToken(false);
         try {
-            const ok = await downloadBlobFile({
-                method: 'post',
-                url: route('arkas-tools.helper-download-bundle'),
-                filename: 'SIKAS-ARKAS-Helper-Paket.zip',
-                mimeType: 'application/zip',
-                fallbackError: 'Gagal mengunduh paket siap pakai SIKAS-ARKAS-Helper-Paket.zip.',
-            });
-            if (ok) {
-                await fetchInfo(false);
-                setFeedbackMsg(
-                    'Paket siap pakai SIKAS-ARKAS-Helper-Paket.zip (.exe + sikas-helper.json + panduan) berhasil diunduh. File .bat Agent Sync tetap aktif.',
-                );
-            }
+            const res = await axios.post(route('arkas-tools.helper-generate-token'));
+            const token = String(res.data.token || '');
+            setRevealedHelperToken(token);
+            setShowHelperToken(true);
+            setMeta((prev) => ({
+                ...prev,
+                agent: {
+                    has_token: Boolean(res.data.agent?.has_token),
+                    has_helper_token: Boolean(res.data.agent?.has_helper_token),
+                    can_copy_helper_token: Boolean(res.data.agent?.can_copy_helper_token),
+                    helper_token_preview: res.data.agent?.helper_token_preview || null,
+                    has_pin: Boolean(res.data.agent?.has_pin),
+                    token_created_at: res.data.agent?.token_created_at || null,
+                    helper_token_created_at: res.data.agent?.helper_token_created_at || null,
+                    pin_updated_at: res.data.agent?.pin_updated_at || null,
+                },
+            }));
+            setFeedbackMsg(
+                res.data.message ||
+                    'Token Helper baru berhasil dibuat, disimpan (hash SHA-256 & terenkripsi), dan siap disalin.',
+            );
+        } catch (err) {
+            setErrorMsg(decodeAxiosError(err, 'Gagal membuat Token Helper baru.'));
         } finally {
-            setIsDownloadingHelperBundle(false);
+            setIsGeneratingHelperToken(false);
+        }
+    };
+
+    const fetchRevealedHelperToken = async (): Promise<string | null> => {
+        if (revealedHelperToken) return revealedHelperToken;
+        setIsRevealingHelperToken(true);
+        setErrorMsg('');
+        try {
+            const res = await axios.post(route('arkas-tools.helper-reveal-token'));
+            const token = String(res.data.token || '');
+            if (!token) return null;
+            setRevealedHelperToken(token);
+            return token;
+        } catch (err) {
+            setErrorMsg(decodeAxiosError(err, 'Gagal mengambil Token Helper tersimpan.'));
+            return null;
+        } finally {
+            setIsRevealingHelperToken(false);
+        }
+    };
+
+    const handleToggleRevealHelperToken = async () => {
+        if (showHelperToken) {
+            setShowHelperToken(false);
+            return;
+        }
+        const token = await fetchRevealedHelperToken();
+        if (token) {
+            setShowHelperToken(true);
+        }
+    };
+
+    const handleCopyHelperToken = async () => {
+        const token = await fetchRevealedHelperToken();
+        if (!token) return;
+        const ok = await copyTextReliable(token);
+        if (ok) {
+            setCopiedHelperToken(true);
+            setFeedbackMsg('Token Helper berhasil disalin ke clipboard.');
+            window.setTimeout(() => setCopiedHelperToken(false), 2000);
+        } else {
+            setErrorMsg('Browser tidak mengizinkan penyalinan otomatis. Tampilkan token lalu salin secara manual.');
         }
     };
 
@@ -631,6 +722,9 @@ export default function ArkasConfigModal({
             setPairingData(null);
             setPairingRemainingSec(0);
             setCopiedPairing(false);
+            setRevealedHelperToken(null);
+            setShowHelperToken(false);
+            setCopiedHelperToken(false);
             await fetchInfo(false);
             setFeedbackMsg(res.data.message || 'Token ARKAS Auto-Fill Helper berhasil dicabut.');
         } catch (err) {
@@ -890,14 +984,14 @@ export default function ArkasConfigModal({
                                 <div className="mt-3 flex flex-wrap items-center gap-2">
                                     <PrimaryButton
                                         type="button"
-                                        onClick={handleDownloadHelperBundle}
-                                        disabled={!meta.helper.binary_exists || !meta.agent.has_pin || isBusy}
+                                        onClick={handleGenerateHelperToken}
+                                        disabled={!meta.agent.has_pin || isBusy}
                                     >
-                                        {isDownloadingHelperBundle
-                                            ? 'Menyiapkan Paket...'
-                                            : meta.helper.binary_exists
-                                              ? `Unduh Paket Siap Pakai (.zip)`
-                                              : 'Paket .zip (Binary Belum Tersedia)'}
+                                        {isGeneratingHelperToken
+                                            ? 'Membuat Token...'
+                                            : meta.agent.has_helper_token
+                                              ? 'Buat Token Baru'
+                                              : 'Buat Token Helper'}
                                     </PrimaryButton>
 
                                     <SecondaryButton
@@ -908,7 +1002,7 @@ export default function ArkasConfigModal({
                                         {isDownloadingHelperExe
                                             ? 'Mengunduh...'
                                             : meta.helper.binary_exists
-                                              ? `Unduh .exe saja (${meta.helper.binary_size})`
+                                              ? `Unduh .exe (${meta.helper.binary_size})`
                                               : '.exe Belum Tersedia'}
                                     </SecondaryButton>
 
@@ -932,6 +1026,60 @@ export default function ArkasConfigModal({
                                     )}
                                 </div>
 
+                                {meta.agent.has_helper_token && (
+                                    <div className="mt-3 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3.5 py-3 dark:border-emerald-500/25 dark:bg-emerald-500/10">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                                                Token Helper Tersimpan (Hash SHA-256 &amp; Terenkripsi)
+                                            </p>
+                                            {meta.agent.helper_token_created_at && (
+                                                <span className="text-[9.5px] font-semibold text-emerald-700/80 dark:text-emerald-300/80">
+                                                    Dibuat: {meta.agent.helper_token_created_at}
+                                                </span>
+                                            )}
+                                        </div>
+
+                                        <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+                                            <code className="block flex-1 overflow-x-auto rounded-lg border border-emerald-200/80 bg-white px-3 py-2 font-mono text-[11px] font-bold tracking-wide text-slate-800 dark:border-emerald-500/20 dark:bg-slate-900/60 dark:text-emerald-100">
+                                                {showHelperToken && revealedHelperToken
+                                                    ? revealedHelperToken
+                                                    : meta.agent.helper_token_preview || '••••••••••••••••••••••••••••••••'}
+                                            </code>
+
+                                            {(meta.agent.can_copy_helper_token || revealedHelperToken) && (
+                                                <div className="flex shrink-0 items-center gap-1.5">
+                                                    <SecondaryButton
+                                                        type="button"
+                                                        onClick={handleToggleRevealHelperToken}
+                                                        disabled={isRevealingHelperToken}
+                                                        className="px-3 py-1.5 text-[10.5px]"
+                                                    >
+                                                        {isRevealingHelperToken
+                                                            ? 'Memuat...'
+                                                            : showHelperToken
+                                                              ? 'Sembunyikan'
+                                                              : 'Tampilkan'}
+                                                    </SecondaryButton>
+                                                    <PrimaryButton
+                                                        type="button"
+                                                        onClick={handleCopyHelperToken}
+                                                        disabled={isRevealingHelperToken}
+                                                        className="px-3 py-1.5 text-[10.5px]"
+                                                    >
+                                                        {copiedHelperToken ? 'Tersalin ✓' : 'Salin Token'}
+                                                    </PrimaryButton>
+                                                </div>
+                                            )}
+                                        </div>
+
+                                        {!meta.agent.can_copy_helper_token && !revealedHelperToken && (
+                                            <p className="mt-2 text-[9.5px] font-semibold text-amber-700 dark:text-amber-300">
+                                                Token lama hanya tersimpan sebagai hash. Klik <strong>Buat Token Baru</strong> agar token bisa disalin ulang kapan saja.
+                                            </p>
+                                        )}
+                                    </div>
+                                )}
+
                                 {pairingData && pairingRemainingSec > 0 && (
                                     <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3.5 py-2.5 dark:border-indigo-500/30 dark:bg-indigo-500/10">
                                         <div>
@@ -953,18 +1101,12 @@ export default function ArkasConfigModal({
                                 )}
 
                                 <p className="mt-2 text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
-                                    Pilih <strong>Paket .zip</strong> (siap pakai lengkap dengan panduan) atau <strong>.exe saja</strong> lalu hubungkan dengan <strong>Kode Pairing 6 Digit</strong> (token disimpan terenkripsi di Windows DPAPI, PIN tetap tidak disimpan).
+                                    Klik <strong>Buat Token Helper</strong> untuk menyimpan token (hash SHA-256 &amp; terenkripsi) yang bisa disalin kapan saja, atau gunakan <strong>Kode Pairing 6 Digit</strong> saat menjalankan <code className="font-bold">.exe</code>.
                                 </p>
 
                                 {!meta.helper.binary_exists && (
                                     <p className="mt-2 rounded-lg border border-amber-200/70 bg-amber-50/70 px-2.5 py-1.5 text-[9.5px] font-medium text-amber-800 dark:border-amber-500/20 dark:bg-amber-500/10 dark:text-amber-300">
                                         Binary <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> belum dibuild/diletakkan di server. Setelah Fase Build selesai, tombol unduh akan aktif otomatis.
-                                    </p>
-                                )}
-
-                                {meta.agent.helper_token_created_at && (
-                                    <p className="mt-2 text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
-                                        Token Helper dibuat: {meta.agent.helper_token_created_at}
                                     </p>
                                 )}
                             </div>
@@ -975,8 +1117,8 @@ export default function ArkasConfigModal({
                                     3. Cara Penggunaan Singkat
                                 </p>
                                 <ol className="mt-1.5 list-decimal space-y-1 pl-4 text-[10px] font-medium leading-relaxed text-slate-600 dark:text-slate-300">
-                                    <li>Ekstrak paket <code className="font-bold">SIKAS-ARKAS-Helper-Paket.zip</code> ke 1 folder (atau simpan <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> dan <code className="font-bold">sikas-helper.json</code> di folder yang sama).</li>
-                                    <li>Jalankan Helper → URL &amp; Token otomatis terisi → ketik PIN lalu klik <strong>Hubungkan</strong>.</li>
+                                    <li>Atur PIN (4–6 digit), lalu klik <strong>Buat Token Helper</strong> dan <strong>Salin Token</strong> (atau buat <strong>Kode Pairing 6 Digit</strong>).</li>
+                                    <li>Unduh dan jalankan <code className="font-bold">SIKAS-ARKAS-Helper.exe</code> → isi URL Server, tempel Token Helper (atau Kode Pairing) &amp; ketik PIN → klik <strong>Hubungkan</strong>.</li>
                                     <li>Pilih tab <strong>RKAS</strong> atau <strong>BKU</strong>, buka form terkait di ARKAS 4, pilih item di Helper, klik <strong>Isi Form</strong>, periksa hasilnya lalu klik <strong>Simpan</strong> sendiri di ARKAS.</li>
                                 </ol>
                             </div>

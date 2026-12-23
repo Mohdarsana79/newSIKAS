@@ -7,13 +7,16 @@ use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
 use App\Services\SpjTemplateService;
+use App\Services\SuratPesananBkuService;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class SuratPesananController extends Controller
@@ -28,8 +31,12 @@ class SuratPesananController extends Controller
 
     protected string $SuratPesanan;
 
-    public function __construct()
+    protected SuratPesananBkuService $suratPesananBkuService;
+
+    public function __construct(?SuratPesananBkuService $suratPesananBkuService = null)
     {
+        $this->suratPesananBkuService = $suratPesananBkuService ?? app(SuratPesananBkuService::class);
+
         $this->middleware(function ($request, $next) {
             $this->variant = app()->bound('variant') ? app('variant') : 'reguler';
             $this->Penganggaran = VariantConfig::getModelClass('penganggaran', $this->variant);
@@ -52,8 +59,13 @@ class SuratPesananController extends Controller
             $tahun = $request->input('tahun', '');
             $startDate = $request->input('start_date', '');
             $endDate = $request->input('end_date', '');
+            $like = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
 
-            $query = ($this->SuratPesanan)::with(['penganggaran', 'bukuKasUmum.uraianDetails']);
+            $query = ($this->SuratPesanan)::with([
+                'penganggaran',
+                'bukuKasUmum.uraianDetails',
+                'bukuKasUmums.uraianDetails',
+            ]);
 
             if ($tahun && is_numeric($tahun)) {
                 $query->where(VariantConfig::penganggaranFk($this->variant), $tahun);
@@ -65,40 +77,73 @@ class SuratPesananController extends Controller
             }
 
             if ($startDate) {
-                $query->whereHas('bukuKasUmum', function ($q) use ($startDate) {
-                    $q->whereDate('tanggal_transaksi', '>=', $startDate);
+                $query->where(function ($q) use ($startDate) {
+                    $q->whereHas('bukuKasUmum', function ($sub) use ($startDate) {
+                        $sub->whereDate('tanggal_transaksi', '>=', $startDate);
+                    })->orWhereHas('bukuKasUmums', function ($sub) use ($startDate) {
+                        $sub->whereDate('tanggal_transaksi', '>=', $startDate);
+                    });
                 });
             }
 
             if ($endDate) {
-                $query->whereHas('bukuKasUmum', function ($q) use ($endDate) {
-                    $q->whereDate('tanggal_transaksi', '<=', $endDate);
+                $query->where(function ($q) use ($endDate) {
+                    $q->whereHas('bukuKasUmum', function ($sub) use ($endDate) {
+                        $sub->whereDate('tanggal_transaksi', '<=', $endDate);
+                    })->orWhereHas('bukuKasUmums', function ($sub) use ($endDate) {
+                        $sub->whereDate('tanggal_transaksi', '<=', $endDate);
+                    });
                 });
             }
 
             if ($search) {
-                $query->where(function ($q) use ($search) {
-                    $q->where('nomor_sp', 'ILIKE', "%{$search}%")
-                        ->orWhere('pihak_kedua_nama_perusahaan', 'ILIKE', "%{$search}%")
-                        ->orWhereHas('bukuKasUmum', function ($q2) use ($search) {
-                            $q2->where('uraian', 'ILIKE', "%{$search}%")
-                                ->orWhere('uraian_opsional', 'ILIKE', "%{$search}%");
-                        });
+                $applyBkuSearch = function ($q2) use ($search, $like) {
+                    $q2->where('uraian', $like, "%{$search}%")
+                        ->orWhere('uraian_opsional', $like, "%{$search}%")
+                        ->orWhere('id_transaksi', $like, "%{$search}%")
+                        ->orWhere('nomor_nota_arkas', $like, "%{$search}%")
+                        ->orWhere('nama_toko', $like, "%{$search}%")
+                        ->orWhere('nama_penerima_pembayaran', $like, "%{$search}%");
+                };
+
+                $query->where(function ($q) use ($search, $like, $applyBkuSearch) {
+                    $q->where('nomor_sp', $like, "%{$search}%")
+                        ->orWhere('pihak_kedua_nama_perusahaan', $like, "%{$search}%")
+                        ->orWhereHas('bukuKasUmum', $applyBkuSearch)
+                        ->orWhereHas('bukuKasUmums', $applyBkuSearch);
                 });
             }
 
             $suratPesanans = $query->latest()->paginate(10);
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
 
-            $formatted = $suratPesanans->map(function ($sp, $index) use ($suratPesanans) {
+            $formatted = $suratPesanans->map(function ($sp, $index) use ($suratPesanans, $penganggaranFk) {
                 $number = ($suratPesanans->currentPage() - 1) * $suratPesanans->perPage() + $index + 1;
+                $combined = $this->suratPesananBkuService->collectCombinedData($sp);
+                $primaryBku = $sp->bukuKasUmum ?? $combined['bkus']->first();
+                $fallbackTanggal = $primaryBku?->tanggal_transaksi;
+                $tanggalRaw = $sp->tanggal_sp
+                    ? Carbon::parse($sp->tanggal_sp)->format('Y-m-d')
+                    : ($fallbackTanggal ? Carbon::parse($fallbackTanggal)->format('Y-m-d') : '');
+                $tanggalDisplay = $sp->tanggal_sp
+                    ? Carbon::parse($sp->tanggal_sp)->format('d/m/Y')
+                    : ($fallbackTanggal ? Carbon::parse($fallbackTanggal)->format('d/m/Y') : '-');
 
                 return [
                     'id' => $sp->id,
                     'number' => $number,
                     'nomor_sp' => $sp->nomor_sp,
-                    'uraian' => $sp->bukuKasUmum->uraian_opsional ?? $sp->bukuKasUmum->uraian,
-                    'tanggal' => $sp->tanggal_sp ? Carbon::parse($sp->tanggal_sp)->format('d/m/Y') : Carbon::parse($sp->bukuKasUmum->tanggal_transaksi)->format('d/m/Y'),
-                    'tanggal_sp_raw' => $sp->tanggal_sp ? Carbon::parse($sp->tanggal_sp)->format('Y-m-d') : Carbon::parse($sp->bukuKasUmum->tanggal_transaksi)->format('Y-m-d'),
+                    'uraian' => $combined['uraian_summary'],
+                    'nomor_nota_list' => $combined['nomor_nota_list'],
+                    'nomor_nota_display' => $combined['nomor_nota_display'],
+                    'bku_count' => count($combined['bku_ids']),
+                    'bku_ids' => $combined['bku_ids'],
+                    'bku_items' => $combined['bku_items'],
+                    'total_nominal' => $combined['total'],
+                    'tahun_anggaran_id' => $sp->$penganggaranFk,
+                    'tahun_anggaran' => $sp->penganggaran?->tahun_anggaran ? (string) $sp->penganggaran->tahun_anggaran : '',
+                    'tanggal' => $tanggalDisplay,
+                    'tanggal_sp_raw' => $tanggalRaw,
                     'pihak_kesatu_nama' => $sp->pihak_kesatu_nama,
                     'pihak_kesatu_nip' => $sp->pihak_kesatu_nip,
                     'pihak_kesatu_jabatan' => $sp->pihak_kesatu_jabatan,
@@ -121,7 +166,8 @@ class SuratPesananController extends Controller
                     'bosda_buku_kas_umum_id' => $sp->bosda_buku_kas_umum_id ?? null,
                     'preview_url' => route(VariantConfig::routeName($this->variant, 'surat-pesanan.preview'), $sp->id),
                     'pdf_url' => route(VariantConfig::routeName($this->variant, 'surat-pesanan.pdf'), $sp->id),
-                    'uraian_details' => $sp->bukuKasUmum->uraianDetails ?? collect([]),
+                    'uraian_details' => $combined['uraian_details'],
+                    'combined_items' => $combined['items'],
                     'delete_data' => [
                         'id' => $sp->id,
                         'uraian' => 'Surat Pesanan '.($sp->nomor_sp ?? 'Tanpa Nomor'),
@@ -154,8 +200,11 @@ class SuratPesananController extends Controller
     {
         try {
             $bkuFk = VariantConfig::bkuFk($this->variant);
+            $bkuTable = (new $this->BukuKasUmum)->getTable();
             $validated = $request->validate([
-                $bkuFk => 'required|exists:'.(new $this->BukuKasUmum)->getTable().',id',
+                $bkuFk => 'required_without:bku_ids|nullable|exists:'.$bkuTable.',id',
+                'bku_ids' => 'nullable|array|min:1',
+                'bku_ids.*' => 'integer|distinct|exists:'.$bkuTable.',id',
                 'nomor_sp' => 'nullable|string',
                 'tanggal_sp' => 'nullable|date',
                 'pihak_kesatu_nama' => 'nullable|string',
@@ -176,57 +225,87 @@ class SuratPesananController extends Controller
                 'custom_variables.*' => 'nullable|string|max:5000',
             ]);
 
-            $bukuKasUmum = ($this->BukuKasUmum)::with('penganggaran.sekolah')->find($validated[$bkuFk]);
-
-            if (! $bukuKasUmum) {
-                return response()->json(['success' => false, 'message' => 'BKU tidak ditemukan'], 404);
-            }
-
-            $existing = ($this->SuratPesanan)::where($bkuFk, $validated[$bkuFk])->first();
-            if ($existing) {
-                return response()->json(['success' => false, 'message' => 'Surat Pesanan untuk transaksi ini sudah ada'], 422);
-            }
-
-            $sekolahId = $bukuKasUmum->penganggaran->sekolah_id;
-            if (! $sekolahId) {
-                $sekolahId = SekolahProfile::first()->id ?? null;
+            $bkuIds = $this->resolveValidatedBkuIds($validated, $bkuFk);
+            if ($bkuIds === []) {
+                return response()->json(['success' => false, 'message' => 'Minimal 1 transaksi BKU harus dipilih'], 422);
             }
 
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+            $bkuModels = ($this->BukuKasUmum)::with('penganggaran.sekolah')
+                ->whereIn('id', $bkuIds)
+                ->get()
+                ->keyBy('id');
 
-            $sp = new ($this->SuratPesanan);
-            $sp->sekolah_id = $sekolahId;
-            $sp->$penganggaranFk = $bukuKasUmum->$penganggaranFk;
-            $sp->$bkuFk = $bukuKasUmum->id;
-            $sp->nomor_sp = $validated['nomor_sp'] ?? null;
-            $sp->tanggal_sp = $validated['tanggal_sp'] ?? null;
+            if ($bkuModels->count() !== count($bkuIds)) {
+                return response()->json(['success' => false, 'message' => 'BKU tidak ditemukan'], 404);
+            }
 
-            $sp->pihak_kesatu_nama = $validated['pihak_kesatu_nama'] ?? null;
-            $sp->pihak_kesatu_nip = array_key_exists('pihak_kesatu_nip', $validated)
-                ? $validated['pihak_kesatu_nip']
-                : ($bukuKasUmum->penganggaran->nip_kepala_sekolah ?? null);
-            $sp->pihak_kesatu_jabatan = $validated['pihak_kesatu_jabatan'] ?? null;
-            $sp->pihak_kesatu_instansi = $validated['pihak_kesatu_instansi'] ?? null;
-            $sp->pihak_kesatu_alamat = $validated['pihak_kesatu_alamat'] ?? null;
+            if ($bkuModels->pluck($penganggaranFk)->unique()->count() > 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Semua transaksi BKU yang digabungkan harus berasal dari tahun anggaran yang sama.',
+                ], 422);
+            }
 
-            $sp->pihak_kedua_nama_perusahaan = $validated['pihak_kedua_nama_perusahaan'] ?? null;
-            $sp->pihak_kedua_penanggung_jawab = $validated['pihak_kedua_penanggung_jawab'] ?? null;
-            $sp->pihak_kedua_alamat = $validated['pihak_kedua_alamat'] ?? null;
-            $sp->pihak_kedua_npwp = $validated['pihak_kedua_npwp'] ?? null;
-            $sp->pihak_kedua_platform = $validated['pihak_kedua_platform'] ?? null;
+            $conflictingBkuIds = $this->suratPesananBkuService->existingSuratPesananBkuIds($this->variant, $bkuIds);
+            if ($conflictingBkuIds !== []) {
+                $message = count($bkuIds) === 1
+                    ? 'Surat Pesanan untuk transaksi ini sudah ada'
+                    : 'Salah satu atau lebih transaksi BKU sudah terdaftar pada Surat Pesanan lain.';
 
-            $sp->waktu_pengiriman = $validated['waktu_pengiriman'] ?? 'Barang harus dikirimkan selambat-lambatnya setelah Surat Pesanan ini disetujui.';
-            $sp->kondisi_barang = $validated['kondisi_barang'] ?? 'Barang yang dikirim harus dalam keadaan baru, tidak cacat, dan sesuai dengan spesifikasi yang tertera. PIHAK KESATU berhak menolak barang yang tidak sesuai.';
-            $sp->ketentuan_pembayaran = $validated['ketentuan_pembayaran'] ?? 'Pembayaran akan ditransfer ke rekening PIHAK KEDUA setelah seluruh barang diterima dengan baik yang dibuktikan dengan penandatanganan Berita Acara Serah Terima (BAST).';
-            $defaultSumberDanaLabel = $this->variant === VariantConfig::BOSDA
-                ? 'dana Bantuan Operasional Sekolah Daerah (BOS Daerah)'
-                : 'dana Bantuan Operasional Satuan Pendidikan (BOSP)';
-            $sp->sumber_dana = $validated['sumber_dana'] ?? 'Pembiayaan pengadaan barang ini dibebankan pada '.$defaultSumberDanaLabel.' Tahun Anggaran '.($bukuKasUmum->penganggaran->tahun_anggaran ?? date('Y')).'.';
-            $sp->custom_variables = $this->sanitizeCustomVariables($validated['custom_variables'] ?? null);
+                return response()->json(['success' => false, 'message' => $message], 422);
+            }
 
-            $sp->save();
+            $bukuKasUmum = $bkuModels->get($bkuIds[0]);
+            $sekolahId = $bukuKasUmum->penganggaran?->sekolah_id ?: (SekolahProfile::first()->id ?? null);
 
-            return response()->json(['success' => true, 'message' => 'Surat Pesanan berhasil dibuat!', 'data' => $sp]);
+            $sp = DB::transaction(function () use ($validated, $bukuKasUmum, $bkuIds, $sekolahId, $penganggaranFk, $bkuFk) {
+                $sp = new ($this->SuratPesanan);
+                $sp->sekolah_id = $sekolahId;
+                $sp->$penganggaranFk = $bukuKasUmum->$penganggaranFk;
+                $sp->$bkuFk = $bukuKasUmum->id;
+                $sp->nomor_sp = $validated['nomor_sp'] ?? null;
+                $sp->tanggal_sp = $validated['tanggal_sp'] ?? null;
+
+                $sp->pihak_kesatu_nama = $validated['pihak_kesatu_nama'] ?? null;
+                $sp->pihak_kesatu_nip = array_key_exists('pihak_kesatu_nip', $validated)
+                    ? $validated['pihak_kesatu_nip']
+                    : ($bukuKasUmum->penganggaran->nip_kepala_sekolah ?? null);
+                $sp->pihak_kesatu_jabatan = $validated['pihak_kesatu_jabatan'] ?? null;
+                $sp->pihak_kesatu_instansi = $validated['pihak_kesatu_instansi'] ?? null;
+                $sp->pihak_kesatu_alamat = $validated['pihak_kesatu_alamat'] ?? null;
+
+                $sp->pihak_kedua_nama_perusahaan = $validated['pihak_kedua_nama_perusahaan'] ?? null;
+                $sp->pihak_kedua_penanggung_jawab = $validated['pihak_kedua_penanggung_jawab'] ?? null;
+                $sp->pihak_kedua_alamat = $validated['pihak_kedua_alamat'] ?? null;
+                $sp->pihak_kedua_npwp = $validated['pihak_kedua_npwp'] ?? null;
+                $sp->pihak_kedua_platform = $validated['pihak_kedua_platform'] ?? null;
+
+                $sp->waktu_pengiriman = $validated['waktu_pengiriman'] ?? 'Barang harus dikirimkan selambat-lambatnya setelah Surat Pesanan ini disetujui.';
+                $sp->kondisi_barang = $validated['kondisi_barang'] ?? 'Barang yang dikirim harus dalam keadaan baru, tidak cacat, dan sesuai dengan spesifikasi yang tertera. PIHAK KESATU berhak menolak barang yang tidak sesuai.';
+                $sp->ketentuan_pembayaran = $validated['ketentuan_pembayaran'] ?? 'Pembayaran akan ditransfer ke rekening PIHAK KEDUA setelah seluruh barang diterima dengan baik yang dibuktikan dengan penandatanganan Berita Acara Serah Terima (BAST).';
+                $defaultSumberDanaLabel = $this->variant === VariantConfig::BOSDA
+                    ? 'dana Bantuan Operasional Sekolah Daerah (BOS Daerah)'
+                    : 'dana Bantuan Operasional Satuan Pendidikan (BOSP)';
+                $sp->sumber_dana = $validated['sumber_dana'] ?? 'Pembiayaan pengadaan barang ini dibebankan pada '.$defaultSumberDanaLabel.' Tahun Anggaran '.($bukuKasUmum->penganggaran->tahun_anggaran ?? date('Y')).'.';
+                $sp->custom_variables = $this->sanitizeCustomVariables($validated['custom_variables'] ?? null);
+
+                $sp->save();
+                $sp->syncBukuKasUmums($bkuIds);
+
+                return $sp;
+            });
+
+            $responseData = $sp->toArray();
+            $responseData['bku_ids'] = $bkuIds;
+
+            return response()->json(['success' => true, 'message' => 'Surat Pesanan berhasil dibuat!', 'data' => $responseData]);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->validator->errors()->first() ?: 'Validasi gagal',
+                'errors' => $e->errors(),
+            ], 422);
         } catch (\Exception $e) {
             Log::error('Error creating Surat Pesanan: '.$e->getMessage());
 
@@ -238,7 +317,13 @@ class SuratPesananController extends Controller
     {
         try {
             $sp = ($this->SuratPesanan)::findOrFail($id);
+            $bkuFk = VariantConfig::bkuFk($this->variant);
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+            $bkuTable = (new $this->BukuKasUmum)->getTable();
+
             $validated = $request->validate([
+                'bku_ids' => 'sometimes|array|min:1',
+                'bku_ids.*' => 'integer|distinct|exists:'.$bkuTable.',id',
                 'nomor_sp' => 'nullable|string',
                 'tanggal_sp' => 'nullable|date',
                 'pihak_kesatu_nama' => 'nullable|string',
@@ -259,18 +344,91 @@ class SuratPesananController extends Controller
                 'custom_variables.*' => 'nullable|string|max:5000',
             ]);
 
+            $bkuIds = null;
+            $primaryBku = null;
+
+            if ($request->has('bku_ids')) {
+                $bkuIds = $this->resolveValidatedBkuIds($validated, $bkuFk);
+                if ($bkuIds === []) {
+                    return response()->json(['success' => false, 'message' => 'Minimal 1 transaksi BKU harus dipilih'], 422);
+                }
+
+                $bkuModels = ($this->BukuKasUmum)::whereIn('id', $bkuIds)->get()->keyBy('id');
+                if ($bkuModels->count() !== count($bkuIds)) {
+                    return response()->json(['success' => false, 'message' => 'BKU tidak ditemukan'], 404);
+                }
+
+                if ($bkuModels->pluck($penganggaranFk)->unique()->count() > 1) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Semua transaksi BKU yang digabungkan harus berasal dari tahun anggaran yang sama.',
+                    ], 422);
+                }
+
+                $conflictingBkuIds = $this->suratPesananBkuService->existingSuratPesananBkuIds($this->variant, $bkuIds, (int) $sp->id);
+                if ($conflictingBkuIds !== []) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Salah satu atau lebih transaksi BKU sudah terdaftar pada Surat Pesanan lain.',
+                    ], 422);
+                }
+
+                $primaryBku = $bkuModels->get($bkuIds[0]);
+            }
+
             if (array_key_exists('custom_variables', $validated)) {
                 $validated['custom_variables'] = $this->sanitizeCustomVariables($validated['custom_variables']);
             }
 
-            $sp->update($validated);
+            unset($validated['bku_ids']);
+
+            DB::transaction(function () use ($sp, $validated, $bkuIds, $primaryBku, $bkuFk, $penganggaranFk) {
+                if ($bkuIds !== null && $primaryBku) {
+                    $validated[$bkuFk] = $primaryBku->id;
+                    $validated[$penganggaranFk] = $primaryBku->$penganggaranFk;
+                }
+
+                $sp->update($validated);
+
+                if ($bkuIds !== null) {
+                    $sp->syncBukuKasUmums($bkuIds);
+                }
+            });
 
             return response()->json(['success' => true, 'message' => 'Surat Pesanan berhasil diubah!']);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->validator->errors()->first() ?: 'Validasi gagal',
+                'errors' => $e->errors(),
+            ], 422);
         } catch (\Exception $e) {
             Log::error('Error updating Surat Pesanan: '.$e->getMessage());
 
             return response()->json(['success' => false, 'message' => 'Gagal mengubah Surat Pesanan'], 500);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<int, int>
+     */
+    private function resolveValidatedBkuIds(array $validated, string $bkuFk): array
+    {
+        if (! empty($validated['bku_ids']) && is_array($validated['bku_ids'])) {
+            return collect($validated['bku_ids'])
+                ->map(static fn ($id) => (int) $id)
+                ->filter(static fn (int $id) => $id > 0)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        if (! empty($validated[$bkuFk])) {
+            return [(int) $validated[$bkuFk]];
+        }
+
+        return [];
     }
 
     public function getTahunAnggaran()
@@ -305,38 +463,51 @@ class SuratPesananController extends Controller
     {
         try {
             $tahun = $request->input('tahun');
-            $bkuFk = VariantConfig::bkuFk($this->variant);
+            $excludeSpId = $request->filled('surat_pesanan_id') ? (int) $request->input('surat_pesanan_id') : null;
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
 
             $query = ($this->BukuKasUmum)::with('penganggaran.sekolah')
-                ->whereDoesntHave('suratPesanan');
+                ->withoutSuratPesanan($excludeSpId)
+                ->where(function ($q) {
+                    $q->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+                });
 
-            if ($tahun) {
-                if (is_numeric($tahun) && strlen($tahun) < 4) {
-                    $query->where($penganggaranFk, $tahun);
+            if ($tahun !== null && trim((string) $tahun) !== '') {
+                $tahunStr = trim((string) $tahun);
+                if (is_numeric($tahunStr) && strlen($tahunStr) < 4) {
+                    $query->where($penganggaranFk, (int) $tahunStr);
                 } else {
-                    $p = ($this->Penganggaran)::where('tahun_anggaran', $tahun)->first();
+                    $p = ($this->Penganggaran)::where('tahun_anggaran', $tahunStr)->first();
                     if ($p) {
                         $query->where($penganggaranFk, $p->id);
+                    } else {
+                        $query->whereRaw('1 = 0');
                     }
                 }
             }
 
-            $tahap = $request->input('tahap');
-            if ($tahap === 'Tahap 1') {
+            $tahap = strtolower(trim((string) $request->input('tahap', '')));
+            if (in_array($tahap, ['tahap 1', '1'], true)) {
                 $query->whereMonth('tanggal_transaksi', '>=', 1)->whereMonth('tanggal_transaksi', '<=', 6);
-            } elseif ($tahap === 'Tahap 2') {
+            } elseif (in_array($tahap, ['tahap 2', '2'], true)) {
                 $query->whereMonth('tanggal_transaksi', '>=', 7)->whereMonth('tanggal_transaksi', '<=', 12);
             }
 
             $bkuItems = $query->orderBy('tanggal_transaksi', 'desc')->get();
 
-            $formatted = $bkuItems->map(function ($bku) {
+            $formatted = $bkuItems->map(function ($bku) use ($penganggaranFk) {
+                $tanggalCarbon = $bku->tanggal_transaksi ? Carbon::parse($bku->tanggal_transaksi) : null;
+
                 return [
                     'id' => $bku->id,
-                    'uraian' => $bku->uraian_opsional ?? $bku->uraian,
-                    'tanggal' => Carbon::parse($bku->tanggal_transaksi)->format('Y-m-d'),
-                    'nominal' => $bku->total_transaksi_kotor ?? $bku->dibelanjakan ?? 0,
+                    'nomor_nota' => $this->suratPesananBkuService->resolveNomorNota($bku),
+                    'toko_penerima' => $this->suratPesananBkuService->resolveTokoPenerima($bku),
+                    'uraian' => $this->suratPesananBkuService->resolveUraian($bku),
+                    'tanggal' => $tanggalCarbon ? $tanggalCarbon->format('Y-m-d') : '',
+                    'tahap' => $tanggalCarbon ? ($tanggalCarbon->month <= 6 ? 'Tahap 1' : 'Tahap 2') : '',
+                    'nominal' => $this->suratPesananBkuService->resolveBkuNominal($bku),
+                    'penganggaran_id' => $bku->$penganggaranFk,
+                    'tahun_anggaran' => $bku->penganggaran?->tahun_anggaran ? (string) $bku->penganggaran->tahun_anggaran : '',
                     'pihak_kedua_nama_perusahaan' => $bku->nama_toko ?? $bku->nama_penerima_pembayaran ?? '',
                     'pihak_kedua_alamat' => $bku->alamat_toko ?? '',
                     'pihak_kesatu_nama' => $bku->penganggaran->kepala_sekolah ?? '',
@@ -386,19 +557,16 @@ class SuratPesananController extends Controller
         try {
             $sp = ($this->SuratPesanan)::with([
                 'bukuKasUmum.uraianDetails',
-                'penganggaran',
+                'bukuKasUmums.uraianDetails',
+                'penganggaran.sekolah',
                 'sekolah',
             ])->findOrFail($id);
 
-            $uraianDetails = $sp->bukuKasUmum->uraianDetails ?? collect([]);
-            if ($uraianDetails->isEmpty()) {
-                $totalKeseluruhan = $sp->bukuKasUmum->total_transaksi_kotor ?? 0;
-            } else {
-                $totalKeseluruhan = 0;
-                foreach ($uraianDetails as $detail) {
-                    $totalKeseluruhan += ($detail->volume * $detail->harga_satuan);
-                }
-            }
+            $combined = $this->suratPesananBkuService->collectCombinedData($sp);
+            $uraianDetails = $combined['uraian_details'];
+            $combinedItems = $combined['items'];
+            $totalKeseluruhan = $combined['total'];
+            $primaryBku = $sp->bukuKasUmum ?? $combined['bkus']->first();
 
             $terbilangText = ucwords($this->convertToText($totalKeseluruhan).' Rupiah');
 
@@ -407,14 +575,21 @@ class SuratPesananController extends Controller
             $orientation = PdfPaperHelper::resolveOrientation($request->query('orientation'), 'portrait');
             $paperConfig = PdfPaperHelper::resolvePaper($paperSize, 'A4');
 
+            $tanggalBku = $primaryBku?->tanggal_transaksi
+                ? Carbon::parse($primaryBku->tanggal_transaksi)->locale('id')
+                : null;
+            $tanggalSp = $sp->tanggal_sp
+                ? Carbon::parse($sp->tanggal_sp)->locale('id')
+                : ($tanggalBku ?? Carbon::now()->locale('id'));
+
             $data = [
                 'suratPesanan' => $sp,
-                'bku' => $sp->bukuKasUmum,
-                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($sp->bukuKasUmum?->penganggaran?->jenis_nip_kepala_sekolah ?? null),
-                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($sp->bukuKasUmum?->penganggaran?->jenis_nip_kepala_sekolah ?? null),
+                'bku' => $primaryBku,
+                'jenisNipKepalaSekolah' => OfficialIdLabel::normalize($sp->penganggaran?->jenis_nip_kepala_sekolah ?? $primaryBku?->penganggaran?->jenis_nip_kepala_sekolah ?? null),
                 'uraianDetails' => $uraianDetails,
-                'tanggalBku' => Carbon::parse($sp->bukuKasUmum->tanggal_transaksi)->locale('id'),
-                'tanggalSp' => $sp->tanggal_sp ? Carbon::parse($sp->tanggal_sp)->locale('id') : Carbon::parse($sp->bukuKasUmum->tanggal_transaksi)->locale('id'),
+                'combinedItems' => $combinedItems,
+                'tanggalBku' => $tanggalBku,
+                'tanggalSp' => $tanggalSp,
                 'totalKeseluruhan' => $totalKeseluruhan,
                 'terbilangText' => $terbilangText,
                 'fontSize' => $fontSize,
@@ -536,6 +711,9 @@ class SuratPesananController extends Controller
             'sekolah',
             'penganggaran.sekolah',
             'bukuKasUmum' => function ($q) {
+                $q->with(['uraianDetails']);
+            },
+            'bukuKasUmums' => function ($q) {
                 $q->with(['uraianDetails']);
             },
         ])->findOrFail($id);

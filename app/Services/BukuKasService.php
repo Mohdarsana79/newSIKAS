@@ -6,6 +6,8 @@ use App\Config\VariantConfig;
 use App\Models\PenerbitanCek;
 use App\Models\Penganggaran;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -61,9 +63,6 @@ class BukuKasService
                 return 0;
             }
 
-            $pajakSetting = app(RekapPajakSettingService::class);
-            $setorDateCol = $pajakSetting->setorPajakDateColumn();
-
             // Penerimaan Pajak (Berdasarkan Tanggal Transaksi)
             $pajakDiterima = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
                 ->where(function ($query) {
@@ -73,15 +72,14 @@ class BukuKasService
                 ->whereYear('tanggal_transaksi', $tahun)
                 ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
 
-            // Pengeluaran Pajak (Setor) (Berdasarkan tanggal_lapor atau tanggal_transaksi sesuai Setting Pajak)
-            $pajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                ->whereNotNull('ntpn')
-                ->where(function ($query) {
-                    $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
-                })
-                ->whereMonth($setorDateCol, '<', $bulanTarget)
-                ->whereYear($setorDateCol, $tahun)
-                ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+            // Pengeluaran Pajak (Setor) dihitung terpisah antara Pajak Pusat (NTPN) dan Pajak Daerah (SSPD/PB1)
+            $pajakDisetor = $this->sumDisetorPajakSplit(
+                $penganggaran_id,
+                static function (Builder $query, string $dateCol) use ($bulanTarget, $tahun): void {
+                    $query->whereMonth($dateCol, '<', $bulanTarget)
+                        ->whereYear($dateCol, $tahun);
+                }
+            );
 
             return max(0, $pajakDiterima - $pajakDisetor);
         } catch (\Exception $e) {
@@ -189,19 +187,19 @@ class BukuKasService
             if ($pajakSetting->isHidePajakBkpBank()) {
                 $saldoPajakNonTunai = 0;
             } else {
-                $setorDateCol = $pajakSetting->setorPajakDateColumn();
                 $pajakDiterimaNonTunai = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
                     ->where('jenis_transaksi', 'non-tunai')
                     ->where('is_bunga_record', false)
                     ->whereMonth('tanggal_transaksi', '<', $bulanTarget)
                     ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
 
-                $pajakDisetorNonTunai = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                    ->where('jenis_transaksi', 'non-tunai')
-                    ->where('is_bunga_record', false)
-                    ->whereMonth($setorDateCol, '<', $bulanTarget)
-                    ->whereNotNull('ntpn')
-                    ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+                $pajakDisetorNonTunai = $this->sumDisetorPajakSplit(
+                    $penganggaran_id,
+                    static function (Builder $query, string $dateCol) use ($bulanTarget): void {
+                        $query->whereMonth($dateCol, '<', $bulanTarget);
+                    },
+                    'non-tunai'
+                );
 
                 $saldoPajakNonTunai = $pajakDiterimaNonTunai - $pajakDisetorNonTunai;
             }
@@ -274,19 +272,19 @@ class BukuKasService
             if ($pajakSetting->isHidePajakBkpTunai()) {
                 $saldoPajakTunai = 0;
             } else {
-                $setorDateCol = $pajakSetting->setorPajakDateColumn();
                 $pajakDiterimaTunai = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
                     ->where('jenis_transaksi', 'tunai')
                     ->where('is_bunga_record', false)
                     ->whereMonth('tanggal_transaksi', '<=', $bulanTarget - 1)
                     ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
 
-                $pajakDisetorTunai = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                    ->where('jenis_transaksi', 'tunai')
-                    ->where('is_bunga_record', false)
-                    ->whereMonth($setorDateCol, '<=', $bulanTarget - 1)
-                    ->whereNotNull('ntpn')
-                    ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+                $pajakDisetorTunai = $this->sumDisetorPajakSplit(
+                    $penganggaran_id,
+                    static function (Builder $query, string $dateCol) use ($bulanTarget): void {
+                        $query->whereMonth($dateCol, '<=', $bulanTarget - 1);
+                    },
+                    'tunai'
+                );
 
                 $saldoPajakTunai = $pajakDiterimaTunai - $pajakDisetorTunai;
             }
@@ -693,7 +691,6 @@ class BukuKasService
             if ($pajakSetting->isHidePajakBkpBank()) {
                 $saldoPajakBulanIni = 0;
             } else {
-                $setorDateCol = $pajakSetting->setorPajakDateColumn();
                 $pajakDiterimaBulanIni = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
                     ->where('jenis_transaksi', 'non-tunai')
                     ->where('is_bunga_record', false)
@@ -701,13 +698,14 @@ class BukuKasService
                     ->whereMonth('tanggal_transaksi', $bulanAngka)
                     ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
 
-                $pajakDisetorBulanIni = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                    ->where('jenis_transaksi', 'non-tunai')
-                    ->where('is_bunga_record', false)
-                    ->whereYear($setorDateCol, $tahun)
-                    ->whereMonth($setorDateCol, $bulanAngka)
-                    ->whereNotNull('ntpn')
-                    ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+                $pajakDisetorBulanIni = $this->sumDisetorPajakSplit(
+                    $penganggaran_id,
+                    static function (Builder $query, string $dateCol) use ($tahun, $bulanAngka): void {
+                        $query->whereYear($dateCol, $tahun)
+                            ->whereMonth($dateCol, $bulanAngka);
+                    },
+                    'non-tunai'
+                );
 
                 $saldoPajakBulanIni = $pajakDiterimaBulanIni - $pajakDisetorBulanIni;
             }
@@ -857,39 +855,23 @@ class BukuKasService
             $pajakDaerahPengeluaran = 0;
 
             if (! $pajakSetting->isHidePajakBkpTunai()) {
-                $setorDateCol = $pajakSetting->setorPajakDateColumn();
-
                 foreach ($bkuDataTunai as $transaksi) {
-                    // Pajak Pusat
                     if ($transaksi->total_pajak > 0) {
                         $pajakPenerimaan += $transaksi->total_pajak;
                     }
-
-                    // Pajak Daerah
                     if ($transaksi->total_pajak_daerah > 0) {
                         $pajakDaerahPenerimaan += $transaksi->total_pajak_daerah;
                     }
                 }
 
-                // Ambil data Setor Pajak secara terpisah (berdasarkan tanggal_lapor atau tanggal_transaksi sesuai Setting Pajak)
-                $bkuPajakDisetorTunai = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                    ->whereMonth($setorDateCol, $bulanAngka)
-                    ->whereYear($setorDateCol, $tahun)
-                    ->where('jenis_transaksi', 'tunai')
-                    ->whereNotNull('ntpn')
-                    ->where(function ($query) {
-                        $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
-                    })
-                    ->get();
-
-                foreach ($bkuPajakDisetorTunai as $transaksi) {
-                    if ($transaksi->total_pajak > 0) {
-                        $pajakPengeluaran += $transaksi->total_pajak;
-                    }
-                    if ($transaksi->total_pajak_daerah > 0) {
-                        $pajakDaerahPengeluaran += $transaksi->total_pajak_daerah;
-                    }
-                }
+                $pajakPengeluaran = $this->sumDisetorPajakSplit(
+                    $penganggaran_id,
+                    static function (Builder $query, string $dateCol) use ($bulanAngka, $tahun): void {
+                        $query->whereMonth($dateCol, $bulanAngka)
+                            ->whereYear($dateCol, $tahun);
+                    },
+                    'tunai'
+                );
             }
 
             // Tambahkan SEMUA pajak ke total (sama seperti di tab Pembantu)
@@ -1022,25 +1004,14 @@ class BukuKasService
                 }
             }
 
-            // Ambil data Setor Pajak secara terpisah (berdasarkan tanggal_lapor atau tanggal_transaksi sesuai Setting Pajak)
-            $setorDateColUmum = app(RekapPajakSettingService::class)->setorPajakDateColumn();
-            $bkuPajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran_id)
-                ->whereMonth($setorDateColUmum, $bulanAngka)
-                ->whereYear($setorDateColUmum, $tahun)
-                ->whereNotNull('ntpn')
-                ->where(function ($query) {
-                    $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
-                })
-                ->get();
-
-            foreach ($bkuPajakDisetor as $transaksi) {
-                if ($transaksi->total_pajak > 0) {
-                    $pajakPengeluaranTotal += $transaksi->total_pajak;
+            // Ambil data Setor Pajak secara terpisah antara Pajak Pusat (NTPN) dan Pajak Daerah (SSPD/PB1)
+            $pajakPengeluaranTotal += $this->sumDisetorPajakSplit(
+                $penganggaran_id,
+                static function (Builder $query, string $dateCol) use ($bulanAngka, $tahun): void {
+                    $query->whereMonth($dateCol, $bulanAngka)
+                        ->whereYear($dateCol, $tahun);
                 }
-                if ($transaksi->total_pajak_daerah > 0) {
-                    $pajakPengeluaranTotal += $transaksi->total_pajak_daerah;
-                }
-            }
+            );
             $totalPenerimaan += $pajakPenerimaanTotal;
 
             // Hitung Total Pengeluaran
@@ -1116,10 +1087,9 @@ class BukuKasService
 
         $endOfMonth = Carbon::create($tahun, $bulanAngka, 1)->endOfMonth()->toDateString();
         $pajakSetting = app(RekapPajakSettingService::class);
-        $setorDateCol = $pajakSetting->setorPajakDateColumn();
         $fk = VariantConfig::penganggaranFk($this->variant);
 
-        $unpaidTaxByType = function (string $jenisTransaksi) use ($penganggaran_id, $fk, $endOfMonth, $setorDateCol): float {
+        $unpaidTaxByType = function (string $jenisTransaksi) use ($penganggaran_id, $fk, $endOfMonth): float {
             $diterima = (float) ($this->BukuKasUmum)::query()
                 ->where($fk, $penganggaran_id)
                 ->where('jenis_transaksi', $jenisTransaksi)
@@ -1129,15 +1099,13 @@ class BukuKasService
                 ->whereDate('tanggal_transaksi', '<=', $endOfMonth)
                 ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
 
-            $disetor = (float) ($this->BukuKasUmum)::query()
-                ->where($fk, $penganggaran_id)
-                ->where('jenis_transaksi', $jenisTransaksi)
-                ->where(function ($q) {
-                    $q->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
-                })
-                ->whereNotNull('ntpn')
-                ->whereDate($setorDateCol, '<=', $endOfMonth)
-                ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+            $disetor = $this->sumDisetorPajakSplit(
+                $penganggaran_id,
+                static function (Builder $query, string $dateCol) use ($endOfMonth): void {
+                    $query->whereDate($dateCol, '<=', $endOfMonth);
+                },
+                $jenisTransaksi
+            );
 
             return max(0.0, $diterima - $disetor);
         };
@@ -1419,7 +1387,6 @@ class BukuKasService
         }
 
         $fk = VariantConfig::penganggaranFk($this->variant);
-        $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
 
         $pajakDiterima = (float) ($this->BukuKasUmum)::query()
             ->where($fk, $penganggaran_id)
@@ -1428,14 +1395,176 @@ class BukuKasService
             ->whereDate('tanggal_transaksi', $op, $tanggalBatas)
             ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
 
-        $pajakDisetor = (float) ($this->BukuKasUmum)::query()
-            ->where($fk, $penganggaran_id)
-            ->where('jenis_transaksi', $jenisTransaksi)
-            ->where('is_bunga_record', false)
-            ->whereDate($setorDateCol, $op, $tanggalBatas)
-            ->whereNotNull('ntpn')
-            ->sum(DB::raw('COALESCE(total_pajak, 0) + COALESCE(total_pajak_daerah, 0)'));
+        $pajakDisetor = $this->sumDisetorPajakSplit(
+            $penganggaran_id,
+            static function (Builder $query, string $dateCol) use ($op, $tanggalBatas): void {
+                $query->whereDate($dateCol, $op, $tanggalBatas);
+            },
+            $jenisTransaksi
+        );
 
         return $pajakDiterima - $pajakDisetor;
+    }
+
+    /**
+     * Hitung saldo dana murni gabungan (Tunai + Bank tanpa titipan pajak belum setor) sebelum bulan tertentu.
+     */
+    public function hitungSaldoDanaMurniSebelumBulan(int $penganggaran_id, int $bulanTarget): float
+    {
+        if ($bulanTarget <= 1) {
+            return 0.0;
+        }
+
+        try {
+            $penganggaran = ($this->Penganggaran)::query()->find($penganggaran_id);
+
+            return $this->calculatePureFundBalance(
+                $penganggaran_id,
+                $penganggaran,
+                static fn ($query, string $dateCol) => $query->whereMonth($dateCol, '<', $bulanTarget),
+                static fn (Carbon $trkDate): bool => $trkDate->month < $bulanTarget,
+                (float) PenerbitanCek::netBeforeMonth($this->getVariant(), $penganggaran, $bulanTarget),
+            );
+        } catch (\Exception $e) {
+            Log::error('Error hitungSaldoDanaMurniSebelumBulan: '.$e->getMessage());
+
+            return 0.0;
+        }
+    }
+
+    /**
+     * Hitung saldo dana murni gabungan (Tunai + Bank tanpa titipan pajak belum setor) sampai/sebelum tanggal batas tertentu.
+     */
+    public function hitungSaldoDanaMurniSampaiTanggal(int $penganggaran_id, string $tanggalBatas, bool $inclusive = true): float
+    {
+        try {
+            $op = $inclusive ? '<=' : '<';
+            $penganggaran = ($this->Penganggaran)::query()->find($penganggaran_id);
+
+            return $this->calculatePureFundBalance(
+                $penganggaran_id,
+                $penganggaran,
+                static fn ($query, string $dateCol) => $query->whereDate($dateCol, $op, $tanggalBatas),
+                static fn (Carbon $trkDate): bool => $inclusive
+                    ? ($trkDate->format('Y-m-d') <= $tanggalBatas)
+                    : ($trkDate->format('Y-m-d') < $tanggalBatas),
+                (float) PenerbitanCek::netUpToDate($this->getVariant(), $penganggaran, $tanggalBatas, $inclusive),
+            );
+        } catch (\Exception $e) {
+            Log::error('Error hitungSaldoDanaMurniSampaiTanggal: '.$e->getMessage());
+
+            return 0.0;
+        }
+    }
+
+    /**
+     * Hitung saldo dana murni tanpa menyertakan titipan pajak maupun pemotongan max(0) per kantong Tunai/Bank.
+     *
+     * @param  callable(Builder<Model>, string): mixed  $applyDateFilter
+     * @param  callable(Carbon): bool  $isTrkInScope
+     */
+    private function calculatePureFundBalance(
+        int $penganggaran_id,
+        ?Model $penganggaran,
+        callable $applyDateFilter,
+        callable $isTrkInScope,
+        float $netPenerbitanCek,
+    ): float {
+        $fk = VariantConfig::penganggaranFk($this->variant);
+
+        $penerimaanQuery = ($this->PenerimaanDana)::query()->where($fk, $penganggaran_id);
+        $applyDateFilter($penerimaanQuery, 'tanggal_terima');
+        $totalPenerimaan = (float) $penerimaanQuery->get()->sum(function ($penerimaan) {
+            $total = (float) ($penerimaan->jumlah_dana ?? 0);
+            if (VariantConfig::isInitialCarryoverStage($this->getVariant(), $penerimaan->sumber_dana) && $penerimaan->saldo_awal) {
+                $total += (float) $penerimaan->saldo_awal;
+            }
+
+            return $total;
+        });
+
+        $bungaQuery = ($this->BukuKasUmum)::query()
+            ->where($fk, $penganggaran_id)
+            ->where('is_bunga_record', true);
+        $applyDateFilter($bungaQuery, 'tanggal_transaksi');
+        $bungaTotals = $bungaQuery
+            ->selectRaw('COALESCE(SUM(bunga_bank), 0) as total_bunga, COALESCE(SUM(pajak_bunga_bank), 0) as total_pajak_bunga')
+            ->first();
+        $totalBunga = (float) ($bungaTotals->total_bunga ?? 0);
+        $totalPajakBunga = (float) ($bungaTotals->total_pajak_bunga ?? 0);
+
+        $belanjaQuery = ($this->BukuKasUmum)::query()
+            ->where($fk, $penganggaran_id)
+            ->where(function ($query) {
+                $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+            });
+        $applyDateFilter($belanjaQuery, 'tanggal_transaksi');
+        $totalBelanja = (float) $belanjaQuery->sum('total_transaksi_kotor');
+
+        $stsQuery = ($this->Sts)::query()
+            ->where($fk, $penganggaran_id)
+            ->where('is_bkp', true);
+        $applyDateFilter($stsQuery, 'tanggal_bayar');
+        $totalSts = (float) $stsQuery->sum('jumlah_bayar');
+
+        $totalTrk = 0.0;
+        if ($penganggaran && $penganggaran->is_trk_saldo_awal && $penganggaran->tanggal_trk_saldo_awal) {
+            $trkDate = Carbon::parse($penganggaran->tanggal_trk_saldo_awal);
+            if ($isTrkInScope($trkDate)) {
+                $totalTrk = (float) ($penganggaran->jumlah_trk_saldo_awal ?? 0);
+            }
+        }
+
+        $saldoMurni = $totalPenerimaan
+            + $totalBunga
+            - $totalPajakBunga
+            - $totalBelanja
+            - $totalSts
+            - $totalTrk
+            + $netPenerbitanCek;
+
+        return max(0.0, (float) $saldoMurni);
+    }
+
+    /**
+     * Hitung total pajak yang sudah disetor (Pajak Pusat + Pajak Daerah secara independen).
+     *
+     * @param  callable(Builder<Model>, string): void  $applyPeriodFilter
+     */
+    private function sumDisetorPajakSplit(
+        int|string $penganggaran_id,
+        callable $applyPeriodFilter,
+        ?string $jenisTransaksi = null,
+    ): float {
+        $pajakSetting = app(RekapPajakSettingService::class);
+        $fk = VariantConfig::penganggaranFk($this->variant);
+
+        $baseQuery = function () use ($fk, $penganggaran_id, $jenisTransaksi): Builder {
+            $q = ($this->BukuKasUmum)::query()
+                ->where($fk, $penganggaran_id)
+                ->where(function ($query) {
+                    $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+                });
+
+            if ($jenisTransaksi !== null) {
+                $q->where('jenis_transaksi', $jenisTransaksi);
+            }
+
+            return $q;
+        };
+
+        $pusatQuery = $baseQuery()
+            ->whereNotNull('ntpn')
+            ->whereRaw("TRIM(COALESCE(ntpn, '')) != ''");
+        $applyPeriodFilter($pusatQuery, $pajakSetting->setorPajakDateColumn());
+        $pusatDisetor = (float) $pusatQuery->sum(DB::raw('COALESCE(total_pajak, 0)'));
+
+        $daerahQuery = $baseQuery()
+            ->whereNotNull('nomor_bukti_lapor_pajak_daerah')
+            ->whereRaw("TRIM(COALESCE(nomor_bukti_lapor_pajak_daerah, '')) != ''");
+        $applyPeriodFilter($daerahQuery, $pajakSetting->setorPajakDaerahDateColumn());
+        $daerahDisetor = (float) $daerahQuery->sum(DB::raw('COALESCE(total_pajak_daerah, 0)'));
+
+        return $pusatDisetor + $daerahDisetor;
     }
 }

@@ -318,8 +318,8 @@ class BapFeatureTest extends TestCase
             ->get(route('bap-media.show', ['filename' => 'tidak_ada_file.png']))
             ->assertNotFound();
 
-        // 3. Reject > 4 photos on update (1 existing + 4 new = 5)
-        $tooManyResp = $this->actingAs($this->bendahara)
+        // 3. Allow > 4 photos on update (1 existing + 4 new = 5)
+        $fivePhotosResp = $this->actingAs($this->bendahara)
             ->post(route('bap.update', $bap->id), [
                 '_method' => 'PUT',
                 'existing_fotos' => json_encode([
@@ -336,7 +336,8 @@ class BapFeatureTest extends TestCase
                     UploadedFile::fake()->createWithContent('d.png', $pngBytes),
                 ],
             ]);
-        $tooManyResp->assertStatus(422);
+        $fivePhotosResp->assertOk()->assertJsonPath('success', true);
+        $this->assertCount(5, $bap->fresh()->foto_dokumentasi);
 
         // 4. Update: keep foto1 with new caption, drop foto2, add foto3, disable tampilkan_foto_pdf
         $foto3 = UploadedFile::fake()->createWithContent('foto_barang.png', $pngBytes);

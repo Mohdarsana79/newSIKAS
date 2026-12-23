@@ -53,17 +53,32 @@ class BkpPajakAuditScanner extends BaseTabAuditScanner
             if ($totPajak > 0) {
                 $totalPajakDipungut += $totPajak;
 
-                // Cek apakah ada NTPN
-                if (empty($t->ntpn)) {
-                    $pajakTanpaNtpn[] = [
-                        'id' => $t->id,
-                        'tanggal' => $t->tanggal_transaksi,
-                        'uraian' => $t->uraian,
-                        'pajak' => $totPajak,
-                        'jenis_pajak' => $t->pajak ?: 'Pajak',
-                    ];
-                } else {
-                    $totalPajakDisetor += $totPajak;
+                if ($pajakPusat > 0) {
+                    if (trim((string) ($t->ntpn ?? '')) === '') {
+                        $pajakTanpaNtpn[] = [
+                            'id' => $t->id,
+                            'tanggal' => $t->tanggal_transaksi,
+                            'uraian' => $t->uraian,
+                            'pajak' => $pajakPusat,
+                            'jenis_pajak' => $t->pajak ?: 'Pajak Pusat',
+                        ];
+                    } else {
+                        $totalPajakDisetor += $pajakPusat;
+                    }
+                }
+
+                if ($pajakDaerah > 0) {
+                    if (trim((string) ($t->nomor_bukti_lapor_pajak_daerah ?? '')) === '') {
+                        $pajakTanpaNtpn[] = [
+                            'id' => $t->id.'_daerah',
+                            'tanggal' => $t->tanggal_transaksi,
+                            'uraian' => $t->uraian,
+                            'pajak' => $pajakDaerah,
+                            'jenis_pajak' => $t->pajak_daerah ?: 'PB1',
+                        ];
+                    } else {
+                        $totalPajakDisetor += $pajakDaerah;
+                    }
                 }
             }
 
@@ -85,9 +100,9 @@ class BkpPajakAuditScanner extends BaseTabAuditScanner
                 'id' => 'PAJAK-NO-NTPN',
                 'category' => 'kepatuhan_pajak',
                 'severity' => 'danger',
-                'title' => count($pajakTanpaNtpn).' Transaksi Potongan Pajak Belum Mencantumkan Kode NTPN',
-                'description' => 'Terdapat potongan pajak senilai total Rp '.number_format($totalBelumSetor, 0, ',', '.').' yang belum memiliki Nomor Transaksi Penerimaan Negara (NTPN). Berdasarkan ketentuan BPK dan Ditjen Pajak, pajak yang telah dipungut wajib segera disetorkan ke kas negara via e-Billing bank persepsi.',
-                'recommendation' => 'Segera setorkan pajak tersebut dan input kode valid NTPN pada menu Lapor Pajak di BKU/Buku Pembantu Pajak sebelum pemeriksaan.',
+                'title' => count($pajakTanpaNtpn).' Transaksi Potongan Pajak Belum Dilaporkan',
+                'description' => 'Terdapat potongan pajak senilai total Rp '.number_format($totalBelumSetor, 0, ',', '.').' yang belum memiliki bukti pelaporan/penyetoran (NTPN untuk pajak pusat atau bukti setor SSPD untuk pajak daerah/PB1). Berdasarkan ketentuan BPK dan perpajakan, pajak yang telah dipungut wajib segera disetorkan dan dilaporkan.',
+                'recommendation' => 'Segera setorkan pajak tersebut lalu input NTPN pada menu Lapor Pajak atau nomor bukti SSPD pada menu Lapor Pajak Daerah (PB1 / SSPD) di BKU sebelum pemeriksaan.',
                 'amount' => $totalBelumSetor,
             ];
         }
@@ -106,7 +121,9 @@ class BkpPajakAuditScanner extends BaseTabAuditScanner
             ];
         }
 
-        $compactTrx = $transactions->where('total_pajak', '>', 0)->take(30)->map(function ($t) {
+        $compactTrx = $transactions->filter(function ($t) {
+            return (float) ($t->total_pajak ?? 0) > 0 || (float) ($t->total_pajak_daerah ?? 0) > 0;
+        })->take(30)->map(function ($t) {
             return [
                 'id' => $t->id,
                 'tgl' => $t->tanggal_transaksi,
@@ -114,8 +131,12 @@ class BkpPajakAuditScanner extends BaseTabAuditScanner
                 'belanja' => (float) $t->dibelanjakan,
                 'jenis_pajak' => $t->pajak,
                 'persen' => $t->persen_pajak,
-                'total_pajak' => (float) $t->total_pajak,
+                'total_pajak' => (float) ($t->total_pajak ?? 0),
                 'ntpn' => $t->ntpn,
+                'pajak_daerah' => $t->pajak_daerah,
+                'persen_pajak_daerah' => $t->persen_pajak_daerah,
+                'total_pajak_daerah' => (float) ($t->total_pajak_daerah ?? 0),
+                'nomor_bukti_lapor_pajak_daerah' => $t->nomor_bukti_lapor_pajak_daerah,
             ];
         })->values()->all();
 

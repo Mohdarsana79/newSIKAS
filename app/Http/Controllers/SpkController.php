@@ -253,7 +253,7 @@ class SpkController extends Controller
             );
 
             $sp = $bukuKasUmum->suratPesanan;
-            $bast = $bukuKasUmum->bast;
+            $bast = $bukuKasUmum->resolvedBast();
             $bkuDate = $bukuKasUmum->tanggal_transaksi ? Carbon::parse($bukuKasUmum->tanggal_transaksi)->format('Y-m-d') : null;
             $uraianDefault = $bukuKasUmum->uraian_opsional ?: ($bukuKasUmum->uraian ?: null);
 
@@ -509,7 +509,7 @@ class SpkController extends Controller
                 $penganggaran = $bku->penganggaran;
                 $sekolah = $penganggaran?->sekolah ?: $sekolahFallback;
                 $sp = $bku->suratPesanan;
-                $bast = $bku->bast;
+                $bast = $bku->resolvedBast();
                 $items = $this->buildDefaultItemsFromBku($bku);
                 $subTotal = count($items) > 0
                     ? (float) array_sum(array_column($items, 'subtotal'))

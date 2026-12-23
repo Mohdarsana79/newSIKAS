@@ -2,6 +2,11 @@
 
 namespace App\Providers;
 
+use App\Http\Requests\Auth\LoginRequest;
+use App\Services\RekapPajakSettingService;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Vite;
 use Illuminate\Support\ServiceProvider;
@@ -13,7 +18,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(RekapPajakSettingService::class);
     }
 
     /**
@@ -26,6 +31,30 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Vite::prefetch(concurrency: 3);
+
+        RateLimiter::for('login', function (Request $request) {
+            $maxAttempts = max(1, (int) config('security.login.route_max_attempts', 30));
+
+            return Limit::perMinute($maxAttempts)
+                ->by((string) ($request->ip() ?: 'unknown'))
+                ->response(function (Request $request, array $headers) {
+                    $retryAfter = max(1, (int) ($headers['Retry-After'] ?? LoginRequest::lockoutDecaySeconds()));
+
+                    if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+                        return response()->json([
+                            'message' => LoginRequest::LOCKOUT_MESSAGE,
+                            'retry_after' => $retryAfter,
+                        ], 429, $headers);
+                    }
+
+                    return redirect()->route('login')
+                        ->withInput($request->only('username', 'remember'))
+                        ->with(LoginRequest::LOCKOUT_SESSION_KEY, $retryAfter)
+                        ->withErrors([
+                            'username' => LoginRequest::LOCKOUT_MESSAGE,
+                        ]);
+                });
+        });
     }
 
     /**

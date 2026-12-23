@@ -5,6 +5,7 @@ namespace App\Services\Ai\Audit\Scanners;
 use App\Config\VariantConfig;
 use App\Models\User;
 use App\Services\Ai\Audit\BaseTabAuditScanner;
+use App\Services\BastBkuService;
 use Illuminate\Support\Facades\DB;
 
 class BkpRegAuditScanner extends BaseTabAuditScanner
@@ -94,9 +95,7 @@ class BkpRegAuditScanner extends BaseTabAuditScanner
 
         // Temuan 2: Belanja Modal tanpa BAST
         $bkuIds = $transactions->pluck('id')->all();
-        $existingBastBkuIds = $bastClass::whereIn(VariantConfig::bkuFk($variant), $bkuIds)
-            ->pluck(VariantConfig::bkuFk($variant))
-            ->all();
+        $existingBastBkuIds = app(BastBkuService::class)->existingBastBkuIds($variant, $bkuIds);
 
         $modalTanpaBast = [];
         foreach ($transactions as $t) {

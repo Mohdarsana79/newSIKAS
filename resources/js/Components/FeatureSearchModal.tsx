@@ -70,6 +70,7 @@ const FEATURE_ICONS: Record<FeatureIconKey, ReactNode> = {
     tanda_terima: <FileText />,
     bast: <FileCheck2 />,
     surat_pesanan: <ShoppingBag />,
+    shp: <FileCheck2 />,
     bap: <FileCheck2 />,
     spk: <FileText />,
     sppd_perjis: <Plane />,

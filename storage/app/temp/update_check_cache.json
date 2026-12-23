@@ -1,23 +1,23 @@
 {
     "status": "ok",
     "error_message": null,
-    "current_version": "2026.37",
-    "latest_version": "2026.37",
-    "tag_name": "v2026.37",
-    "release_name": "Rilis newSIKAS V.2026.37",
-    "changelog": "**Rillis newSIKAS v2026.37**\r\n1. Penambahan tombol tambah kegiatan pada tambah belanja BKU : berfungsi menambahkan kegiatan belanja pada nomor nota yang sama\r\n2. Perbaikan BAST : penambahan checkbox Kosongkan TTD dan Kosongkan hari, tanggal, bulan, dan tahun",
-    "published_at": "11 December 2026, 16:23",
+    "current_version": "2026.39",
+    "latest_version": "2026.39",
+    "tag_name": "v2026.39",
+    "release_name": "Rilis newSIKAS v2026.39",
+    "changelog": "Assalamualaikum Wr. Wb.,\r\nRillis newSIKAS v2026.39 dengan perbaikan berikut !!!\r\n1. Perbaikan bug pada route blank layar putih saat melakukan login dan logout\r\n2. Perbaikan PBD Arkas dengan tambahan capaian belum tersedia dan capaian belum memadai\r\n3. Penambahan halaman detail pembayaran pada rincian pencairan\r\n4. Perbaikan SP2B yang menghitung nominal pajak yang telah di bayarkan sehingga selisih pada saldo akhir",
+    "published_at": "15 December 2026, 04:40",
     "has_update": false,
     "platform": "windows",
     "update_mode": "exe",
     "cli_command": "sudo newsikas-update",
     "asset": {
-        "name": "newSIKAS_Patch_2026_37.exe",
-        "size": 31666630,
-        "size_formatted": "30.2 MB",
-        "api_url": "https://api.github.com/repos/Mohdarsana79/newSIKAS-releases/releases/assets/866186056",
-        "download_url": "https://github.com/Mohdarsana79/newSIKAS-releases/releases/download/v2026.37/newSIKAS_Patch_2026_37.exe"
+        "name": "newSIKAS_Patch_2026_39.exe",
+        "size": 31722961,
+        "size_formatted": "30.25 MB",
+        "api_url": "https://api.github.com/repos/Mohdarsana79/newSIKAS-releases/releases/assets/883296907",
+        "download_url": "https://github.com/Mohdarsana79/newSIKAS-releases/releases/download/v2026.39/newSIKAS_Patch_2026_39.exe"
     },
-    "checked_at": "14/12/2026 05:41:12",
-    "timestamp": 1797226872
+    "checked_at": "23/12/2026 05:37:31",
+    "timestamp": 1798004251
 }

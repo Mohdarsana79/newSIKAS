@@ -22,16 +22,18 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import ArkasTab from './Partials/ArkasTab';
+import LaporanPbdTab from './Partials/LaporanPbdTab';
 import PengesahanExportTab from './Partials/PengesahanExportTab';
 import RaporAnalysisTab from './Partials/RaporAnalysisTab';
 import RkjpTab from './Partials/RkjpTab';
 import UploadRaporModal from './Partials/UploadRaporModal';
 import type { AiLlmSummary } from '@/types';
-import type { KodeKegiatanOption, PbdPlan } from './types';
+import type { KodeKegiatanOption, PbdPlan, PbdReportPairingSummary } from './types';
 
 interface PbdArkasPageProps {
     plans: PbdPlan[];
     activePlan: PbdPlan | null;
+    reportPairingSummary?: PbdReportPairingSummary | null;
     satuanOptions: string[];
     kodeKegiatanOptions: KodeKegiatanOption[];
     latestPagu: number;
@@ -42,6 +44,7 @@ interface PbdArkasPageProps {
 export default function PbdArkasIndex({
     plans,
     activePlan,
+    reportPairingSummary = null,
     satuanOptions,
     kodeKegiatanOptions,
     latestPagu,
@@ -52,7 +55,7 @@ export default function PbdArkasIndex({
     const canWrite = canWriteModule('pbd_arkas');
     const flash = (usePage().props as any)?.flash as { success?: string; error?: string } | undefined;
 
-    const [activeTab, setActiveTab] = useState<'rapor' | 'rkjp' | 'arkas' | 'pengesahan'>('rapor');
+    const [activeTab, setActiveTab] = useState<'rapor' | 'rkjp' | 'arkas' | 'laporan' | 'pengesahan'>('rapor');
     const [uploadModalMode, setUploadModalMode] = useState<'create' | 'reupload' | null>(null);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -220,8 +223,25 @@ export default function PbdArkasIndex({
                                             badge: renderTabBadge('arkas', activePlan.arkas_items?.length ?? 0),
                                         },
                                         {
+                                            key: 'laporan',
+                                            label: '4. Laporan PBD, RKTS & RKJM',
+                                            badge: (
+                                                <span
+                                                    className={`rounded-full px-1.5 py-0.5 text-[9px] font-extrabold leading-none ${
+                                                        activeTab === 'laporan'
+                                                            ? 'bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-900'
+                                                            : activePlan.report
+                                                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                                              : 'bg-slate-200/80 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+                                                    }`}
+                                                >
+                                                    {activePlan.report ? 'Siap' : 'Baru'}
+                                                </span>
+                                            ),
+                                        },
+                                        {
                                             key: 'pengesahan',
-                                            label: '4. Pengesahan & Export',
+                                            label: '5. Pengesahan & Export',
                                         },
                                     ]}
                                 />
@@ -280,6 +300,18 @@ export default function PbdArkasIndex({
                                 satuanOptions={satuanOptions}
                                 kodeKegiatanOptions={kodeKegiatanOptions}
                                 onNotify={(type, text) => setToast({ type, text })}
+                            />
+                        )}
+
+                        {activeTab === 'laporan' && (
+                            <LaporanPbdTab
+                                key={activePlan.id}
+                                plan={activePlan}
+                                initialSummary={reportPairingSummary}
+                                canWrite={canWrite}
+                                hasApiKey={hasApiKey}
+                                onNotify={(type, text) => setToast({ type, text })}
+                                onGoToTab={(tab) => setActiveTab(tab)}
                             />
                         )}
 

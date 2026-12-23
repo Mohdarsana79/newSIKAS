@@ -72,7 +72,7 @@
     $effectiveKopImage = $isUploadMode
         ? ($kopSuratUpload ?: $kopSurat)
         : ($kopSuratBuilder ?: $kopSurat);
-    $hasKop = (!empty($effectiveKopImage) || (!$isUploadMode && !empty($kopTeksHtml))) && !empty($kopDokumen[$docKey ?? '']) && !($is_excel ?? false);
+    $hasKop = (!empty($effectiveKopImage) || (!$isUploadMode && !empty($kopTeksHtml))) && (!empty($forceShow) || !empty($kopDokumen[$docKey ?? ''])) && !($is_excel ?? false);
 
     $getDataUri = function ($path) {
         return \App\Services\ExternalStorageService::resolvePublicImageDataUri(is_string($path) ? $path : null);

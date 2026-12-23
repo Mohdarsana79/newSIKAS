@@ -61,6 +61,15 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             'item_subtotal',
             'item_subtotal_rupiah',
         ],
+        SpjTemplate::TYPE_SHP => [
+            'item_no',
+            'item_nama',
+            'item_jumlah',
+            'item_volume',
+            'item_satuan',
+            'item_spesifikasi',
+            'item_kondisi',
+        ],
         SpjTemplate::TYPE_BAP => [
             'item_no',
             'item_nama',
@@ -186,6 +195,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             SpjTemplate::TYPE_TANDA_TERIMA => $this->tandaTerimaCatalog(),
             SpjTemplate::TYPE_BAST => $this->bastCatalog(),
             SpjTemplate::TYPE_SURAT_PESANAN => $this->suratPesananCatalog(),
+            SpjTemplate::TYPE_SHP => $this->shpCatalog(),
             SpjTemplate::TYPE_BAP => $this->bapCatalog(),
             SpjTemplate::TYPE_SPK => $this->spkCatalog(),
             SpjTemplate::TYPE_REKENING_KORAN => $this->rekeningKoranCatalog(),
@@ -318,6 +328,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             SpjTemplate::TYPE_TANDA_TERIMA => $this->buildTandaTerimaVariables($record, $variant),
             SpjTemplate::TYPE_BAST => $this->buildBastVariables($record, $variant),
             SpjTemplate::TYPE_SURAT_PESANAN => $this->buildSuratPesananVariables($record, $variant),
+            SpjTemplate::TYPE_SHP => $this->buildShpVariables($record, $variant),
             SpjTemplate::TYPE_BAP => $this->buildBapVariables($record, $variant),
             SpjTemplate::TYPE_SPK => $this->buildSpkVariables($record, $variant),
             SpjTemplate::TYPE_REKENING_KORAN => $this->buildRekeningKoranVariables($record, $variant),
@@ -449,6 +460,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             SpjTemplate::TYPE_TANDA_TERIMA => $this->generateTandaTerimaSampleDocx(),
             SpjTemplate::TYPE_BAST => $this->generateBastSampleDocx(),
             SpjTemplate::TYPE_SURAT_PESANAN => $this->generateSuratPesananSampleDocx(),
+            SpjTemplate::TYPE_SHP => $this->generateShpSampleDocx(),
             SpjTemplate::TYPE_BAP => $this->generateBapSampleDocx(),
             SpjTemplate::TYPE_SPK => $this->generateSpkSampleDocx(),
             SpjTemplate::TYPE_REKENING_KORAN => $this->generateRekeningKoranSampleDocx(),
@@ -768,6 +780,168 @@ class SpjTemplateService extends SpjDocxTemplateEngine
     /**
      * @return array<int, array{group: string, type: string, description: string, items: array<int, array{key: string, tag: string, label: string, example: string}>}>
      */
+    /**
+     * @return array<int, array{group: string, type: string, description: string, items: array<int, array{key: string, tag: string, label: string, example: string}>}>
+     */
+    protected function shpCatalog(): array
+    {
+        return [
+            [
+                'group' => 'Identitas SHP & Referensi',
+                'type' => 'text',
+                'description' => 'Nomor, tanggal terbilang, dan dasar Surat Pemesanan.',
+                'items' => [
+                    ['key' => 'nomor_shp', 'tag' => '${nomor_shp}', 'label' => 'Nomor SHP', 'example' => '025.SHP/MEU/XI/2026'],
+                    ['key' => 'tanggal_shp', 'tag' => '${tanggal_shp}', 'label' => 'Tanggal SHP', 'example' => '12 Oktober 2026'],
+                    ['key' => 'hari_shp', 'tag' => '${hari_shp}', 'label' => 'Hari SHP', 'example' => 'Senin'],
+                    ['key' => 'tanggal_shp_terbilang', 'tag' => '${tanggal_shp_terbilang}', 'label' => 'Tanggal SHP (Terbilang)', 'example' => 'Dua Belas'],
+                    ['key' => 'bulan_shp', 'tag' => '${bulan_shp}', 'label' => 'Bulan SHP', 'example' => 'Oktober'],
+                    ['key' => 'tahun_shp', 'tag' => '${tahun_shp}', 'label' => 'Tahun SHP', 'example' => '2026'],
+                    ['key' => 'tahun_shp_terbilang', 'tag' => '${tahun_shp_terbilang}', 'label' => 'Tahun SHP (Terbilang)', 'example' => 'Dua Ribu Dua Puluh Enam'],
+                    ['key' => 'nomor_sp', 'tag' => '${nomor_sp}', 'label' => 'Nomor Surat Pemesanan', 'example' => '025.SP/MEU/XI/2026'],
+                    ['key' => 'tanggal_sp', 'tag' => '${tanggal_sp}', 'label' => 'Tanggal Surat Pemesanan', 'example' => '10 Oktober 2026'],
+                    ['key' => 'nama_pekerjaan', 'tag' => '${nama_pekerjaan}', 'label' => 'Nama Pekerjaan', 'example' => 'Pengadaan ATK Sekolah'],
+                    ['key' => 'alokasi_anggaran', 'tag' => '${alokasi_anggaran}', 'label' => 'Alokasi Anggaran', 'example' => 'BOS Daerah'],
+                    ['key' => 'no_bukti', 'tag' => '${no_bukti}', 'label' => 'Nomor Nota / Bukti BKU', 'example' => 'BPU-001'],
+                ],
+            ],
+            [
+                'group' => 'Pemeriksa (PIHAK KEDUA) & Penyedia (PIHAK PERTAMA)',
+                'type' => 'text',
+                'description' => 'Data penandatangan yang melakukan pemeriksaan dan penyedia barang/jasa.',
+                'items' => [
+                    ['key' => 'pemeriksa_nama', 'tag' => '${pemeriksa_nama}', 'label' => 'Nama Pemeriksa', 'example' => 'Mariana'],
+                    ['key' => 'pemeriksa_nip', 'tag' => '${pemeriksa_nip}', 'label' => 'NIP / NIY Pemeriksa', 'example' => '197001012000012001'],
+                    ['key' => 'pemeriksa_jenis_id', 'tag' => '${pemeriksa_jenis_id}', 'label' => 'Label ID Pemeriksa', 'example' => 'NIP'],
+                    ['key' => 'pemeriksa_jabatan', 'tag' => '${pemeriksa_jabatan}', 'label' => 'Jabatan Pemeriksa', 'example' => 'Kepala Sekolah'],
+                    ['key' => 'nama_satuan_pendidikan', 'tag' => '${nama_satuan_pendidikan}', 'label' => 'Nama Satuan Pendidikan', 'example' => 'SDN 1 Contoh'],
+                    ['key' => 'pemeriksa_alamat', 'tag' => '${pemeriksa_alamat}', 'label' => 'Alamat Sekolah / Pemeriksa', 'example' => 'Jl. Pendidikan No. 1'],
+                    ['key' => 'pemeriksa_telepon', 'tag' => '${pemeriksa_telepon}', 'label' => 'No. Telepon Pemeriksa', 'example' => '082158161119'],
+                    ['key' => 'pihak_pertama_nama', 'tag' => '${pihak_pertama_nama}', 'label' => 'Nama Pihak Pertama (Penyedia)', 'example' => 'Efendi'],
+                    ['key' => 'pihak_pertama_jabatan', 'tag' => '${pihak_pertama_jabatan}', 'label' => 'Jabatan Pihak Pertama', 'example' => 'Pimpinan'],
+                    ['key' => 'pihak_pertama_instansi', 'tag' => '${pihak_pertama_instansi}', 'label' => 'Perusahaan / Toko Pihak Pertama', 'example' => 'CV. Mitra Mandiri'],
+                ],
+            ],
+            [
+                'group' => 'Tabel Rincian Pekerjaan (Otomatis Berulang)',
+                'type' => 'table',
+                'description' => 'Letakkan di dalam 1 baris tabel Word agar otomatis menggandakan baris sejumlah barang/jasa yang diperiksa.',
+                'items' => [
+                    ['key' => 'item_no', 'tag' => '${item_no}', 'label' => 'Nomor Urut', 'example' => '1'],
+                    ['key' => 'item_nama', 'tag' => '${item_nama}', 'label' => 'Nama Barang / Jasa', 'example' => 'Kertas HVS A4'],
+                    ['key' => 'item_jumlah', 'tag' => '${item_jumlah}', 'label' => 'Jumlah & Satuan', 'example' => '5 Rim'],
+                    ['key' => 'item_volume', 'tag' => '${item_volume}', 'label' => 'Volume Angka', 'example' => '5'],
+                    ['key' => 'item_satuan', 'tag' => '${item_satuan}', 'label' => 'Satuan', 'example' => 'Rim'],
+                    ['key' => 'item_spesifikasi', 'tag' => '${item_spesifikasi}', 'label' => 'Spesifikasi', 'example' => 'Sesuai'],
+                    ['key' => 'item_kondisi', 'tag' => '${item_kondisi}', 'label' => 'Kondisi', 'example' => 'Baik'],
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * @return array{text: array<string, string>, items: array<int, array<string, string>>, images: array<string, ?string>, kop_border: string}
+     */
+    protected function buildShpVariables(Model $shp, string $variant): array
+    {
+        $sekolah = $shp->sekolah ?? $shp->penganggaran?->sekolah ?? SekolahProfile::first();
+        $penganggaran = $shp->penganggaran;
+        $shpBkuService = app(ShpBkuService::class);
+        $combined = $shpBkuService->collectCombinedData($shp);
+        $bku = $shp->bukuKasUmum ?? $combined['bkus']->first();
+        $effectiveItems = $shpBkuService->resolveEffectiveItems($shp, $combined);
+
+        $tanggalRaw = $shp->tanggal_shp ?: $bku?->tanggal_transaksi;
+        $tanggalObj = $tanggalRaw ? Carbon::parse($tanggalRaw) : null;
+        $hariIndo = $tanggalObj ? $this->formatHariIndonesia($tanggalObj->format('l')) : '-';
+        $tglAngka = $tanggalObj ? (int) $tanggalObj->format('j') : 0;
+        $tglTerbilang = $tanggalObj ? ucwords(strtolower($this->convertNumberToWords($tglAngka))) : '-';
+        $bulanIndo = $tanggalObj ? $this->formatBulanIndonesia($tanggalObj->format('F')) : '-';
+        $tahunAngka = $tanggalObj ? (int) $tanggalObj->format('Y') : 0;
+        $tahunTerbilang = $tanggalObj ? ucwords(strtolower($this->convertNumberToWords($tahunAngka))) : '-';
+        $tanggalShpFormatted = $tanggalObj ? "{$tanggalObj->format('d')} {$bulanIndo} {$tanggalObj->format('Y')}" : '-';
+
+        $tglSpObj = $shp->tanggal_sp ? Carbon::parse($shp->tanggal_sp) : null;
+        $tanggalSpFormatted = $tglSpObj
+            ? $tglSpObj->format('d').' '.$this->formatBulanIndonesia($tglSpObj->format('F')).' '.$tglSpObj->format('Y')
+            : '-';
+
+        $namaPekerjaan = trim((string) ($shp->nama_pekerjaan ?? '')) !== ''
+            ? (string) $shp->nama_pekerjaan
+            : $combined['uraian_summary'];
+
+        $noBukti = $combined['nomor_nota_display'] !== '-'
+            ? $combined['nomor_nota_display']
+            : 'SHP-'.$shp->getKey();
+
+        $text = array_merge($this->extractRecordCustomVariables($shp), $this->baseSchoolText($sekolah), [
+            'nomor_shp' => (string) ($shp->nomor_shp ?: '-'),
+            'tanggal_shp' => $tanggalShpFormatted,
+            'hari_shp' => $hariIndo,
+            'tanggal_shp_angka' => $tglAngka > 0 ? (string) $tglAngka : '-',
+            'tanggal_shp_terbilang' => $tglTerbilang,
+            'bulan_shp' => $bulanIndo,
+            'tahun_shp' => $tahunAngka > 0 ? (string) $tahunAngka : '-',
+            'tahun_shp_terbilang' => $tahunTerbilang,
+            'tahun_anggaran' => (string) ($penganggaran?->tahun_anggaran ?? '-'),
+            'sumber_dana' => VariantConfig::title($variant),
+            'no_bukti' => $noBukti,
+
+            'nomor_sp' => (string) ($shp->nomor_sp ?: '-'),
+            'tanggal_sp' => $tanggalSpFormatted,
+            'nama_pekerjaan' => $namaPekerjaan,
+            'alokasi_anggaran' => (string) ($shp->alokasi_anggaran ?: VariantConfig::title($variant)),
+
+            'pemeriksa_nama' => (string) ($shp->pemeriksa_nama ?: '-'),
+            'pemeriksa_nip' => (string) ($shp->pemeriksa_nip ?: '-'),
+            'pemeriksa_jenis_id' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
+            'pemeriksa_jabatan' => (string) ($shp->pemeriksa_jabatan ?: 'Kepala Sekolah'),
+            'nama_satuan_pendidikan' => (string) ($shp->nama_satuan_pendidikan ?: ($sekolah?->nama_sekolah ?? '-')),
+            'pemeriksa_alamat' => (string) ($shp->pemeriksa_alamat ?: ($sekolah?->alamat ?? '-')),
+            'pemeriksa_telepon' => (string) ($shp->pemeriksa_telepon ?: '-'),
+
+            'pihak_pertama_nama' => (string) ($shp->pihak_pertama_nama ?: '-'),
+            'pihak_pertama_jabatan' => (string) ($shp->pihak_pertama_jabatan ?: '-'),
+            'pihak_pertama_instansi' => (string) ($shp->pihak_pertama_instansi ?: '-'),
+        ]);
+
+        $items = [];
+        foreach ($effectiveItems as $idx => $item) {
+            $qty = (float) ($item['jumlah'] ?? 0);
+            $qtyStr = $this->formatVolume($qty);
+            $satuan = trim((string) ($item['satuan'] ?? ''));
+
+            $items[] = [
+                'item_no' => (string) ($idx + 1),
+                'item_nama' => (string) ($item['nama'] ?? '-'),
+                'item_jumlah' => $satuan !== '' ? "{$qtyStr} {$satuan}" : $qtyStr,
+                'item_volume' => $qtyStr,
+                'item_satuan' => $satuan !== '' ? $satuan : '-',
+                'item_spesifikasi' => (string) ($item['spesifikasi'] ?: 'Sesuai'),
+                'item_kondisi' => (string) ($item['kondisi'] ?: 'Baik'),
+            ];
+        }
+
+        if ($items === []) {
+            $items[] = [
+                'item_no' => '1',
+                'item_nama' => $namaPekerjaan,
+                'item_jumlah' => '1 Paket',
+                'item_volume' => '1',
+                'item_satuan' => 'Paket',
+                'item_spesifikasi' => 'Sesuai',
+                'item_kondisi' => 'Baik',
+            ];
+        }
+
+        return [
+            'text' => $text,
+            'items' => $items,
+            'images' => $this->baseSchoolImages($sekolah),
+            'kop_border' => $this->resolveKopBorder($sekolah),
+        ];
+    }
+
     protected function bapCatalog(): array
     {
         return [
@@ -826,7 +1000,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             [
                 'group' => 'Keterangan Foto Dokumentasi',
                 'type' => 'text',
-                'description' => 'Teks keterangan untuk masing-masing foto dokumentasi pembayaran (slot 1 s/d 4).',
+                'description' => 'Teks keterangan untuk masing-masing foto dokumentasi pembayaran (slot 1 s/d 4, serta mendukung tag dinamis ${foto_dokumentasi_5_keterangan}, dst. bila foto > 4).',
                 'items' => [
                     ['key' => 'foto_dokumentasi_1_keterangan', 'tag' => '${foto_dokumentasi_1_keterangan}', 'label' => 'Keterangan Foto 1', 'example' => 'Foto penyerahan pembayaran'],
                     ['key' => 'foto_dokumentasi_2_keterangan', 'tag' => '${foto_dokumentasi_2_keterangan}', 'label' => 'Keterangan Foto 2', 'example' => 'Bukti transfer / kwitansi'],
@@ -853,7 +1027,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             [
                 'group' => 'Foto Dokumentasi Pembayaran (Gambar)',
                 'type' => 'image',
-                'description' => 'Tag gambar foto dokumentasi pembayaran yang diunggah di form BAP (slot 1 s/d 4). Kosong otomatis jika tidak ada foto.',
+                'description' => 'Tag gambar foto dokumentasi pembayaran yang diunggah di form BAP (slot 1 s/d 4, serta mendukung ${foto_dokumentasi_5}, ${foto_dokumentasi_6}, ... secara dinamis). Kosong otomatis jika tidak ada foto.',
                 'items' => [
                     ['key' => 'foto_dokumentasi_1', 'tag' => '${foto_dokumentasi_1}', 'label' => 'Foto Dokumentasi 1', 'example' => 'Otomatis lebar ~7,4 cm (atau ${foto_dokumentasi_1:8cm})'],
                     ['key' => 'foto_dokumentasi_2', 'tag' => '${foto_dokumentasi_2}', 'label' => 'Foto Dokumentasi 2', 'example' => 'Otomatis lebar ~7,4 cm (atau ${foto_dokumentasi_2:8cm})'],
@@ -1424,9 +1598,10 @@ class SpjTemplateService extends SpjDocxTemplateEngine
     {
         $sekolah = $bast->sekolah ?? $bast->penganggaran?->sekolah ?? SekolahProfile::first();
         $penganggaran = $bast->penganggaran;
-        $bku = $bast->bukuKasUmum;
+        $combined = app(BastBkuService::class)->collectCombinedData($bast);
+        $bku = $bast->bukuKasUmum ?? $combined['bkus']->first();
 
-        $totalAmount = $this->calculateTotalFromUraianDetails($bku);
+        $totalAmount = (float) $combined['total'];
         $terbilang = $this->convertToText($totalAmount);
 
         $kosongkanTanggal = (bool) ($bast->kosongkan_tanggal_pdf ?? false);
@@ -1444,9 +1619,10 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             ? "{$hariIndo} tanggal {$tglTerbilang} bulan {$bulanIndo} tahun {$tahunTerbilang}"
             : '________________ tanggal ________________ bulan ________________ tahun ________________';
 
-        $uraianUtama = trim((string) ($bku?->uraian_opsional ?? '')) !== ''
-            ? (string) $bku->uraian_opsional
-            : (string) ($bku?->uraian ?? '-');
+        $uraianUtama = $combined['uraian_summary'];
+        $noBukti = $combined['nomor_nota_display'] !== '-'
+            ? $combined['nomor_nota_display']
+            : 'BAST-'.$bast->getKey();
 
         $text = array_merge($this->extractRecordCustomVariables($bast), $this->baseSchoolText($sekolah), [
             'nomor_bast' => (string) ($bast->nomor_bast ?: '-'),
@@ -1460,7 +1636,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             'tanggal_bast_lengkap' => $tanggalLengkap,
             'tahun_anggaran' => (string) ($penganggaran?->tahun_anggaran ?? '-'),
             'sumber_dana' => VariantConfig::title($variant),
-            'no_bukti' => (string) ($bku?->id_transaksi ?: 'BAST-'.$bast->getKey()),
+            'no_bukti' => $noBukti,
             'uraian' => $uraianUtama,
 
             'pihak_pertama_nama' => (string) ($bast->pihak_pertama_nama ?: '-'),
@@ -1491,36 +1667,21 @@ class SpjTemplateService extends SpjDocxTemplateEngine
         ]);
 
         $items = [];
-        $uraianDetails = $bku?->uraianDetails ?? collect();
-        if ($uraianDetails->count() > 0) {
-            foreach ($uraianDetails->values() as $idx => $detail) {
-                $vol = (float) ($detail->volume ?? 0);
-                $harga = (float) ($detail->harga_satuan ?? 0);
-                $subtotal = $this->resolveDetailSubtotal($detail, $vol, $harga);
+        foreach ($combined['items'] as $idx => $item) {
+            $vol = (float) ($item['volume'] ?? 0);
+            $harga = (float) ($item['harga_satuan'] ?? 0);
+            $subtotal = (float) ($item['subtotal'] ?? ($vol * $harga));
 
-                $items[] = [
-                    'item_no' => (string) ($idx + 1),
-                    'item_nama' => (string) ($detail->uraian ?? '-'),
-                    'item_volume' => $this->formatVolume($vol),
-                    'item_satuan' => (string) ($detail->satuan ?? '-'),
-                    'item_kondisi' => (string) ($detail->kondisi ?: 'Baik'),
-                    'item_harga' => $this->formatNumber($harga),
-                    'item_harga_rupiah' => $this->formatRupiah($harga),
-                    'item_subtotal' => $this->formatNumber($subtotal),
-                    'item_subtotal_rupiah' => $this->formatRupiah($subtotal),
-                ];
-            }
-        } else {
             $items[] = [
-                'item_no' => '1',
-                'item_nama' => $uraianUtama,
-                'item_volume' => '1',
-                'item_satuan' => 'Paket',
-                'item_kondisi' => 'Baik',
-                'item_harga' => $this->formatNumber($totalAmount),
-                'item_harga_rupiah' => $this->formatRupiah($totalAmount),
-                'item_subtotal' => $this->formatNumber($totalAmount),
-                'item_subtotal_rupiah' => $this->formatRupiah($totalAmount),
+                'item_no' => (string) ($idx + 1),
+                'item_nama' => (string) ($item['uraian'] ?? '-'),
+                'item_volume' => $this->formatVolume($vol),
+                'item_satuan' => (string) ($item['satuan'] ?? '-'),
+                'item_kondisi' => (string) ($item['kondisi'] ?: 'Baik'),
+                'item_harga' => $this->formatNumber($harga),
+                'item_harga_rupiah' => $this->formatRupiah($harga),
+                'item_subtotal' => $this->formatNumber($subtotal),
+                'item_subtotal_rupiah' => $this->formatRupiah($subtotal),
             ];
         }
 
@@ -1539,9 +1700,10 @@ class SpjTemplateService extends SpjDocxTemplateEngine
     {
         $sekolah = $sp->sekolah ?? $sp->penganggaran?->sekolah ?? SekolahProfile::first();
         $penganggaran = $sp->penganggaran;
-        $bku = $sp->bukuKasUmum;
+        $combined = app(SuratPesananBkuService::class)->collectCombinedData($sp);
+        $bku = $sp->bukuKasUmum ?? $combined['bkus']->first();
 
-        $totalAmount = $this->calculateTotalFromUraianDetails($bku);
+        $totalAmount = (float) $combined['total'];
         $terbilang = $this->convertToText($totalAmount);
 
         $tanggalRaw = $sp->tanggal_sp ?: $bku?->tanggal_transaksi;
@@ -1553,9 +1715,10 @@ class SpjTemplateService extends SpjDocxTemplateEngine
         $tahunTerbilang = $tanggalObj ? $this->convertNumberToWords($tahunAngka) : '-';
         $tanggalSp = $tanggalObj ? "{$tanggalObj->format('d')} {$bulanIndo} {$tanggalObj->format('Y')}" : '-';
 
-        $uraianUtama = trim((string) ($bku?->uraian_opsional ?? '')) !== ''
-            ? (string) $bku->uraian_opsional
-            : (string) ($bku?->uraian ?? '-');
+        $uraianUtama = $combined['uraian_summary'];
+        $noBukti = $combined['nomor_nota_display'] !== '-'
+            ? $combined['nomor_nota_display']
+            : 'SP-'.$sp->getKey();
 
         $sumberDanaVariant = VariantConfig::title($variant);
 
@@ -1569,7 +1732,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
             'tahun_sp_terbilang' => $tahunTerbilang,
             'tahun_anggaran' => (string) ($penganggaran?->tahun_anggaran ?? '-'),
             'sumber_dana' => $sumberDanaVariant,
-            'no_bukti' => (string) ($bku?->id_transaksi ?: 'SP-'.$sp->getKey()),
+            'no_bukti' => $noBukti,
             'uraian' => $uraianUtama,
 
             'pihak_kesatu_nama' => (string) ($sp->pihak_kesatu_nama ?: '-'),
@@ -1606,34 +1769,20 @@ class SpjTemplateService extends SpjDocxTemplateEngine
         ]);
 
         $items = [];
-        $uraianDetails = $bku?->uraianDetails ?? collect();
-        if ($uraianDetails->count() > 0) {
-            foreach ($uraianDetails->values() as $idx => $detail) {
-                $vol = (float) ($detail->volume ?? 0);
-                $harga = (float) ($detail->harga_satuan ?? 0);
-                $subtotal = $this->resolveDetailSubtotal($detail, $vol, $harga);
+        foreach ($combined['items'] as $idx => $item) {
+            $vol = (float) ($item['volume'] ?? 0);
+            $harga = (float) ($item['harga_satuan'] ?? 0);
+            $subtotal = (float) ($item['subtotal'] ?? ($vol * $harga));
 
-                $items[] = [
-                    'item_no' => (string) ($idx + 1),
-                    'item_nama' => (string) ($detail->uraian ?? '-'),
-                    'item_volume' => $this->formatVolume($vol),
-                    'item_satuan' => (string) ($detail->satuan ?? '-'),
-                    'item_harga' => $this->formatNumber($harga),
-                    'item_harga_rupiah' => $this->formatRupiah($harga),
-                    'item_subtotal' => $this->formatNumber($subtotal),
-                    'item_subtotal_rupiah' => $this->formatRupiah($subtotal),
-                ];
-            }
-        } else {
             $items[] = [
-                'item_no' => '1',
-                'item_nama' => $uraianUtama,
-                'item_volume' => '1',
-                'item_satuan' => 'Paket',
-                'item_harga' => $this->formatNumber($totalAmount),
-                'item_harga_rupiah' => $this->formatRupiah($totalAmount),
-                'item_subtotal' => $this->formatNumber($totalAmount),
-                'item_subtotal_rupiah' => $this->formatRupiah($totalAmount),
+                'item_no' => (string) ($idx + 1),
+                'item_nama' => (string) ($item['uraian'] ?? '-'),
+                'item_volume' => $this->formatVolume($vol),
+                'item_satuan' => (string) ($item['satuan'] ?? '-'),
+                'item_harga' => $this->formatNumber($harga),
+                'item_harga_rupiah' => $this->formatRupiah($harga),
+                'item_subtotal' => $this->formatNumber($subtotal),
+                'item_subtotal_rupiah' => $this->formatRupiah($subtotal),
             ];
         }
 
@@ -1652,9 +1801,10 @@ class SpjTemplateService extends SpjDocxTemplateEngine
     {
         $sekolah = $bap->sekolah ?? $bap->penganggaran?->sekolah ?? SekolahProfile::first();
         $penganggaran = $bap->penganggaran;
-        $bku = $bap->bukuKasUmum;
+        $combined = app(BapBkuService::class)->collectCombinedData($bap);
+        $bku = $bap->bukuKasUmum ?? $combined['bkus']->first();
 
-        $totalAmount = $bap->nominal !== null ? (float) $bap->nominal : $this->calculateTotalFromUraianDetails($bku);
+        $totalAmount = $bap->nominal !== null ? (float) $bap->nominal : (float) $combined['total'];
         $terbilang = ucwords(strtolower($this->convertToText($totalAmount)));
 
         $tanggalRaw = $bap->tanggal_bap ?: $bku?->tanggal_transaksi;
@@ -1675,12 +1825,17 @@ class SpjTemplateService extends SpjDocxTemplateEngine
 
         $uraianUtama = trim((string) ($bap->uraian_pekerjaan ?? '')) !== ''
             ? (string) $bap->uraian_pekerjaan
-            : (trim((string) ($bku?->uraian_opsional ?? '')) !== '' ? (string) $bku->uraian_opsional : (string) ($bku?->uraian ?? '-'));
+            : $combined['uraian_summary'];
+
+        $noBukti = $combined['nomor_nota_display'] !== '-'
+            ? $combined['nomor_nota_display']
+            : 'BAP-'.$bap->getKey();
 
         $fotos = is_array($bap->foto_dokumentasi) ? array_values($bap->foto_dokumentasi) : [];
+        $slotCount = max(4, count($fotos));
         $fotoTextVars = [];
         $fotoImages = [];
-        for ($i = 1; $i <= 4; $i++) {
+        for ($i = 1; $i <= $slotCount; $i++) {
             $fotoItem = $fotos[$i - 1] ?? null;
             $fotoPath = is_array($fotoItem) ? ($fotoItem['path'] ?? null) : null;
             $fotoCaption = is_array($fotoItem) ? trim((string) ($fotoItem['caption'] ?? '')) : '';
@@ -1703,7 +1858,7 @@ class SpjTemplateService extends SpjDocxTemplateEngine
                 'tahun_bap_terbilang' => $tahunTerbilang,
                 'tahun_anggaran' => (string) ($penganggaran?->tahun_anggaran ?? '-'),
                 'sumber_dana' => VariantConfig::title($variant),
-                'no_bukti' => (string) ($bku?->id_transaksi ?: 'BAP-'.$bap->getKey()),
+                'no_bukti' => $noBukti,
 
                 'pihak_pertama_nama' => (string) ($bap->pihak_pertama_nama ?: '-'),
                 'pihak_pertama_jenis_id' => OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null),
@@ -1732,34 +1887,20 @@ class SpjTemplateService extends SpjDocxTemplateEngine
         );
 
         $items = [];
-        $uraianDetails = $bku?->uraianDetails ?? collect();
-        if ($uraianDetails->count() > 0) {
-            foreach ($uraianDetails->values() as $idx => $detail) {
-                $vol = (float) ($detail->volume ?? 0);
-                $harga = (float) ($detail->harga_satuan ?? 0);
-                $subtotal = $this->resolveDetailSubtotal($detail, $vol, $harga);
+        foreach ($combined['items'] as $idx => $item) {
+            $vol = (float) ($item['volume'] ?? 0);
+            $harga = (float) ($item['harga_satuan'] ?? 0);
+            $subtotal = (float) ($item['subtotal'] ?? ($vol * $harga));
 
-                $items[] = [
-                    'item_no' => (string) ($idx + 1),
-                    'item_nama' => (string) ($detail->uraian ?? '-'),
-                    'item_volume' => $this->formatVolume($vol),
-                    'item_satuan' => (string) ($detail->satuan ?? '-'),
-                    'item_harga' => $this->formatNumber($harga),
-                    'item_harga_rupiah' => $this->formatRupiah($harga),
-                    'item_subtotal' => $this->formatNumber($subtotal),
-                    'item_subtotal_rupiah' => $this->formatRupiah($subtotal),
-                ];
-            }
-        } else {
             $items[] = [
-                'item_no' => '1',
-                'item_nama' => $uraianUtama,
-                'item_volume' => '1',
-                'item_satuan' => 'Paket',
-                'item_harga' => $this->formatNumber($totalAmount),
-                'item_harga_rupiah' => $this->formatRupiah($totalAmount),
-                'item_subtotal' => $this->formatNumber($totalAmount),
-                'item_subtotal_rupiah' => $this->formatRupiah($totalAmount),
+                'item_no' => (string) ($idx + 1),
+                'item_nama' => (string) ($item['uraian'] ?? '-'),
+                'item_volume' => $this->formatVolume($vol),
+                'item_satuan' => (string) ($item['satuan'] ?? '-'),
+                'item_harga' => $this->formatNumber($harga),
+                'item_harga_rupiah' => $this->formatRupiah($harga),
+                'item_subtotal' => $this->formatNumber($subtotal),
+                'item_subtotal_rupiah' => $this->formatRupiah($subtotal),
             ];
         }
 
@@ -2663,6 +2804,103 @@ class SpjTemplateService extends SpjDocxTemplateEngine
 
         $tempDir = $this->ensureTempDir();
         $path = $tempDir.DIRECTORY_SEPARATOR.'contoh_template_surat_pesanan_'.uniqid('', true).'.docx';
+        $phpWord->save($path, 'Word2007');
+
+        return $path;
+    }
+
+    protected function generateShpSampleDocx(): string
+    {
+        $phpWord = new PhpWord;
+        $section = $phpWord->addSection([
+            'marginTop' => 900,
+            'marginBottom' => 900,
+            'marginLeft' => 1100,
+            'marginRight' => 1100,
+        ]);
+
+        $section->addText('SURAT HASIL PEMERIKSAAN', ['bold' => true, 'size' => 13, 'underline' => 'single'], ['alignment' => Jc::CENTER, 'spaceAfter' => 40]);
+        $section->addText('Nomor : ${nomor_shp}', ['size' => 11], ['alignment' => Jc::CENTER, 'spaceAfter' => 200]);
+
+        $section->addText(
+            'Pada hari ini, ${hari_shp} tanggal ${tanggal_shp_terbilang} bulan ${bulan_shp} tahun ${tahun_shp_terbilang}, sesuai dengan:',
+            ['size' => 10],
+            ['alignment' => Jc::BOTH, 'spaceAfter' => 100]
+        );
+
+        $infoTable = $section->addTable(['borderSize' => 0, 'cellMarginTop' => 20, 'cellMarginBottom' => 20]);
+        foreach ([
+            ['Nomor Surat Pemesanan', '${nomor_sp}'],
+            ['Tanggal', '${tanggal_sp}'],
+            ['Nama Pekerjaan', '${nama_pekerjaan}'],
+            ['Alokasi Anggaran', '${alokasi_anggaran}'],
+        ] as [$label, $val]) {
+            $infoTable->addRow();
+            $infoTable->addCell(3200)->addText($label, ['size' => 10]);
+            $infoTable->addCell(250)->addText(':', ['size' => 10]);
+            $infoTable->addCell(6000)->addText($val, ['size' => 10]);
+        }
+
+        $section->addText('Yang bertanda tangan di bawah ini:', ['size' => 10], ['spaceBefore' => 140, 'spaceAfter' => 80]);
+
+        $pemTable = $section->addTable(['borderSize' => 0, 'cellMarginTop' => 20, 'cellMarginBottom' => 20]);
+        foreach ([
+            ['Nama', '${pemeriksa_nama}'],
+            ['Jabatan', '${pemeriksa_jabatan}'],
+            ['Nama Satuan Pendidikan', '${nama_satuan_pendidikan}'],
+            ['Alamat', '${pemeriksa_alamat}'],
+            ['No. Telepon', '${pemeriksa_telepon}'],
+        ] as [$label, $val]) {
+            $pemTable->addRow();
+            $pemTable->addCell(3200)->addText($label, ['size' => 10]);
+            $pemTable->addCell(250)->addText(':', ['size' => 10]);
+            $pemTable->addCell(6000)->addText($val, ['size' => 10]);
+        }
+
+        $section->addText(
+            'Telah melakukan pemeriksaan terhadap hasil pekerjaan sesuai Surat Pemesanan dimaksud dengan rincian sebagai berikut:',
+            ['size' => 10],
+            ['alignment' => Jc::BOTH, 'spaceBefore' => 140, 'spaceAfter' => 100]
+        );
+
+        $itemTable = $section->addTable(['borderSize' => 6, 'borderColor' => '334155', 'cellMargin' => 80]);
+        $itemTable->addRow();
+        $itemTable->addCell(700)->addText('No.', ['bold' => true, 'size' => 10], ['alignment' => Jc::CENTER]);
+        $itemTable->addCell(4000)->addText('Nama Barang / Jasa', ['bold' => true, 'size' => 10], ['alignment' => Jc::CENTER]);
+        $itemTable->addCell(1600)->addText('Jumlah', ['bold' => true, 'size' => 10], ['alignment' => Jc::CENTER]);
+        $itemTable->addCell(1550)->addText('Spesifikasi', ['bold' => true, 'size' => 10], ['alignment' => Jc::CENTER]);
+        $itemTable->addCell(1550)->addText('Kondisi', ['bold' => true, 'size' => 10], ['alignment' => Jc::CENTER]);
+
+        $itemTable->addRow();
+        $itemTable->addCell(700)->addText('${item_no}', ['size' => 10], ['alignment' => Jc::CENTER]);
+        $itemTable->addCell(4000)->addText('${item_nama}', ['size' => 10]);
+        $itemTable->addCell(1600)->addText('${item_jumlah}', ['size' => 10], ['alignment' => Jc::CENTER]);
+        $itemTable->addCell(1550)->addText('${item_spesifikasi}', ['size' => 10], ['alignment' => Jc::CENTER]);
+        $itemTable->addCell(1550)->addText('${item_kondisi}', ['size' => 10], ['alignment' => Jc::CENTER]);
+
+        $section->addText(
+            'Demikian Surat Hasil Pemeriksaan ini dibuat dengan sebenar-benarnya untuk dapat dipergunakan sebagaimana mestinya.',
+            ['size' => 10],
+            ['alignment' => Jc::BOTH, 'spaceBefore' => 160, 'spaceAfter' => 240]
+        );
+
+        $sigTable = $section->addTable(['borderSize' => 0]);
+        $sigTable->addRow();
+        $left = $sigTable->addCell(4500);
+        $left->addText('PIHAK PERTAMA', ['bold' => true, 'size' => 10], ['alignment' => Jc::CENTER]);
+        $left->addText('${pihak_pertama_instansi}', ['size' => 10], ['alignment' => Jc::CENTER, 'spaceAfter' => 700]);
+        $left->addText('${pihak_pertama_nama}', ['bold' => true, 'size' => 10, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+
+        $sigTable->addCell(500);
+
+        $right = $sigTable->addCell(4500);
+        $right->addText('PIHAK KEDUA', ['bold' => true, 'size' => 10], ['alignment' => Jc::CENTER]);
+        $right->addText('${pemeriksa_jabatan}', ['size' => 10], ['alignment' => Jc::CENTER, 'spaceAfter' => 700]);
+        $right->addText('${pemeriksa_nama}', ['bold' => true, 'size' => 10, 'underline' => 'single'], ['alignment' => Jc::CENTER]);
+        $right->addText('${pemeriksa_jenis_id}. ${pemeriksa_nip}', ['size' => 9], ['alignment' => Jc::CENTER]);
+
+        $tempDir = $this->ensureTempDir();
+        $path = $tempDir.DIRECTORY_SEPARATOR.'contoh_template_shp_'.uniqid('', true).'.docx';
         $phpWord->save($path, 'Word2007');
 
         return $path;

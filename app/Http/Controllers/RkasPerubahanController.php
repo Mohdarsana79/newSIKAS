@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Config\VariantConfig;
+use App\Http\Controllers\Concerns\HandlesDetailPembayaran;
 use App\Models\KodeKegiatan;
 use App\Models\RefBarang;
 use App\Models\RefSatuan;
@@ -14,6 +15,7 @@ use App\Services\ArkasEngineService;
 use App\Services\ArkasRkasSyncService;
 use App\Services\PenganggaranApprovalService;
 use App\Services\ReferensiKodeService;
+use App\Services\RkaRekapService;
 use App\Services\RkasPergeseranService;
 use App\Services\SmartNotificationService; // Added Log
 use App\Support\PdfPaperHelper;
@@ -28,6 +30,8 @@ use Symfony\Component\Process\Process;
 
 class RkasPerubahanController extends Controller
 {
+    use HandlesDetailPembayaran;
+
     protected ?string $variant;
 
     protected ?string $Penganggaran;
@@ -986,25 +990,8 @@ class RkasPerubahanController extends Controller
         $lembarData = $headerRows->merge($itemRows)->sortBy('sort_key')->values();
 
         // 3. Rekap Data
-        $rekapData = [];
-        foreach ($hierarchyNames as $prefix => $label) {
-            $sum = $allItems->filter(function ($item) use ($prefix) {
-                return str_starts_with($item->rekeningBelanja->kode_rekening, $prefix);
-            })->sum(fn ($i) => $i->jumlah * $i->harga_satuan);
-
-            $rekapData[] = [
-                'kode_rekening' => $prefix,
-                'uraian' => $label,
-                'jumlah' => $sum,
-            ];
-        }
-
-        $totalBelanja = collect($rekapData)->firstWhere('kode_rekening', '5')['jumlah'] ?? 0;
         $totalPendapatan = (float) $penganggaran->pagu_anggaran;
-        $defisit = $totalPendapatan - $totalBelanja;
-
-        $rekapData[] = ['kode_rekening' => '', 'uraian' => 'JUMLAH BELANJA', 'jumlah' => $totalBelanja];
-        $rekapData[] = ['kode_rekening' => '', 'uraian' => 'DEFISIT', 'jumlah' => $defisit];
+        $rekapData = app(RkaRekapService::class)->buildRekapData($allItems, $totalPendapatan);
 
         // 4. Per Tahap Summary Data
         $sem1 = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni'];
@@ -1234,7 +1221,7 @@ class RkasPerubahanController extends Controller
         return redirect()->back()->with('success', 'Nomor kwitansi berhasil disimpan.');
     }
 
-    private function isArkasUraianMode(Request $request): bool
+    protected function isArkasUraianMode(Request $request): bool
     {
         return $request->query('uraian_mode') === 'arkas';
     }
@@ -2347,6 +2334,11 @@ class RkasPerubahanController extends Controller
             ->header('Content-Disposition', 'attachment; filename="rincian_pencairan_perubahan_tahap'.$tahap.$filename_bulan.'_'.$penganggaran->tahun_anggaran.'.xls"');
     }
 
+    protected function isDetailPembayaranPerubahan(): bool
+    {
+        return true;
+    }
+
     public function generatePdfRkaRekap($id, Request $request)
     {
         $penganggaran = ($this->Penganggaran)::with('sekolah')->findOrFail($id);
@@ -2355,39 +2347,8 @@ class RkasPerubahanController extends Controller
             ->where(VariantConfig::penganggaranFk($this->variant), $id)
             ->get();
 
-        $hierarchyNames = [
-            '5' => 'BELANJA',
-            '5.1' => 'BELANJA OPERASI',
-            '5.1.02' => 'BELANJA BARANG DAN JASA',
-            '5.1.02.01' => 'BELANJA BARANG',
-            '5.1.02.02' => 'BELANJA JASA',
-            '5.1.02.03' => 'BELANJA PEMELIHARAAN',
-            '5.1.02.04' => 'BELANJA PERJALANAN DINAS',
-            '5.2' => 'BELANJA MODAL',
-            '5.2.02' => 'BELANJA MODAL PERALATAN DAN MESIN',
-            '5.2.04' => 'BELANJA MODAL JALAN, JARINGAN, DAN IRIGASI',
-            '5.2.05' => 'BELANJA MODAL ASET TETAP LAINNYA',
-        ];
-
-        $rekapData = [];
-        foreach ($hierarchyNames as $prefix => $label) {
-            $sum = $rkasData->filter(function ($item) use ($prefix) {
-                return str_starts_with($item->rekeningBelanja->kode_rekening ?? '', $prefix);
-            })->sum(fn ($i) => $i->jumlah * $i->harga_satuan);
-
-            $rekapData[] = [
-                'kode_rekening' => $prefix,
-                'uraian' => $label,
-                'jumlah' => $sum,
-            ];
-        }
-
-        $totalBelanja = collect($rekapData)->firstWhere('kode_rekening', '5')['jumlah'] ?? 0;
         $totalPendapatan = (float) $penganggaran->pagu_anggaran;
-        $defisit = $totalPendapatan - $totalBelanja;
-
-        $rekapData[] = ['kode_rekening' => '', 'uraian' => 'JUMLAH BELANJA', 'jumlah' => $totalBelanja];
-        $rekapData[] = ['kode_rekening' => '', 'uraian' => 'DEFISIT', 'jumlah' => $defisit];
+        $rekapData = app(RkaRekapService::class)->buildRekapData($rkasData, $totalPendapatan);
 
         // 4. Per Tahap Summary Data
         $sem1 = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni'];

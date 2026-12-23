@@ -64,6 +64,11 @@ class BosdaBukuKasUmum extends Model
         return BosdaBap::class;
     }
 
+    protected function shpModelClass(): string
+    {
+        return BosdaShp::class;
+    }
+
     protected function spkModelClass(): string
     {
         return BosdaSpk::class;

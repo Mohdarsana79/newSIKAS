@@ -21,10 +21,15 @@ class HandleInertiaRequests extends Middleware
 
     /**
      * Determine the current asset version.
+     * Menyertakan status autentikasi (auth/guest) agar transisi login/logout memicu
+     * muat ulang peta route Ziggy penuh (@routes vs @routes('guest')).
      */
     public function version(Request $request): ?string
     {
-        return parent::version($request);
+        $baseVersion = (string) (parent::version($request) ?? '');
+        $authScope = $request->user() ? 'auth' : 'guest';
+
+        return $baseVersion !== '' ? "{$baseVersion}|{$authScope}" : $authScope;
     }
 
     /**

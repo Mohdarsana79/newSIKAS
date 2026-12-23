@@ -24,8 +24,10 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
+    CAPAIAN_LEVEL_ORDER,
     CAPAIAN_META,
     getExcelCapaianCellClass,
+    normalizeCapaianLevel,
     type CapaianLevel,
     type PbdAiAnalysis,
     type PbdPlan,
@@ -89,6 +91,22 @@ export default function RaporAnalysisTab({
         [recommendations],
     );
 
+    const levelCounts = useMemo<Record<'all' | CapaianLevel, number>>(() => {
+        const source: Array<{ capaian_level: CapaianLevel }> =
+            viewMode === 'indikator'
+                ? indicators
+                : recommendations.filter((r) => r.sumber_sheet === viewMode);
+
+        const counts = { all: source.length } as Record<'all' | CapaianLevel, number>;
+        for (const level of CAPAIAN_LEVEL_ORDER) {
+            counts[level] = 0;
+        }
+        for (const item of source) {
+            counts[normalizeCapaianLevel(item.capaian_level)]++;
+        }
+        return counts;
+    }, [viewMode, indicators, recommendations]);
+
     const dimensions = useMemo(() => {
         const set = new Set<string>();
         indicators.forEach((i) => {
@@ -100,7 +118,7 @@ export default function RaporAnalysisTab({
     const filteredIndicators = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
         return indicators.filter((item) => {
-            if (levelFilter !== 'all' && item.capaian_level !== levelFilter) return false;
+            if (levelFilter !== 'all' && normalizeCapaianLevel(item.capaian_level) !== levelFilter) return false;
             if (dimensiFilter !== 'all' && item.dimensi !== dimensiFilter) return false;
             if (!q) return true;
             return (
@@ -116,7 +134,7 @@ export default function RaporAnalysisTab({
         const q = searchQuery.trim().toLowerCase();
         return recommendations.filter((r) => {
             if (r.sumber_sheet !== sheet) return false;
-            if (levelFilter !== 'all' && r.capaian_level !== levelFilter) return false;
+            if (levelFilter !== 'all' && normalizeCapaianLevel(r.capaian_level) !== levelFilter) return false;
             if (!q) return true;
             return (
                 r.identifikasi_nama.toLowerCase().includes(q) ||
@@ -126,6 +144,34 @@ export default function RaporAnalysisTab({
             );
         });
     }, [recommendations, viewMode, levelFilter, searchQuery]);
+
+    const hasActiveRecFilter = levelFilter !== 'all' || searchQuery !== '';
+    const hasActiveIndicatorFilter = hasActiveRecFilter || dimensiFilter !== 'all';
+
+    const resetActiveFilters = () => {
+        setLevelFilter('all');
+        setDimensiFilter('all');
+        setSearchQuery('');
+    };
+
+    const renderEmptyFilterRow = (colSpan: number, message: string, showReset: boolean) => (
+        <tr>
+            <td colSpan={colSpan} className="border border-slate-300 px-4 py-8 text-center text-slate-500 dark:border-white/15">
+                <div className="flex flex-col items-center justify-center gap-2">
+                    <span>{message}</span>
+                    {showReset && (
+                        <button
+                            type="button"
+                            onClick={resetActiveFilters}
+                            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-700 shadow-sm transition hover:bg-slate-100 dark:border-white/15 dark:bg-white/10 dark:text-slate-200 dark:hover:bg-white/15"
+                        >
+                            Reset Filter
+                        </button>
+                    )}
+                </div>
+            </td>
+        </tr>
+    );
 
     const handleRunAiAnalysis = async () => {
         if (!canMutate) return;
@@ -439,28 +485,41 @@ export default function RaporAnalysisTab({
             >
                 <div className="mb-3.5 flex flex-col gap-2.5 rounded-2xl border border-slate-100 bg-slate-50/75 p-3 lg:flex-row lg:items-center lg:justify-between dark:border-white/10 dark:bg-white/[0.02]">
                     <div className="flex flex-wrap items-center gap-1.5">
-                        {(
-                            [
-                                { key: 'all', label: 'Semua Capaian', dot: 'bg-slate-400' },
-                                { key: 'kurang', label: 'Merah (Kurang)', dot: 'bg-rose-500' },
-                                { key: 'sedang', label: 'Kuning (Sedang)', dot: 'bg-amber-500' },
-                                { key: 'baik', label: 'Hijau (Baik)', dot: 'bg-emerald-500' },
-                            ] as const
-                        ).map((item) => (
-                            <button
-                                key={item.key}
-                                type="button"
-                                onClick={() => setLevelFilter(item.key)}
-                                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
-                                    levelFilter === item.key
-                                        ? 'bg-slate-900 text-white shadow-pill dark:bg-lime-400 dark:text-slate-950'
-                                        : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
-                                }`}
-                            >
-                                <span className={`h-1.5 w-1.5 rounded-full ${item.dot}`} />
-                                {item.label}
-                            </button>
-                        ))}
+                        {[
+                            { key: 'all' as const, label: 'Semua Capaian', dot: 'bg-slate-400' },
+                            ...CAPAIAN_LEVEL_ORDER.map((level) => ({
+                                key: level,
+                                label: CAPAIAN_META[level].filterLabel,
+                                dot: CAPAIAN_META[level].dotClass,
+                            })),
+                        ].map((item) => {
+                            const isActive = levelFilter === item.key;
+                            const count = levelCounts[item.key];
+                            return (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    onClick={() => setLevelFilter(item.key)}
+                                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-[11px] font-extrabold transition ${
+                                        isActive
+                                            ? 'bg-slate-900 text-white shadow-pill dark:bg-lime-400 dark:text-slate-950'
+                                            : 'border border-slate-200/80 bg-white text-slate-600 hover:bg-slate-100 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:bg-white/10'
+                                    }`}
+                                >
+                                    <span className={`h-1.5 w-1.5 rounded-full ${item.dot}`} />
+                                    <span>{item.label}</span>
+                                    <span
+                                        className={`sikas-num rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                                            isActive
+                                                ? 'bg-white/20 text-white dark:bg-slate-900/15 dark:text-slate-950'
+                                                : 'bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400'
+                                        }`}
+                                    >
+                                        {count}
+                                    </span>
+                                </button>
+                            );
+                        })}
 
                         {viewMode === 'indikator' && dimensions.length > 0 && (
                             <select
@@ -594,13 +653,12 @@ export default function RaporAnalysisTab({
                                         </tr>
                                     );
                                 })}
-                                {filteredIndicators.length === 0 && (
-                                    <tr>
-                                        <td colSpan={10} className="border border-slate-300 px-4 py-8 text-center text-slate-500 dark:border-white/15">
-                                            Tidak ada indikator yang sesuai dengan filter.
-                                        </td>
-                                    </tr>
-                                )}
+                                {filteredIndicators.length === 0 &&
+                                    renderEmptyFilterRow(
+                                        10,
+                                        'Tidak ada indikator yang sesuai dengan filter.',
+                                        hasActiveIndicatorFilter,
+                                    )}
                             </tbody>
                         </table>
                     </div>
@@ -682,7 +740,8 @@ export default function RaporAnalysisTab({
                                 {filteredRecommendations.map((rec) => {
                                     const hasCapaian = Boolean(rec.capaian_label) || rec.capaian_level !== 'tidak_tersedia';
                                     const capaianCellClass = getExcelCapaianCellClass(rec.capaian_level, hasCapaian);
-                                    const capaianText = rec.capaian_label || (hasCapaian ? CAPAIAN_META[rec.capaian_level].shortLabel : '');
+                                    const capaianMeta = CAPAIAN_META[rec.capaian_level] ?? CAPAIAN_META.tidak_tersedia;
+                                    const capaianText = rec.capaian_label || (hasCapaian ? capaianMeta.shortLabel : '');
                                     const cleanUrl = rec.tautan_referensi
                                         ? rec.tautan_referensi.replace(/\\+$/, '').trim()
                                         : '';
@@ -754,16 +813,12 @@ export default function RaporAnalysisTab({
                                         </tr>
                                     );
                                 })}
-                                {filteredRecommendations.length === 0 && (
-                                    <tr>
-                                        <td
-                                            colSpan={canMutate ? 11 : 10}
-                                            className="border border-slate-300 px-4 py-8 text-center text-slate-500 dark:border-white/15"
-                                        >
-                                            Tidak ada data rekomendasi untuk filter yang dipilih.
-                                        </td>
-                                    </tr>
-                                )}
+                                {filteredRecommendations.length === 0 &&
+                                    renderEmptyFilterRow(
+                                        canMutate ? 11 : 10,
+                                        'Tidak ada data rekomendasi untuk filter yang dipilih.',
+                                        hasActiveRecFilter,
+                                    )}
                             </tbody>
                         </table>
                     </div>

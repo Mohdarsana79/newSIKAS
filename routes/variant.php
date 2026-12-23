@@ -45,6 +45,7 @@ use App\Http\Controllers\RkasPergeseranController;
 use App\Http\Controllers\RkasPerubahanController;
 use App\Http\Controllers\RkasReviewController;
 use App\Http\Controllers\SekolahProfileController;
+use App\Http\Controllers\ShpController;
 use App\Http\Controllers\SkSuratController;
 use App\Http\Controllers\Sp2bController;
 use App\Http\Controllers\SpkController;
@@ -236,6 +237,8 @@ Route::delete('/arkas-tools/agent/token', [ArkasSettingController::class, 'revok
 Route::get('/arkas-tools/helper/download-exe', [ArkasSettingController::class, 'downloadHelperExe'])->name('arkas-tools.helper-download-exe');
 Route::post('/arkas-tools/helper/download-config', [ArkasSettingController::class, 'downloadHelperConfig'])->name('arkas-tools.helper-download-config');
 Route::post('/arkas-tools/helper/download-bundle', [ArkasSettingController::class, 'downloadHelperBundle'])->name('arkas-tools.helper-download-bundle');
+Route::post('/arkas-tools/helper/token', [ArkasSettingController::class, 'generateHelperToken'])->name('arkas-tools.helper-generate-token');
+Route::post('/arkas-tools/helper/token/reveal', [ArkasSettingController::class, 'revealHelperToken'])->name('arkas-tools.helper-reveal-token');
 Route::post('/arkas-tools/helper/pairing-code', [ArkasSettingController::class, 'generateHelperPairingCode'])->name('arkas-tools.helper-pairing-code');
 Route::delete('/arkas-tools/helper/token', [ArkasSettingController::class, 'revokeHelperToken'])->name('arkas-tools.helper-revoke');
 Route::post('/arkas-tools/ai-diagnose', [ArkasAiDiagnosticController::class, 'diagnoseSystem'])->name('arkas-tools.ai-diagnose');
@@ -445,6 +448,17 @@ Route::get('/surat-pesanan/{id}/custom/{template}/docx', [SuratPesananController
 Route::get('/api/surat-pesanan/tahun', [SuratPesananController::class, 'getTahunAnggaran'])->name('api.surat-pesanan.tahun');
 Route::get('/api/surat-pesanan/bku-available', [SuratPesananController::class, 'getAvailableBku'])->name('api.surat-pesanan.bku-available');
 Route::resource('surat-pesanan', SuratPesananController::class);
+
+// SHP (Surat Hasil Pemeriksaan) API & Routes
+Route::get('/api/shp/tahun', [ShpController::class, 'getTahunAnggaran'])->name('api.shp.tahun');
+Route::get('/api/shp/bku-available', [ShpController::class, 'getAvailableBku'])->name('api.shp.bku-available');
+Route::get('/api/shp/search', [ShpController::class, 'search'])->name('api.shp.search');
+Route::get('/shp/{id}/preview', [ShpController::class, 'previewPdf'])->name('shp.preview');
+Route::get('/shp/{id}/pdf', [ShpController::class, 'generatePdf'])->name('shp.pdf');
+Route::get('/shp/{id}/custom/{template}/preview', [ShpController::class, 'previewCustomPdf'])->whereNumber(['id', 'template'])->name('shp.custom.preview');
+Route::get('/shp/{id}/custom/{template}/pdf', [ShpController::class, 'generateCustomPdf'])->whereNumber(['id', 'template'])->name('shp.custom.pdf');
+Route::get('/shp/{id}/custom/{template}/docx', [ShpController::class, 'generateCustomDocx'])->whereNumber(['id', 'template'])->name('shp.custom.docx');
+Route::resource('shp', ShpController::class)->except(['create', 'edit', 'show']);
 
 // BAP (Berita Acara Pembayaran) API & Routes
 Route::get('/api/bap/tahun', [BapController::class, 'getTahunAnggaran'])->name('api.bap.tahun');

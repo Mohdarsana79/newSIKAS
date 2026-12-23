@@ -18,6 +18,7 @@ import TabRincianPencairan from '../Rkas/Partials/TabRincianPencairan';
 import MobileRkasSummaryView from '@/Components/Mobile/MobileRkasSummaryView';
 import RkasDateModal from '@/Components/Rkas/RkasDateModal';
 import usePermission from '@/Hooks/usePermission';
+import { resolveInitialTab } from '@/Utils/resolveInitialTab';
 
 interface SummaryProps extends Record<string, unknown> {
     anggaran: {
@@ -140,7 +141,9 @@ interface SummaryProps extends Record<string, unknown> {
 export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaBulananData, rekapData, perTahapData, lembarData, rincianData, grafikData }: PageProps<SummaryProps>) {
     const { canWrite: canWriteModule } = usePermission();
     const canWrite = canWriteModule('penganggaran');
-    const [activeTab, setActiveTab] = useState('Rka Tahapan');
+    const [activeTab, setActiveTab] = useState(() =>
+        resolveInitialTab(['Rka Tahapan', 'Rka Tahapan V.1', 'Rka Rekap', 'Lembar Kerja 221', 'Rka Bulanan', 'Rincian', 'Grafik', 'Rincian Pencairan', 'Alur Kas']),
+    );
     const [selectedMonth, setSelectedMonth] = useState('Januari');
     const [isLoading, setIsLoading] = useState(false);
     const [isDarkMode, setIsDarkMode] = useState(false);

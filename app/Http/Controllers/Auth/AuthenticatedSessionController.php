@@ -22,11 +22,18 @@ class AuthenticatedSessionController extends Controller
     /**
      * Display the login view.
      */
-    public function create(): Response
+    public function create(Request $request): Response
     {
+        $lockoutSeconds = max(
+            (int) session(LoginRequest::LOCKOUT_SESSION_KEY, 0),
+            LoginRequest::remainingLockoutSecondsForIp($request->ip()),
+        );
+
         return Inertia::render('Auth/Login', [
             'canResetPassword' => Route::has('password.request'),
             'status' => session('status'),
+            'lockoutSeconds' => $lockoutSeconds,
+            'lockoutMessage' => $lockoutSeconds > 0 ? LoginRequest::LOCKOUT_MESSAGE : null,
         ]);
     }
 

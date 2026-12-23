@@ -16,6 +16,10 @@ use Illuminate\Validation\ValidationException;
 
 class LoginRequest extends FormRequest
 {
+    public const LOCKOUT_MESSAGE = 'Batas kesalahan login maksimal 3 kali, tunggu selama 1 menit setelah itu coba lagi.';
+
+    public const LOCKOUT_SESSION_KEY = 'login_lockout_seconds';
+
     /**
      * Determine if the user is authorized to make this request.
      */
@@ -37,6 +41,37 @@ class LoginRequest extends FormRequest
         ];
     }
 
+    public static function maxFailedAttempts(): int
+    {
+        return max(1, (int) config('security.login.max_attempts', 3));
+    }
+
+    public static function lockoutDecaySeconds(): int
+    {
+        return max(1, (int) config('security.login.decay_seconds', 60));
+    }
+
+    public static function ipThrottleKeyFor(?string $ip): string
+    {
+        return 'login-failed-ip:'.($ip ?: 'unknown');
+    }
+
+    public static function ipLockoutKeyFor(?string $ip): string
+    {
+        return 'login-locked-ip:'.($ip ?: 'unknown');
+    }
+
+    public static function remainingLockoutSecondsForIp(?string $ip): int
+    {
+        $key = self::ipLockoutKeyFor($ip);
+
+        if (! RateLimiter::tooManyAttempts($key, 1)) {
+            return 0;
+        }
+
+        return max(0, RateLimiter::availableIn($key));
+    }
+
     /**
      * Attempt to authenticate the request's credentials.
      *
@@ -56,8 +91,6 @@ class LoginRequest extends FormRequest
             ->first();
 
         if (! $user) {
-            RateLimiter::hit($this->throttleKey());
-
             app(ActivityLogger::class)->logAuthEvent(
                 $this,
                 'login_failed',
@@ -68,14 +101,14 @@ class LoginRequest extends FormRequest
                 $identifier,
             );
 
+            $this->recordFailedAttempt();
+
             throw ValidationException::withMessages([
                 'username' => 'Username tidak terdaftar.',
             ]);
         }
 
         if (! Hash::check($this->password, $user->password)) {
-            RateLimiter::hit($this->throttleKey());
-
             app(ActivityLogger::class)->logAuthEvent(
                 $this,
                 'login_failed',
@@ -86,6 +119,8 @@ class LoginRequest extends FormRequest
                 $identifier,
             );
 
+            $this->recordFailedAttempt();
+
             throw ValidationException::withMessages([
                 'password' => 'Password salah.',
             ]);
@@ -93,6 +128,7 @@ class LoginRequest extends FormRequest
 
         Auth::login($user, $this->boolean('remember'));
         RateLimiter::clear($this->throttleKey());
+        RateLimiter::clear($this->ipThrottleKey());
     }
 
     /**
@@ -102,13 +138,86 @@ class LoginRequest extends FormRequest
      */
     public function ensureIsNotRateLimited(): void
     {
-        if (! RateLimiter::tooManyAttempts($this->throttleKey(), 5)) {
+        if (! $this->isLockedOut()) {
             return;
         }
 
+        $this->throwLockoutException();
+    }
+
+    /**
+     * Get the rate limiting throttle key for the request.
+     */
+    public function throttleKey(): string
+    {
+        return Str::transliterate(Str::lower(trim((string) $this->string('username'))).'|'.$this->ip());
+    }
+
+    public function ipThrottleKey(): string
+    {
+        return self::ipThrottleKeyFor($this->ip());
+    }
+
+    public function lockoutKey(): string
+    {
+        return 'login-locked:'.$this->throttleKey();
+    }
+
+    public function ipLockoutKey(): string
+    {
+        return self::ipLockoutKeyFor($this->ip());
+    }
+
+    protected function isLockedOut(): bool
+    {
+        $maxAttempts = self::maxFailedAttempts();
+
+        return RateLimiter::tooManyAttempts($this->lockoutKey(), 1)
+            || RateLimiter::tooManyAttempts($this->ipLockoutKey(), 1)
+            || RateLimiter::tooManyAttempts($this->throttleKey(), $maxAttempts)
+            || RateLimiter::tooManyAttempts($this->ipThrottleKey(), $maxAttempts);
+    }
+
+    /**
+     * Record a failed login attempt and immediately lock login on reaching the maximum limit.
+     *
+     * @throws ValidationException
+     */
+    protected function recordFailedAttempt(): void
+    {
+        $decay = self::lockoutDecaySeconds();
+        $maxAttempts = self::maxFailedAttempts();
+
+        RateLimiter::hit($this->throttleKey(), $decay);
+        RateLimiter::hit($this->ipThrottleKey(), $decay);
+
+        if (
+            RateLimiter::tooManyAttempts($this->throttleKey(), $maxAttempts)
+            || RateLimiter::tooManyAttempts($this->ipThrottleKey(), $maxAttempts)
+        ) {
+            RateLimiter::clear($this->throttleKey());
+            RateLimiter::clear($this->ipThrottleKey());
+            RateLimiter::hit($this->lockoutKey(), $decay);
+            RateLimiter::hit($this->ipLockoutKey(), $decay);
+
+            $this->throwLockoutException();
+        }
+    }
+
+    /**
+     * @throws ValidationException
+     */
+    protected function throwLockoutException(): never
+    {
         event(new Lockout($this));
 
-        $seconds = RateLimiter::availableIn($this->throttleKey());
+        $seconds = max(
+            1,
+            RateLimiter::availableIn($this->lockoutKey()),
+            RateLimiter::availableIn($this->ipLockoutKey()),
+            RateLimiter::availableIn($this->throttleKey()),
+            RateLimiter::availableIn($this->ipThrottleKey()),
+        );
 
         app(ActivityLogger::class)->logAuthEvent(
             $this,
@@ -120,19 +229,12 @@ class LoginRequest extends FormRequest
             trim((string) $this->username),
         );
 
-        throw ValidationException::withMessages([
-            'username' => trans('auth.throttle', [
-                'seconds' => $seconds,
-                'minutes' => ceil($seconds / 60),
-            ]),
-        ]);
-    }
+        if ($this->hasSession()) {
+            $this->session()->flash(self::LOCKOUT_SESSION_KEY, $seconds);
+        }
 
-    /**
-     * Get the rate limiting throttle key for the request.
-     */
-    public function throttleKey(): string
-    {
-        return Str::transliterate(Str::lower($this->string('username')).'|'.$this->ip());
+        throw ValidationException::withMessages([
+            'username' => self::LOCKOUT_MESSAGE,
+        ]);
     }
 }

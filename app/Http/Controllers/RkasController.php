@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Config\VariantConfig;
+use App\Http\Controllers\Concerns\HandlesDetailPembayaran;
 use App\Models\KodeKegiatan;
 use App\Models\Penganggaran;
 use App\Models\RefBarang;
@@ -15,6 +16,7 @@ use App\Services\ArkasEngineService;
 use App\Services\ArkasRkasSyncService;
 use App\Services\PenganggaranApprovalService;
 use App\Services\ReferensiKodeService;
+use App\Services\RkaRekapService;
 use App\Services\RkasPergeseranService;
 use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -28,6 +30,8 @@ use Symfony\Component\Process\Process;
 
 class RkasController extends Controller
 {
+    use HandlesDetailPembayaran;
+
     protected ?string $variant = 'reguler';
 
     protected ?string $Penganggaran = null;
@@ -410,55 +414,9 @@ class RkasController extends Controller
 
         $lembarData = $headerRows->merge($itemRows)->sortBy('sort_key')->values();
 
-        // 3. Rekap Data for "Rka Rekap" (Hierarchical Sums based on Kode Rekening)
-        // Define hierarchy levels to aggregate
-        $hierarchyDefinitions = [
-            '5' => 'BELANJA',
-            '5.1' => 'BELANJA OPERASI',
-            '5.1.02' => 'BELANJA BARANG DAN JASA',
-            '5.1.02.01' => 'BELANJA BARANG',
-            '5.1.02.02' => 'BELANJA JASA',
-            '5.1.02.03' => 'BELANJA PEMELIHARAAN',
-            '5.1.02.04' => 'BELANJA PERJALANAN DINAS',
-            '5.2' => 'BELANJA MODAL',
-            '5.2.02' => 'BELANJA MODAL PERALATAN DAN MESIN',
-            '5.2.04' => 'BELANJA MODAL JALAN, JARINGAN, DAN IRIGASI',
-            '5.2.05' => 'BELANJA MODAL ASET TETAP LAINNYA',
-        ];
-
-        $rekapData = [];
-        // Flatten all items to iterate efficiently
-        $allItems = $rkasData;
-
-        // Calculate Totals for each Hierarchy Key
-        foreach ($hierarchyNames as $prefix => $label) {
-            $sum = $allItems->filter(function ($item) use ($prefix) {
-                // Check if kode_rekening starts with prefix
-                return str_starts_with($item->rekeningBelanja->kode_rekening, $prefix);
-            })->sum(fn ($i) => $i->jumlah * $i->harga_satuan);
-
-            $rekapData[] = [
-                'kode_rekening' => $prefix,
-                'uraian' => $label,
-                'jumlah' => $sum,
-            ];
-        }
-
-        // Add Defisit row (Total Income - Total Expense)
-        $totalBelanja = collect($rekapData)->firstWhere('kode_rekening', '5')['jumlah'] ?? 0;
+        // 3. Rekap Data for "Rka Rekap" (Hierarchical Sums)
         $totalPendapatan = (float) $penganggaran->pagu_anggaran;
-        $defisit = $totalPendapatan - $totalBelanja;
-
-        $rekapData[] = [
-            'kode_rekening' => '',
-            'uraian' => 'JUMLAH BELANJA',
-            'jumlah' => $totalBelanja,
-        ];
-        $rekapData[] = [
-            'kode_rekening' => '',
-            'uraian' => 'DEFISIT',
-            'jumlah' => $defisit, // Should be 0 ideally
-        ];
+        $rekapData = app(RkaRekapService::class)->buildRekapData($rkasData, $totalPendapatan);
 
         // 4. Per Tahap Summary Data
         // Calculates Totals for Pendapatan, Belanja Operasi, Belanja Modal split by Tahap
@@ -589,7 +547,7 @@ class RkasController extends Controller
         ]);
     }
 
-    private function isArkasUraianMode(Request $request): bool
+    protected function isArkasUraianMode(Request $request): bool
     {
         return $request->query('uraian_mode') === 'arkas';
     }
@@ -1740,85 +1698,15 @@ class RkasController extends Controller
     {
         try {
             $penganggaran = ($this->Penganggaran)::findOrFail($penganggaranId);
-            $rkasData = ($this->Rkas)::with(['rekeningBelanja'])
+            $rkasData = ($this->Rkas)::with(['kodeKegiatan', 'rekeningBelanja'])
                 ->where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
                 ->get();
 
-            // 1. Hitung semua jumlah berdasarkan kode rekening
-            $belanjaTotal = 0;
-            $belanjaOperasi = 0;
-            $belanjaBarangJasa = 0;
-            $belanjaBarang = 0;
-            $belanjaJasa = 0;
-            $belanjaPemeliharaan = 0;
-            $belanjaPerjalanan = 0;
-            $belanjaModal = 0;
-            $belanjaModalPeralatan = 0;
-            $belanjaModalJalan = 0;
-            $belanjaModalAset = 0;
-
-            foreach ($rkasData as $item) {
-                if (! $item->rekeningBelanja) {
-                    continue;
-                }
-                $kode = $item->rekeningBelanja->kode_rekening;
-                $jumlah = $item->jumlah * $item->harga_satuan;
-
-                if (strpos($kode, '5') === 0) {
-                    $belanjaTotal += $jumlah;
-                }
-                if (strpos($kode, '5.1') === 0) {
-                    $belanjaOperasi += $jumlah;
-                }
-                if (strpos($kode, '5.1.02') === 0) {
-                    $belanjaBarangJasa += $jumlah;
-                }
-                if (strpos($kode, '5.1.02.01') === 0) {
-                    $belanjaBarang += $jumlah;
-                }
-                if (strpos($kode, '5.1.02.02') === 0) {
-                    $belanjaJasa += $jumlah;
-                }
-                if (strpos($kode, '5.1.02.03') === 0) {
-                    $belanjaPemeliharaan += $jumlah;
-                }
-                if (strpos($kode, '5.1.02.04') === 0) {
-                    $belanjaPerjalanan += $jumlah;
-                }
-                if (strpos($kode, '5.2') === 0) {
-                    $belanjaModal += $jumlah;
-                }
-                if (strpos($kode, '5.2.02') === 0) {
-                    $belanjaModalPeralatan += $jumlah;
-                }
-                if (strpos($kode, '5.2.04') === 0) {
-                    $belanjaModalJalan += $jumlah;
-                }
-                if (strpos($kode, '5.2.05') === 0) {
-                    $belanjaModalAset += $jumlah;
-                }
-            }
-
-            $totalPendapatan = $penganggaran ? $penganggaran->pagu_anggaran : 0;
-            $defisit = $totalPendapatan - $belanjaTotal;
-
-            $rekapData = [];
-            $rekapData[] = ['kode_rekening' => '', 'uraian' => 'JUMLAH PENDAPATAN', 'jumlah' => $totalPendapatan];
-            $rekapData[] = ['kode_rekening' => '5', 'uraian' => 'BELANJA', 'jumlah' => $belanjaTotal > 0 ? $belanjaTotal : '-'];
-            $rekapData[] = ['kode_rekening' => '5.1', 'uraian' => 'BELANJA OPERASI', 'jumlah' => $belanjaOperasi > 0 ? $belanjaOperasi : '-'];
-            $rekapData[] = ['kode_rekening' => '5.1.02', 'uraian' => 'BELANJA BARANG DAN JASA', 'jumlah' => $belanjaBarangJasa > 0 ? $belanjaBarangJasa : '-'];
-            $rekapData[] = ['kode_rekening' => '5.1.02.01', 'uraian' => 'BELANJA BARANG', 'jumlah' => $belanjaBarang > 0 ? $belanjaBarang : '-'];
-            $rekapData[] = ['kode_rekening' => '5.1.02.02', 'uraian' => 'BELANJA JASA', 'jumlah' => $belanjaJasa > 0 ? $belanjaJasa : '-'];
-            $rekapData[] = ['kode_rekening' => '5.1.02.03', 'uraian' => 'BELANJA PEMELIHARAAN', 'jumlah' => $belanjaPemeliharaan > 0 ? $belanjaPemeliharaan : '-'];
-            $rekapData[] = ['kode_rekening' => '5.1.02.04', 'uraian' => 'BELANJA PERJALANAN DINAS', 'jumlah' => $belanjaPerjalanan > 0 ? $belanjaPerjalanan : '-'];
-            $rekapData[] = ['kode_rekening' => '5.2', 'uraian' => 'BELANJA MODAL', 'jumlah' => $belanjaModal > 0 ? $belanjaModal : '-'];
-            $rekapData[] = ['kode_rekening' => '5.2.02', 'uraian' => 'BELANJA MODAL PERALATAN DAN MESIN', 'jumlah' => $belanjaModalPeralatan > 0 ? $belanjaModalPeralatan : '-'];
-            $rekapData[] = ['kode_rekening' => '5.2.04', 'uraian' => 'BELANJA MODAL JALAN, JARINGAN, DAN IRIGASI', 'jumlah' => $belanjaModalJalan > 0 ? $belanjaModalJalan : '-'];
-            $rekapData[] = ['kode_rekening' => '5.2.05', 'uraian' => 'BELANJA MODAL ASET TETAP LAINNYA', 'jumlah' => $belanjaModalAset > 0 ? $belanjaModalAset : '-'];
-            $rekapData[] = ['kode_rekening' => '', 'uraian' => 'JUMLAH BELANJA', 'jumlah' => $belanjaTotal];
-            $rekapData[] = ['kode_rekening' => '', 'uraian' => 'DEFISIT', 'jumlah' => $defisit];
-
-            return $rekapData;
+            return app(RkaRekapService::class)->buildRekapData(
+                $rkasData,
+                (float) ($penganggaran->pagu_anggaran ?? 0),
+                includePendapatanRow: true
+            );
         } catch (\Exception $e) {
             Log::error('Error getting rekap RKAS: '.$e->getMessage());
 
@@ -2680,6 +2568,11 @@ class RkasController extends Controller
         return response($html)
             ->header('Content-Type', 'application/vnd.ms-excel')
             ->header('Content-Disposition', 'attachment; filename="rincian_pencairan_tahap'.$tahap.$filename_bulan.'_'.$penganggaran->tahun_anggaran.'.xls"');
+    }
+
+    protected function isDetailPembayaranPerubahan(): bool
+    {
+        return false;
     }
 
     public function updateRincianPencairan(Request $request, $id)

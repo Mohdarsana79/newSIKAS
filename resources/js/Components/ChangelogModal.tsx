@@ -17,6 +17,7 @@ import {
     Globe,
     HardDrive,
     Image,
+    Landmark,
     Layers,
     LayoutGrid,
     Lock,
@@ -54,6 +55,74 @@ interface ChangelogEntry {
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     // Pembaruan Fitur (Terbaru di paling atas)
     {
+        id: 'sarpras-kir-inventaris',
+        kind: 'update',
+        tag: 'Sarpras & KIR',
+        title: 'Modul Sarpras, KIR & Usulan Kebutuhan Sekolah',
+        description:
+            'Modul baru dengan 5 tab Neo-Bento (Ringkasan, Ruangan & KIR, Inventaris Barang, Riwayat Mutasi, Usulan Kebutuhan), pencatatan hybrid Batch/Per-Unit, impor Excel Profil Dapodik idempoten, tarik barang BKU lintas varian, cetak KIR resmi format Permendagri (PDF/Excel), stiker QR Code offline & kartu pindai publik aman, pengaturan Pengurus Barang sekolah, kolom Foto khusus dengan modal preview, paginasi tabel, serta kirim usulan kebutuhan langsung ke PBD ARKAS.',
+        icon: Building2,
+        isNew: true,
+    },
+    {
+        id: 'arkas-autofill-helper-rkas-bku',
+        kind: 'update',
+        tag: 'ARKAS Helper',
+        title: 'SIKAS → ARKAS 4 Auto-Fill Helper (RKAS, BKU & Lapor Pajak)',
+        description:
+            'Aplikasi desktop portable (.exe) untuk pengisian otomatis form frontend ARKAS 4 (RKAS Awal/Perubahan/Pergeseran, BKU 3 langkah perorangan/toko/telepon/auto-NPWP, serta Lapor Pajak lintas bulan & multi-NTPN) tanpa menyentuh arkas.db dan tanpa menekan Simpan otomatis. Mendukung Kode Pairing 6 Digit + Windows DPAPI, Buat & Salin Token Helper (hash SHA-256 & terenkripsi), serta tampilan tabel yang rapi.',
+        icon: ArrowLeftRight,
+        isNew: true,
+    },
+    {
+        id: 'laporan-pbd-rkts-rkjm',
+        kind: 'update',
+        tag: 'PBD & ARKAS',
+        title: 'Laporan Resmi PBD, RKTS/RKT & RKJM (AI & Template Sistem)',
+        description:
+            'Penyusunan otomatis Laporan PBD, RKTS/RKT, dan RKJM menggunakan AI maupun template sistem bawaan dengan pairing otomatis dari file Excel Profil Sekolah Dapodik, pilihan cover interaktif berfont Arial Narrow, Daftar Isi formal 2 level (Romawi & Arab), tanggal pengesahan/TTD otomatis, serta ekspor PDF dan Word (.docx).',
+        icon: FileText,
+        isNew: true,
+    },
+    {
+        id: 'fitur-shp-hasil-pemeriksaan',
+        kind: 'update',
+        tag: 'Pelengkap',
+        title: 'Modul Surat Hasil Pemeriksaan (SHP)',
+        description:
+            'Penambahan menu baru Surat Hasil Pemeriksaan (SHP) di sidebar untuk menyusun dan mencetak PDF SHP resmi dengan format yang lebih rapi dan presisi.',
+        icon: FileCheck2,
+        isNew: true,
+    },
+    {
+        id: 'surat-pesanan-bap-multi-transaksi',
+        kind: 'update',
+        tag: 'Pelengkap',
+        title: 'Tambah Multi-Transaksi Belanja pada Surat Pesanan & BAP',
+        description:
+            'Pengguna kini dapat menggabungkan beberapa transaksi belanja yang memiliki nomor nota atau toko/penerima pembayaran yang sama ke dalam satu dokumen Surat Pesanan maupun Berita Acara Pembayaran (BAP), selaras dengan fitur pada BAST.',
+        icon: Layers,
+        isNew: true,
+    },
+    {
+        id: 'detail-pembayaran-rincian-pencairan',
+        kind: 'update',
+        tag: 'Penganggaran',
+        title: 'Halaman Detail Pembayaran Rincian Pencairan',
+        description:
+            'Penambahan tombol Detail Pembayaran pada Tab Rincian Pencairan (RKAS Awal, RKAS Perubahan, & SiLPA lintas varian) dilengkapi 4 kartu KPI, grafik Tren Bulanan, Donut Komposisi Pajak & Sebaran Bank, Peringkat Top 10 Penerima, tabel penerima ber-avatar dengan tombol salin nomor rekening 1-klik, modal rincian per rekening, filter Tahap & Bulan, serta ekspor PDF dan Excel (.xlsx).',
+        icon: Landmark,
+    },
+    {
+        id: 'bap-foto-dokumentasi-tanpa-batas',
+        kind: 'update',
+        tag: 'BAP',
+        title: 'Unggah Foto Dokumentasi BAP Tanpa Batas (> 4 Foto)',
+        description:
+            'Penghapusan batas maksimal 4 foto pada Berita Acara Pembayaran (BAP). Pengguna kini bebas mengunggah lebih dari 4 foto dokumentasi dengan paginasi otomatis 4 foto (2×2) per halaman pada cetak PDF serta dukungan tag dinamis foto dokumentasi pada template Word (.docx).',
+        icon: Image,
+    },
+    {
         id: 'multi-provider-ai',
         kind: 'update',
         tag: 'AI & Profil',
@@ -61,7 +130,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Kini Anda dapat memilih penyedia AI antara DeepSeek, Google Gemini (menggunakan Gemini API Key yang sama dengan Suara TTS), atau 9router / AI Lokal (Ollama, LM Studio, dan endpoint OpenAI-compatible) pada Pengaturan Profil—lengkap dengan provider cadangan (fallback), pewarisan otomatis konfigurasi Bendahara, serta tombol Uji Model langsung.',
         icon: Sparkles,
-        isNew: true,
     },
     {
         id: 'keamanan-sistem',
@@ -71,7 +139,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Peningkatan sistem keamanan dari serangan dan pencegahan AI robot.',
         icon: ShieldCheck,
-        isNew: true,
     },
     {
         id: 'penerbitan-cek-tabungan',
@@ -81,7 +148,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Penambahan tombol & modal Penerbitan Cek opsional per tahun anggaran di halaman Rekapitulasi lintas 5 varian dengan input multi-card (Mutasi Debit & Mutasi Kredit) yang otomatis tercatat ke BKP Bank, BKP Umum, perhitungan saldo berjalan, serta ekspor PDF, Excel, dan Word.',
         icon: Wallet,
-        isNew: true,
     },
     {
         id: 'tambah-kegiatan-2-bku',
@@ -91,7 +157,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Penambahan tombol "+ Tambah Kegiatan" pada BKU untuk mencatat lebih dari satu kegiatan belanja dalam Nomor Nota yang sama, lengkap dengan mode edit terpadu, perhitungan pajak terintegrasi per kegiatan, serta pencegahan duplikasi kombinasi Nota + Kegiatan + Rekening.',
         icon: Wallet,
-        isNew: true,
     },
     {
         id: 'sppd-dan-kwitansi-perjis',
@@ -374,6 +439,82 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
     },
     // Perbaikan & Optimasi (Terbaru di paling atas)
     {
+        id: 'fix-pbd-cover-toc-docx-pengesahan',
+        kind: 'fix',
+        tag: 'PBD & ARKAS',
+        title: 'Perbaikan Cover, Daftar Isi, Tanggal Pengesahan & Word (.docx) Laporan PBD',
+        description:
+            'Memperbaiki cover PDF full-bleed & klasik agar simetris dalam margin A4 tanpa tertimpa header, merapikan Daftar Isi formal 2 level lengkap dengan dot leader dan nomor halaman, memperbaiki validitas XML ekspor Word (.docx), mengisi otomatis tanggal pengesahan/TTD/Berita Acara, serta memperbaiki error 422 saat AI membuat draf Lembar Kerja ARKAS.',
+        icon: FileText,
+        isNew: true,
+    },
+    {
+        id: 'fix-login-throttle-429',
+        kind: 'fix',
+        tag: 'Keamanan',
+        title: 'Pesan Batas Kesalahan Login 429 yang Lebih Jelas',
+        description:
+            'Ketika pengguna salah memasukkan username/password sebanyak 3 kali atau terkena HTTP 429, sistem kini menampilkan pesan berbahasa Indonesia yang jelas untuk menunggu selama 1 menit sebelum mencoba kembali.',
+        icon: Lock,
+        isNew: true,
+    },
+    {
+        id: 'fix-sarpras-pg-bku-foto-pagination',
+        kind: 'fix',
+        tag: 'Sarpras & KIR',
+        title: 'Perbaikan PostgreSQL, Foto Barang, Pengurus Barang & Paginasi Sarpras',
+        description:
+            'Memperbaiki error 500 kolom ref_ptks saat membuka halaman Sarpras, memperbaiki error PostgreSQL FOR UPDATE pada tarik barang BKU, menyajikan foto langsung melalui route Laravel (tanpa bergantung symlink public/storage) dengan kolom Foto & modal preview, menghapus SweetAlert2 menjadi toast/modal Neo-Bento native, serta menambahkan paginasi dengan dropdown baris per halaman yang rapi.',
+        icon: Wrench,
+        isNew: true,
+    },
+    {
+        id: 'fix-arkas-helper-token-copy',
+        kind: 'fix',
+        tag: 'ARKAS Helper',
+        title: 'Penggantian Unduh ZIP ke Buat & Salin Token Helper Terenkripsi',
+        description:
+            'Menghapus tombol unduh paket .zip pada tab Auto-Fill RKAS & BKU dan menggantinya dengan fitur Buat Token Helper. Token disimpan sebagai hash SHA-256 (untuk verifikasi aman) dan salinan terenkripsi APP_KEY agar pengguna berwenang dapat menampilkan dan menyalin token kapan saja.',
+        icon: ShieldCheck,
+        isNew: true,
+    },
+    {
+        id: 'fix-detail-pembayaran-tahap-2',
+        kind: 'fix',
+        tag: 'Penganggaran',
+        title: 'Perbaikan Tampilan Nama & Rekening Tahap 2 pada Detail Pembayaran',
+        description:
+            'Menyempurnakan resolusi penerima pada RKAS Perubahan Tahap 2 agar item yang identitas penerimanya tersimpan di RKAS Murni atau bulan lain dalam grup yang sama otomatis tampil akurat tanpa mencampur penerima berbeda maupun menggandakan potongan pajak.',
+        icon: CheckCircle2,
+    },
+    {
+        id: 'fix-sp2b-saldo-akhir-pajak',
+        kind: 'fix',
+        tag: 'Pelaporan',
+        title: 'Perbaikan Perhitungan Saldo Akhir Dana Murni SP2B (Pajak)',
+        description:
+            'Memisahkan perhitungan saldo dana murni SP2B dari saldo kas fisik BKP sehingga pajak yang belum atau sudah dibayar tidak lagi terbaca sebagai sisa saldo pajak pada saldo akhir laporan SP2B.',
+        icon: Receipt,
+    },
+    {
+        id: 'fix-modal-preview-pdf-csp',
+        kind: 'fix',
+        tag: 'Cetak & Keamanan',
+        title: 'Perbaikan Modal Preview PDF Terblokir (CSP Same-Origin)',
+        description:
+            'Menyesuaikan kebijakan Content Security Policy (frame-ancestors & object-src khusus PDF same-origin) sehingga seluruh modal preview dokumen PDF di aplikasi kembali tampil normal tanpa error pemblokiran browser.',
+        icon: Printer,
+    },
+    {
+        id: 'fix-blank-putih-login-ziggy',
+        kind: 'fix',
+        tag: 'Sistem',
+        title: 'Perbaikan Layar Blank Putih Setelah Login / Logout',
+        description:
+            'Menyinkronkan sesi tamu dan sesi terautentikasi agar daftar route otomatis diperbarui saat login maupun logout tanpa memicu layar blank putih, sekaligus menjaga modal Informasi Rilis tetap tampil normal.',
+        icon: ShieldCheck,
+    },
+    {
         id: 'fix-keamanan-2fa-otp-sanitasi',
         kind: 'fix',
         tag: 'Keamanan',
@@ -381,7 +522,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Kode keamanan login 2FA kini disimpan aman dalam bentuk hash satu arah dengan pembatasan percobaan gagal (anti brute-force), penguatan OTP reset kata sandi (hash token, batas salah 5x, dan kebijakan kata sandi kuat), sanitasi XSS laporan AI RKAS & unggahan logo SVG Kop Surat, proteksi Zip Slip & allowlist biner restore backup, penjagaan injeksi konfigurasi .env, serta isolasi varian pada ekspor PDF Audit BKU.',
         icon: Lock,
-        isNew: true,
     },
     {
         id: 'fix-ai-model-tidak-tersedia',
@@ -391,7 +531,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Mengganti pesan error teknis HTTP 503/404 menjadi panduan berbahasa Indonesia yang jelas ketika model AI sudah tidak tersedia atau tidak ditemukan, lengkap dengan pintasan menuju Pengaturan AI dari Copilot Drawer.',
         icon: AlertCircle,
-        isNew: true,
     },
     {
         id: 'fix-bast',
@@ -401,7 +540,6 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         description:
             'Menambahkan opsi "Kosongkan hari, tanggal, bulan, & tahun (tulis tangan)" dan "Kosongkan kolom tanda tangan / TTD (tulis tangan)" pada cetak BAST lintas 5 varian (selaras ke Template Word kustom), serta kolom NIP/Identitas Pihak Kedua otomatis dari Kepala Sekolah.',
         icon: FileCheck2,
-        isNew: true,
     },
     {
         id: 'fix-backup-database-rsv',
@@ -578,7 +716,7 @@ function ChangelogBentoCard({ entry }: { entry: ChangelogEntry }) {
 
 export default function ChangelogModal() {
     const { flash, systemUpdate } = usePage<PageProps<{ flash?: { show_changelog?: boolean } }>>().props;
-    const currentVersion = systemUpdate?.currentVersion || '2026.37';
+    const currentVersion = systemUpdate?.currentVersion || '2026.38';
     const [isOpen, setIsOpen] = useState(false);
     const [activeTab, setActiveTab] = useState<ChangelogTab>('all');
     const [searchQuery, setSearchQuery] = useState('');
@@ -752,7 +890,7 @@ export default function ChangelogModal() {
                                 type="text"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Cari fitur (mis. SPPD, Dana Lainnya, RSV, BOSDA, PBD)..."
+                                placeholder="Cari fitur (mis. Sarpras, KIR, ARKAS Helper, SHP, PBD, Token)..."
                                 className="min-h-[42px] w-full rounded-xl border border-slate-200/90 bg-slate-50/90 py-1.5 pl-9 pr-9 text-xs font-semibold text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:ring-brand-500/30 sm:min-h-[38px] dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:placeholder:text-slate-500 dark:focus:border-lime-400/60 dark:focus:ring-lime-400/20"
                             />
                             {searchQuery && (

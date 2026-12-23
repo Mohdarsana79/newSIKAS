@@ -2,34 +2,19 @@
 
 namespace App\Models;
 
+use App\Config\VariantConfig;
+use App\Models\Traits\HasBapBehavior;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class Bap extends Model
 {
-    use HasFactory;
+    use HasBapBehavior, HasFactory;
 
     protected $guarded = ['id'];
 
-    protected $casts = [
-        'foto_dokumentasi' => 'array',
-        'tampilkan_foto_pdf' => 'boolean',
-        'custom_variables' => 'array',
-        'nominal' => 'float',
-    ];
-
-    public function sekolah()
+    protected function bapVariantKey(): string
     {
-        return $this->belongsTo(SekolahProfile::class, 'sekolah_id');
-    }
-
-    public function penganggaran()
-    {
-        return $this->belongsTo(Penganggaran::class, 'penganggaran_id');
-    }
-
-    public function bukuKasUmum()
-    {
-        return $this->belongsTo(BukuKasUmum::class, 'buku_kas_umum_id');
+        return VariantConfig::REGULER;
     }
 }

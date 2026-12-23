@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class SekolahProfile extends Model
 {
@@ -37,6 +38,12 @@ class SekolahProfile extends Model
         'kop_jenis',
         'website_sync_url',
         'website_sync_token',
+        'pengurus_barang_ptk_id',
+        'pengurus_barang_nama',
+        'pengurus_barang_nip',
+        'pengurus_barang_jenis_id',
+        'pengurus_barang_jabatan',
+        'pengurus_barang_sk',
     ];
 
     /**
@@ -116,5 +123,10 @@ class SekolahProfile extends Model
         $docs = $this->kop_dokumen;
 
         return is_array($docs) && ! empty($docs[$docKey]);
+    }
+
+    public function pengurusBarangPtk(): BelongsTo
+    {
+        return $this->belongsTo(RefPtk::class, 'pengurus_barang_ptk_id');
     }
 }

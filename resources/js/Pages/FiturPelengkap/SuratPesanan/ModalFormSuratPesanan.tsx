@@ -7,8 +7,11 @@ import {
     CalendarDays,
     FileText,
     Layers,
+    Plus,
+    Receipt,
     ScrollText,
     Sparkles,
+    Trash2,
     User,
     X,
 } from 'lucide-react';
@@ -31,15 +34,21 @@ import { BAST_SELECT_CLASS_NAMES, SelectOption } from '../Bast/bastModalTheme';
 
 interface BkuAvailableOption {
     id: number | string;
+    nomor_nota?: string | null;
+    toko_penerima?: string | null;
     tanggal: string;
+    tahap?: '' | 'Tahap 1' | 'Tahap 2' | string;
     uraian: string;
     nominal: number;
+    penganggaran_id?: number | string | null;
+    tahun_anggaran?: string | number | null;
     pihak_kesatu_nama?: string;
     pihak_kesatu_nip?: string | null;
     pihak_kesatu_instansi?: string;
     pihak_kesatu_alamat?: string;
     pihak_kedua_nama_perusahaan?: string;
     pihak_kedua_alamat?: string;
+    [key: string]: unknown;
 }
 
 export interface SuratPesananEditData {
@@ -49,6 +58,14 @@ export interface SuratPesananEditData {
     silpa_buku_kas_umum_id?: number | string | null;
     kinerja_silpa_buku_kas_umum_id?: number | string | null;
     bosda_buku_kas_umum_id?: number | string | null;
+    bku_ids?: Array<number | string>;
+    bku_items?: Array<BkuAvailableOption>;
+    nomor_nota_list?: string[];
+    nomor_nota_display?: string | null;
+    bku_count?: number;
+    total_nominal?: number;
+    tahun_anggaran_id?: number | string | null;
+    tahun_anggaran?: string | null;
     nomor_sp?: string | null;
     tanggal_sp_raw?: string | null;
     tanggal?: string | null;
@@ -114,6 +131,44 @@ function normalizeInitialDate(
     return '';
 }
 
+function normalizeNota(value: unknown): string {
+    const raw = value != null ? String(value).trim() : '';
+    return raw !== '' && raw !== '-' ? raw.toLowerCase() : '';
+}
+
+function normalizeToko(value: unknown): string {
+    const raw = value != null ? String(value).trim().replace(/\s+/g, ' ') : '';
+    return raw !== '' && raw !== '-' ? raw.toLowerCase() : '';
+}
+
+function resolveBkuTahap(item: BkuAvailableOption | null | undefined): '' | 'Tahap 1' | 'Tahap 2' {
+    if (item?.tahap === 'Tahap 1' || item?.tahap === 'Tahap 2') {
+        return item.tahap;
+    }
+    const rawDate = typeof item?.tanggal === 'string' ? item.tanggal.trim() : '';
+    const match = /^\d{4}-(\d{2})-\d{2}/.exec(rawDate);
+    if (!match) return '';
+    const month = Number(match[1]);
+    if (month >= 1 && month <= 6) return 'Tahap 1';
+    if (month >= 7 && month <= 12) return 'Tahap 2';
+    return '';
+}
+
+function matchesBkuFilter(
+    item: BkuAvailableOption | null | undefined,
+    tahun: string,
+    tahap: string,
+): boolean {
+    if (!item) return false;
+    if (tahun && String(item.tahun_anggaran ?? '') !== String(tahun)) {
+        return false;
+    }
+    if ((tahap === 'Tahap 1' || tahap === 'Tahap 2') && resolveBkuTahap(item) !== tahap) {
+        return false;
+    }
+    return true;
+}
+
 export default function ModalFormSuratPesanan({
     show,
     onClose,
@@ -126,6 +181,8 @@ export default function ModalFormSuratPesanan({
 }: ModalFormSuratPesananProps) {
     const vroute = useVariantRoute();
     const [bkuOptions, setBkuOptions] = useState<BkuAvailableOption[]>([]);
+    const [knownBkuById, setKnownBkuById] = useState<Record<string, BkuAvailableOption>>({});
+    const [selectedBkuIds, setSelectedBkuIds] = useState<string[]>(['']);
     const [loadingBku, setLoadingBku] = useState(false);
     const [processing, setProcessing] = useState(false);
     const [modalTahun, setModalTahun] = useState('');
@@ -147,7 +204,6 @@ export default function ModalFormSuratPesanan({
     }, [tahun, years]);
 
     const [data, setData] = useState({
-        bku_id: '',
         nomor_sp: '',
         tanggal_sp: '',
         pihak_kesatu_nama: '',
@@ -177,8 +233,32 @@ export default function ModalFormSuratPesanan({
                 editData.kinerja_buku_kas_umum_id ||
                 editData.buku_kas_umum_id;
 
+            const initialBkuIds: string[] =
+                Array.isArray(editData.bku_ids) && editData.bku_ids.length > 0
+                    ? editData.bku_ids.map((id) => String(id))
+                    : bkuFk
+                      ? [String(bkuFk)]
+                      : [''];
+
+            setSelectedBkuIds(initialBkuIds);
+            if (Array.isArray(editData.bku_items) && editData.bku_items.length > 0) {
+                setKnownBkuById((prev) => {
+                    const next = { ...prev };
+                    editData.bku_items?.forEach((item) => {
+                        next[String(item.id)] = {
+                            ...item,
+                            penganggaran_id: item.penganggaran_id ?? editData.tahun_anggaran_id ?? null,
+                            tahun_anggaran: item.tahun_anggaran ?? editData.tahun_anggaran ?? '',
+                        };
+                    });
+                    return next;
+                });
+            }
+
+            setModalTahun(editData.tahun_anggaran ? String(editData.tahun_anggaran) : '');
+            setModalTahap('');
+
             setData({
-                bku_id: bkuFk ? String(bkuFk) : '',
                 nomor_sp: editData.nomor_sp || '',
                 tanggal_sp: normalizeInitialDate(editData),
                 pihak_kesatu_nama: editData.pihak_kesatu_nama || '',
@@ -205,8 +285,8 @@ export default function ModalFormSuratPesanan({
             setCustomVariables(initialCustom);
         } else {
             const tahunLabel = resolvedTahunAnggaran || String(new Date().getFullYear());
+            setSelectedBkuIds(['']);
             setData({
-                bku_id: '',
                 nomor_sp: '',
                 tanggal_sp: '',
                 pihak_kesatu_nama: '',
@@ -237,19 +317,33 @@ export default function ModalFormSuratPesanan({
     const bkuAvailableUrl = vroute('api.surat-pesanan.bku-available');
 
     useEffect(() => {
-        if (!show || editData) return;
+        if (!show) return;
 
         const controller = new AbortController();
         setLoadingBku(true);
+        setBkuOptions([]);
 
         axios
             .get<{ success: boolean; data: BkuAvailableOption[] }>(bkuAvailableUrl, {
-                params: { tahun: modalTahun, tahap: modalTahap },
+                params: {
+                    tahun: modalTahun,
+                    tahap: modalTahap,
+                    surat_pesanan_id: editData?.id || undefined,
+                },
                 signal: controller.signal,
             })
             .then((res) => {
-                if (res.data.success) {
-                    setBkuOptions(res.data.data);
+                if (controller.signal.aborted) return;
+                if (res.data?.success) {
+                    const rows = Array.isArray(res.data.data) ? res.data.data : [];
+                    setBkuOptions(rows);
+                    setKnownBkuById((prev) => {
+                        const next = { ...prev };
+                        rows.forEach((row) => {
+                            next[String(row.id)] = row;
+                        });
+                        return next;
+                    });
                 }
             })
             .catch((error: unknown) => {
@@ -264,7 +358,7 @@ export default function ModalFormSuratPesanan({
             });
 
         return () => controller.abort();
-    }, [show, editData, modalTahun, modalTahap, bkuAvailableUrl]);
+    }, [show, editData?.id, modalTahun, modalTahap, bkuAvailableUrl]);
 
     const tahunOptions = useMemo<SelectOption[]>(() => {
         const base: SelectOption[] = [
@@ -282,52 +376,209 @@ export default function ModalFormSuratPesanan({
         return base;
     }, [years, modalTahun]);
 
-    const handleBkuChange = (id: string | number) => {
-        const selected = bkuOptions.find((b) => String(b.id) === String(id));
-        if (selected) {
-            setData((prev) => ({
-                ...prev,
-                bku_id: id.toString(),
-                tanggal_sp: normalizeInitialDate({ tanggal: selected.tanggal }),
-                pihak_kesatu_nama: selected.pihak_kesatu_nama || '',
-                pihak_kesatu_nip: selected.pihak_kesatu_nip ?? '',
-                pihak_kesatu_instansi: selected.pihak_kesatu_instansi || '',
-                pihak_kesatu_alamat: selected.pihak_kesatu_alamat || '',
-                pihak_kedua_nama_perusahaan: selected.pihak_kedua_nama_perusahaan || '',
-                pihak_kedua_alamat: selected.pihak_kedua_alamat || '',
-            }));
-        } else {
-            setData((prev) => ({ ...prev, bku_id: id.toString() }));
+    const pruneSelectedByFilter = (nextTahun: string, nextTahap: string) => {
+        setSelectedBkuIds((prev) => {
+            const kept = prev.filter((id) => {
+                const cleanId = id.trim();
+                if (!cleanId) return false;
+                const item = knownBkuById[cleanId];
+                return item ? matchesBkuFilter(item, nextTahun, nextTahap) : true;
+            });
+            return kept.length > 0 ? kept : [''];
+        });
+    };
+
+    const handleTahunChange = (nextTahun: string) => {
+        setModalTahun(nextTahun);
+        pruneSelectedByFilter(nextTahun, modalTahap);
+    };
+
+    const handleTahapChange = (nextTahap: string) => {
+        setModalTahap(nextTahap);
+        pruneSelectedByFilter(modalTahun, nextTahap);
+    };
+
+    const validSelectedIds = useMemo(
+        () => selectedBkuIds.map((id) => id.trim()).filter((id) => id !== ''),
+        [selectedBkuIds],
+    );
+
+    const selectedBkuItems = useMemo(
+        () => validSelectedIds.map((id) => knownBkuById[id]).filter(Boolean),
+        [validSelectedIds, knownBkuById],
+    );
+
+    const anchorBku = selectedBkuItems[0] ?? null;
+    const anchorNotaRaw = normalizeNota(anchorBku?.nomor_nota);
+    const anchorTokoRaw = normalizeToko(
+        anchorBku?.toko_penerima || anchorBku?.pihak_kedua_nama_perusahaan,
+    );
+
+    const unselectedMatchCounts = useMemo(() => {
+        if (!anchorNotaRaw && !anchorTokoRaw) {
+            return { sameNota: 0, sameTokoOnly: 0 };
         }
+        const selectedSet = new Set(validSelectedIds);
+        let sameNota = 0;
+        let sameTokoOnly = 0;
+
+        bkuOptions.forEach((opt) => {
+            if (!matchesBkuFilter(opt, modalTahun, modalTahap)) return;
+            if (selectedSet.has(String(opt.id))) return;
+            if (
+                anchorBku?.penganggaran_id &&
+                opt.penganggaran_id &&
+                opt.penganggaran_id !== anchorBku.penganggaran_id
+            ) {
+                return;
+            }
+            const isSameNota = Boolean(
+                anchorNotaRaw && normalizeNota(opt.nomor_nota) === anchorNotaRaw,
+            );
+            const isSameToko = Boolean(
+                anchorTokoRaw &&
+                    normalizeToko(opt.toko_penerima || opt.pihak_kedua_nama_perusahaan) ===
+                        anchorTokoRaw,
+            );
+            if (isSameNota) sameNota += 1;
+            else if (isSameToko) sameTokoOnly += 1;
+        });
+
+        return { sameNota, sameTokoOnly };
+    }, [anchorNotaRaw, anchorTokoRaw, anchorBku, bkuOptions, validSelectedIds, modalTahun, modalTahap]);
+
+    const selectedSummary = useMemo(() => {
+        const uniqueNotes: string[] = [];
+        let totalNominal = 0;
+
+        selectedBkuItems.forEach((item) => {
+            totalNominal += Number(item.nominal || 0);
+            const nota =
+                item.nomor_nota && item.nomor_nota !== '-' ? String(item.nomor_nota).trim() : '';
+            if (nota && !uniqueNotes.includes(nota)) {
+                uniqueNotes.push(nota);
+            }
+        });
+
+        return {
+            count: validSelectedIds.length,
+            uniqueNotes,
+            totalNominal,
+        };
+    }, [selectedBkuItems, validSelectedIds]);
+
+    const buildRowOptions = (rowIndex: number) => {
+        const currentId = selectedBkuIds[rowIndex] || '';
+        const otherSelectedIds = new Set(
+            selectedBkuIds.filter((id, idx) => idx !== rowIndex && id.trim() !== ''),
+        );
+        const otherItems = Array.from(otherSelectedIds)
+            .map((id) => knownBkuById[id])
+            .filter(Boolean);
+        const yearConstraintId = otherItems[0]?.penganggaran_id ?? null;
+
+        const mergedPool = bkuOptions.filter((opt) => matchesBkuFilter(opt, modalTahun, modalTahap));
+        if (
+            currentId &&
+            knownBkuById[currentId] &&
+            matchesBkuFilter(knownBkuById[currentId], modalTahun, modalTahap) &&
+            !mergedPool.some((o) => String(o.id) === currentId)
+        ) {
+            mergedPool.unshift(knownBkuById[currentId]);
+        }
+
+        const enriched = mergedPool
+            .filter((opt) => {
+                if (otherSelectedIds.has(String(opt.id))) return false;
+                if (yearConstraintId && opt.penganggaran_id && opt.penganggaran_id !== yearConstraintId) {
+                    return false;
+                }
+                return true;
+            })
+            .map((opt) => {
+                const nota = normalizeNota(opt.nomor_nota);
+                const tokoDisplay = opt.toko_penerima || opt.pihak_kedua_nama_perusahaan || '-';
+                const tokoNorm = normalizeToko(tokoDisplay);
+                const isSameNota = Boolean(anchorNotaRaw && nota && nota === anchorNotaRaw);
+                const isSameToko = Boolean(anchorTokoRaw && tokoNorm && tokoNorm === anchorTokoRaw);
+                const matchRank =
+                    isSameNota && isSameToko ? 3 : isSameNota ? 2 : isSameToko ? 1 : 0;
+
+                return {
+                    ...opt,
+                    nomor_nota: opt.nomor_nota || '-',
+                    toko_penerima: tokoDisplay,
+                    nominal_formatted: 'Rp ' + Number(opt.nominal || 0).toLocaleString('id-ID'),
+                    _isSameNota: isSameNota,
+                    _isSameToko: isSameToko,
+                    _matchRank: matchRank,
+                };
+            });
+
+        if (anchorNotaRaw || anchorTokoRaw) {
+            enriched.sort((a, b) => b._matchRank - a._matchRank);
+        }
+
+        return enriched;
+    };
+
+    const handleRowBkuChange = (rowIndex: number, id: string | number) => {
+        const nextId = String(id);
+        setSelectedBkuIds((prev) => prev.map((val, idx) => (idx === rowIndex ? nextId : val)));
+
+        if (!editData && rowIndex === 0) {
+            const selected =
+                knownBkuById[nextId] || bkuOptions.find((b) => String(b.id) === nextId);
+            if (selected) {
+                setData((prev) => ({
+                    ...prev,
+                    tanggal_sp: normalizeInitialDate({ tanggal: selected.tanggal }),
+                    pihak_kesatu_nama: selected.pihak_kesatu_nama || '',
+                    pihak_kesatu_nip: selected.pihak_kesatu_nip ?? '',
+                    pihak_kesatu_instansi: selected.pihak_kesatu_instansi || '',
+                    pihak_kesatu_alamat: selected.pihak_kesatu_alamat || '',
+                    pihak_kedua_nama_perusahaan:
+                        selected.pihak_kedua_nama_perusahaan ||
+                        (selected.toko_penerima !== '-' ? selected.toko_penerima : '') ||
+                        '',
+                    pihak_kedua_alamat: selected.pihak_kedua_alamat || '',
+                }));
+            }
+        }
+    };
+
+    const handleAddBkuRow = () => {
+        setSelectedBkuIds((prev) => [...prev, '']);
+    };
+
+    const handleRemoveBkuRow = (rowIndex: number) => {
+        setSelectedBkuIds((prev) => {
+            if (prev.length <= 1) return prev;
+            return prev.filter((_, idx) => idx !== rowIndex);
+        });
     };
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (validSelectedIds.length === 0) return;
+
         setProcessing(true);
         try {
-            const storeUrl = vroute('surat-pesanan.store');
-            const bkuFk = storeUrl.includes('bosda')
-                ? 'bosda_buku_kas_umum_id'
-                : storeUrl.includes('kinerja-silpa')
-                  ? 'kinerja_silpa_buku_kas_umum_id'
-                  : storeUrl.includes('silpa')
-                    ? 'silpa_buku_kas_umum_id'
-                    : storeUrl.includes('kinerja')
-                      ? 'kinerja_buku_kas_umum_id'
-                      : 'buku_kas_umum_id';
-
             const payload = {
                 ...data,
-                [bkuFk]: data.bku_id,
+                bku_ids: validSelectedIds.map((id) => Number(id)),
                 custom_variables: customVariables,
             };
 
             const res = editData
                 ? await axios.put<{ success: boolean; message?: string }>(
-                      vroute('surat-pesanan.update', { id: editData.id }),
+                      vroute('surat-pesanan.update', editData.id),
                       payload,
                   )
-                : await axios.post<{ success: boolean; message?: string }>(storeUrl, payload);
+                : await axios.post<{ success: boolean; message?: string }>(
+                      vroute('surat-pesanan.store'),
+                      payload,
+                  );
 
             if (res.data.success) {
                 window.dispatchEvent(
@@ -429,77 +680,218 @@ export default function ModalFormSuratPesanan({
 
                 <form onSubmit={handleSubmit} className="relative flex min-h-0 flex-1 flex-col">
                     <div className="sikas-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5 pb-8">
-                        {/* Transaksi BKU (hanya saat Tambah Baru) */}
-                        {!isEditing && (
-                            <div className={SECTION_CLASS}>
-                                <div className="mb-3.5 flex items-center gap-2">
+                        {/* Transaksi BKU (Mode Tambah & Edit) */}
+                        <div className={SECTION_CLASS}>
+                            <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
                                     <Layers className="h-3.5 w-3.5 text-sky" />
                                     <p className={SECTION_TITLE_CLASS}>Transaksi BKU</p>
                                 </div>
+                                {selectedSummary.count > 1 && (
+                                    <StatusBadge tone="violet" dot={false}>
+                                        {selectedSummary.count} Transaksi Digabung
+                                    </StatusBadge>
+                                )}
+                            </div>
 
-                                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                                    <div>
-                                        <InputLabel htmlFor="sp-tahun" value="Tahun Anggaran" className="mb-1.5" />
-                                        <Select<SelectOption, false>
-                                            inputId="sp-tahun"
-                                            unstyled
-                                            isSearchable
-                                            isClearable={false}
-                                            menuPlacement="bottom"
-                                            options={tahunOptions}
-                                            value={
-                                                tahunOptions.find((opt) => opt.value === String(modalTahun)) ?? null
-                                            }
-                                            onChange={(opt) => setModalTahun(opt ? opt.value : '')}
-                                            classNames={BAST_SELECT_CLASS_NAMES}
-                                        />
-                                    </div>
-                                    <div>
-                                        <InputLabel htmlFor="sp-tahap" value="Tahap" className="mb-1.5" />
-                                        <Select<SelectOption, false>
-                                            inputId="sp-tahap"
-                                            unstyled
-                                            isSearchable={false}
-                                            isClearable={false}
-                                            menuPlacement="bottom"
-                                            options={TAHAP_OPTIONS}
-                                            value={TAHAP_OPTIONS.find((opt) => opt.value === modalTahap) ?? null}
-                                            onChange={(opt) => setModalTahap(opt ? opt.value : '')}
-                                            classNames={BAST_SELECT_CLASS_NAMES}
-                                        />
-                                    </div>
-                                </div>
-
-                                <div className="mt-4">
-                                    <InputLabel className="mb-1.5">
-                                        Pilih Transaksi (BKU) <span className="text-rose-500">*</span>
-                                    </InputLabel>
-                                    <SearchableSelect
-                                        value={data.bku_id}
-                                        onChange={handleBkuChange}
-                                        options={bkuOptions.map((b) => ({
-                                            ...b,
-                                            nominal_formatted: 'Rp ' + b.nominal.toLocaleString('id-ID'),
-                                        }))}
-                                        searchFields={['tanggal', 'uraian', 'nominal_formatted']}
-                                        displayColumns={[
-                                            { header: 'Tanggal', field: 'tanggal', width: 'w-24 flex-none' },
-                                            { header: 'Anggaran', field: 'nominal_formatted', width: 'w-32 flex-none' },
-                                            { header: 'Uraian BKU', field: 'uraian', width: 'flex-1' },
-                                        ]}
-                                        labelRenderer={(opt) =>
-                                            `${opt.tanggal} - ${opt.nominal_formatted} - ${opt.uraian}`
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                <div>
+                                    <InputLabel htmlFor="sp-tahun" value="Tahun Anggaran" className="mb-1.5" />
+                                    <Select<SelectOption, false>
+                                        inputId="sp-tahun"
+                                        unstyled
+                                        isSearchable
+                                        isClearable={false}
+                                        menuPlacement="bottom"
+                                        options={tahunOptions}
+                                        value={
+                                            tahunOptions.find((opt) => opt.value === String(modalTahun)) ?? null
                                         }
-                                        placeholder="-- Cari Transaksi --"
+                                        onChange={(opt) => handleTahunChange(opt ? opt.value : '')}
+                                        classNames={BAST_SELECT_CLASS_NAMES}
                                     />
-                                    {loadingBku && (
-                                        <p className="mt-1.5 text-[10.5px] font-semibold text-slate-400 dark:text-slate-500">
-                                            Memuat transaksi BKU...
-                                        </p>
-                                    )}
+                                </div>
+                                <div>
+                                    <InputLabel htmlFor="sp-tahap" value="Tahap" className="mb-1.5" />
+                                    <Select<SelectOption, false>
+                                        inputId="sp-tahap"
+                                        unstyled
+                                        isSearchable={false}
+                                        isClearable={false}
+                                        menuPlacement="bottom"
+                                        options={TAHAP_OPTIONS}
+                                        value={TAHAP_OPTIONS.find((opt) => opt.value === modalTahap) ?? null}
+                                        onChange={(opt) => handleTahapChange(opt ? opt.value : '')}
+                                        classNames={BAST_SELECT_CLASS_NAMES}
+                                    />
                                 </div>
                             </div>
-                        )}
+
+                            <div className="mt-4 space-y-3">
+                                {selectedBkuIds.map((selectedId, rowIndex) => {
+                                    const rowOptions = buildRowOptions(rowIndex);
+                                    return (
+                                        <div
+                                            key={`sp-bku-row-${rowIndex}`}
+                                            className="rounded-2xl border border-slate-200/80 bg-white/80 p-3 dark:border-white/10 dark:bg-white/[0.03]"
+                                        >
+                                            <div className="mb-1.5 flex items-center justify-between gap-2">
+                                                <InputLabel className="!mb-0">
+                                                    {rowIndex === 0
+                                                        ? 'Transaksi BKU #1 (Utama)'
+                                                        : `Transaksi BKU #${rowIndex + 1} (Tambahan)`}{' '}
+                                                    <span className="text-rose-500">*</span>
+                                                </InputLabel>
+                                                {selectedBkuIds.length > 1 && (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleRemoveBkuRow(rowIndex)}
+                                                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                                                        title="Hapus transaksi ini dari Surat Pesanan"
+                                                    >
+                                                        <Trash2 className="h-3.5 w-3.5" />
+                                                        Hapus
+                                                    </button>
+                                                )}
+                                            </div>
+
+                                            <SearchableSelect
+                                                value={selectedId}
+                                                onChange={(val) => handleRowBkuChange(rowIndex, val)}
+                                                options={rowOptions}
+                                                searchFields={[
+                                                    'nomor_nota',
+                                                    'toko_penerima',
+                                                    'tanggal',
+                                                    'uraian',
+                                                    'nominal_formatted',
+                                                ]}
+                                                displayColumns={[
+                                                    {
+                                                        header: 'No. Nota',
+                                                        field: 'nomor_nota',
+                                                        width: 'w-36 flex-none',
+                                                        render: (opt) => (
+                                                            <div className="flex flex-wrap items-center gap-1">
+                                                                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
+                                                                    {opt.nomor_nota || '-'}
+                                                                </span>
+                                                                {rowIndex > 0 && opt._isSameNota && (
+                                                                    <span className="rounded-full bg-lime-100 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700 dark:bg-lime-400/20 dark:text-lime-300">
+                                                                        Nota Sama
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ),
+                                                    },
+                                                    {
+                                                        header: 'Toko / Penerima',
+                                                        field: 'toko_penerima',
+                                                        width: 'w-40 flex-none',
+                                                        render: (opt) => (
+                                                            <div className="flex flex-wrap items-center gap-1">
+                                                                <span
+                                                                    className="truncate text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                                                    title={opt.toko_penerima || '-'}
+                                                                >
+                                                                    {opt.toko_penerima || '-'}
+                                                                </span>
+                                                                {rowIndex > 0 && opt._isSameToko && (
+                                                                    <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-700 dark:bg-sky-400/20 dark:text-sky-300">
+                                                                        Toko Sama
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ),
+                                                    },
+                                                    { header: 'Tanggal', field: 'tanggal', width: 'w-24 flex-none' },
+                                                    {
+                                                        header: 'Anggaran',
+                                                        field: 'nominal_formatted',
+                                                        width: 'w-28 flex-none',
+                                                    },
+                                                    { header: 'Uraian BKU', field: 'uraian', width: 'flex-1' },
+                                                ]}
+                                                rowClassName={(opt) => {
+                                                    if (rowIndex === 0) return '';
+                                                    if (opt._isSameNota) {
+                                                        return 'bg-lime-50/40 dark:bg-lime-400/[0.04]';
+                                                    }
+                                                    if (opt._isSameToko) {
+                                                        return 'bg-sky-50/45 dark:bg-sky-400/[0.04]';
+                                                    }
+                                                    return '';
+                                                }}
+                                                labelRenderer={(opt) =>
+                                                    `[${opt.nomor_nota || '-'}] ${
+                                                        opt.toko_penerima && opt.toko_penerima !== '-'
+                                                            ? `${opt.toko_penerima} • `
+                                                            : ''
+                                                    }${opt.tanggal} - ${opt.nominal_formatted} - ${opt.uraian}`
+                                                }
+                                                placeholder="-- Cari No. Nota / Toko / Transaksi BKU --"
+                                            />
+                                        </div>
+                                    );
+                                })}
+
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                    <button
+                                        type="button"
+                                        onClick={handleAddBkuRow}
+                                        className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-brand-300 bg-brand-50/70 px-3.5 py-2 text-[11.5px] font-extrabold text-brand-700 transition hover:border-brand-400 hover:bg-brand-100/80 dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-300 dark:hover:bg-brand-500/20"
+                                    >
+                                        <Plus className="h-3.5 w-3.5" />
+                                        Tambah Transaksi BKU
+                                    </button>
+
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        {unselectedMatchCounts.sameNota > 0 && anchorBku && (
+                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-lime-100/80 px-2.5 py-1 text-[10.5px] font-bold text-emerald-800 dark:bg-lime-400/15 dark:text-lime-300">
+                                                <Receipt className="h-3 w-3" />
+                                                {unselectedMatchCounts.sameNota} belanja lain dengan No. Nota{' '}
+                                                {anchorBku.nomor_nota}
+                                            </span>
+                                        )}
+                                        {unselectedMatchCounts.sameTokoOnly > 0 && anchorBku && (
+                                            <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100/80 px-2.5 py-1 text-[10.5px] font-bold text-sky-800 dark:bg-sky-400/15 dark:text-sky-300">
+                                                <Building2 className="h-3 w-3" />
+                                                {unselectedMatchCounts.sameTokoOnly} belanja lain dari{' '}
+                                                {anchorBku.toko_penerima || anchorBku.pihak_kedua_nama_perusahaan}
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+
+                                {loadingBku && (
+                                    <p className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500">
+                                        Memuat transaksi BKU...
+                                    </p>
+                                )}
+
+                                {selectedSummary.count > 0 && (
+                                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/70 bg-white/90 px-3.5 py-2.5 text-[11px] dark:border-white/10 dark:bg-white/[0.04]">
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className="font-bold text-slate-600 dark:text-slate-300">
+                                                Terpilih: {selectedSummary.count} BKU
+                                            </span>
+                                            <span className="text-slate-300 dark:text-slate-600">•</span>
+                                            <span className="font-semibold text-slate-500 dark:text-slate-400">
+                                                No. Nota:{' '}
+                                                <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                                                    {selectedSummary.uniqueNotes.length > 0
+                                                        ? selectedSummary.uniqueNotes.join(', ')
+                                                        : '-'}
+                                                </span>
+                                            </span>
+                                        </div>
+                                        <span className="text-sikas-num font-extrabold text-slate-900 dark:text-white">
+                                            Total: Rp {selectedSummary.totalNominal.toLocaleString('id-ID')}
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
 
                         {/* Identitas Surat Pesanan */}
                         <div className={SECTION_CLASS}>
@@ -847,7 +1239,7 @@ export default function ModalFormSuratPesanan({
                         <SecondaryButton type="button" onClick={onClose} disabled={processing}>
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton type="submit" disabled={processing || (!isEditing && !data.bku_id)}>
+                        <PrimaryButton type="submit" disabled={processing || validSelectedIds.length === 0}>
                             {processing ? 'Menyimpan...' : 'Simpan Surat Pesanan'}
                         </PrimaryButton>
                     </div>

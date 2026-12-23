@@ -59,6 +59,7 @@ export const KOP_PELENGKAP_DOCS: KopDocOptionItem[] = [
     { key: 'pelengkap_tanda_terima', label: 'Tanda Terima', desc: 'Tanda terima honor/kegiatan satuan & Download Semua' },
     { key: 'pelengkap_bast', label: 'BAST (Berita Acara Serah Terima)', desc: 'Dokumen serah terima barang/jasa pengadaan' },
     { key: 'pelengkap_surat_pesanan', label: 'Surat Pesanan (SP)', desc: 'Surat pesanan barang/jasa ke penyedia' },
+    { key: 'pelengkap_shp', label: 'SHP (Surat Hasil Pemeriksaan)', desc: 'Surat hasil pemeriksaan barang/jasa hasil pekerjaan' },
     { key: 'pelengkap_bap', label: 'BAP (Berita Acara Pembayaran)', desc: 'Berita acara pembayaran & lampiran foto dokumentasi' },
     { key: 'pelengkap_spk', label: 'SPK (Surat Perintah Kerja)', desc: 'Surat perintah kerja pengadaan barang/jasa ke penyedia' },
     { key: 'pelengkap_sppd', label: 'SPPD (Surat Perintah Perjalanan Dinas)', desc: 'Formulir SPPD halaman 1 & lembar visum perjalanan dinas' },

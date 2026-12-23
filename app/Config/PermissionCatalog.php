@@ -71,6 +71,13 @@ class PermissionCatalog
                 'description' => 'Perencanaan Berbasis Data dari Rapor Pendidikan, penyusunan RKJP/RKT, dan Lembar Kerja ARKAS.',
                 'supports_write' => true,
             ],
+            [
+                'key' => 'sarpras',
+                'label' => 'Sarpras & KIR',
+                'group' => 'Menu Utama',
+                'description' => 'Master ruangan, inventaris barang hybrid, Kartu Inventaris Ruangan (KIR), mutasi, stiker QR, dan usulan kebutuhan sarpras.',
+                'supports_write' => true,
+            ],
 
             // Data Master
             [
@@ -129,6 +136,13 @@ class PermissionCatalog
                 'label' => 'Surat Pesanan',
                 'group' => 'Fitur Pelengkap',
                 'description' => 'Pembuatan dan cetak surat pesanan barang/jasa.',
+                'supports_write' => true,
+            ],
+            [
+                'key' => 'shp',
+                'label' => 'SHP (Surat Hasil Pemeriksaan)',
+                'group' => 'Fitur Pelengkap',
+                'description' => 'Pembuatan Surat Hasil Pemeriksaan barang/jasa hasil pekerjaan dan cetak PDF/Word.',
                 'supports_write' => true,
             ],
             [
@@ -402,6 +416,8 @@ class PermissionCatalog
             'license.',
             'api.notifications.',
             'api.ai.copilot.',
+            'sarpras.label.show',
+            'sarpras.label.foto',
         ] as $publicPrefix) {
             if ($normalizedName === rtrim($publicPrefix, '.') || str_starts_with($normalizedName, $publicPrefix)) {
                 return null;
@@ -445,6 +461,9 @@ class PermissionCatalog
             'arkas-tools.helper-download-exe',
             'arkas-tools.helper-download-config',
             'arkas-tools.helper-download-bundle',
+            'arkas-tools.helper-generate-token',
+            'arkas-tools.helper-reveal-token',
+            'arkas-tools.helper-pairing-code',
             'arkas-tools.helper-revoke',
         ], true)) {
             return ['module' => 'path_arkas', 'level' => self::LEVEL_WRITE];
@@ -502,6 +521,7 @@ class PermissionCatalog
             'referensi-kode' => 'referensi_kode',
             'pbd-arkas' => 'pbd_arkas',
             'api.pbd-arkas' => 'pbd_arkas',
+            'sarpras' => 'sarpras',
             'sekolah-profile' => 'sekolah_profile',
             'kode-kegiatan' => 'kode_kegiatan',
             'rekening-belanja' => 'rekening_belanja',
@@ -520,6 +540,8 @@ class PermissionCatalog
             'api.bast' => 'bast',
             'surat-pesanan' => 'surat_pesanan',
             'api.surat-pesanan' => 'surat_pesanan',
+            'shp' => 'shp',
+            'api.shp' => 'shp',
             'bap' => 'bap',
             'api.bap' => 'bap',
             'spk' => 'spk',

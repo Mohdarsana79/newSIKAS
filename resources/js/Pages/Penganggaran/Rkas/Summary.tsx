@@ -13,6 +13,7 @@ import MobileRkasSummaryView from '@/Components/Mobile/MobileRkasSummaryView';
 import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 import RkasDateModal from '@/Components/Rkas/RkasDateModal';
 import { getDisplayUraian } from '@/Utils/rkasUraian';
+import { resolveInitialTab } from '@/Utils/resolveInitialTab';
 import usePermission from '@/Hooks/usePermission';
 import { ArrowLeftRight } from 'lucide-react';
 
@@ -146,7 +147,9 @@ interface SummaryProps extends Record<string, unknown> {
 export default function Summary({ auth, anggaran, groupedData, tahapanData, rkaBulananData, rekapData, perTahapData, lembarData, rincianData, grafikData, routePrefix = '', kwitansiMap }: PageProps<SummaryProps>) {
     const { canWrite: canWriteModule } = usePermission();
     const canWrite = canWriteModule('penganggaran');
-    const [activeTab, setActiveTab] = useState('Rka Tahapan');
+    const [activeTab, setActiveTab] = useState(() =>
+        resolveInitialTab(['Rka Tahapan', 'Rka Tahapan V.1', 'Rka Rekap', 'Lembar Kerja 221', 'Rka Bulanan', 'Rincian', 'Grafik', 'Rincian Pencairan', 'Alur Kas']),
+    );
     const [selectedMonth, setSelectedMonth] = useState('Januari');
     const [isLoading, setIsLoading] = useState(false);
     const [isDarkMode, setIsDarkMode] = useState(false);

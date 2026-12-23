@@ -324,8 +324,10 @@ class AiLlmService
                 return [
                     'success' => true,
                     'message' => $choice,
-                    'content' => $choice['content'] ?? '',
-                    'reasoning_content' => $choice['reasoning_content'] ?? null,
+                    'content' => $this->normalizeMessageContent($choice['content'] ?? ''),
+                    'reasoning_content' => isset($choice['reasoning_content'])
+                        ? $this->normalizeReasoningContent($choice['reasoning_content'])
+                        : null,
                     'tool_calls' => $choice['tool_calls'] ?? [],
                     'finish_reason' => $choiceData['finish_reason'] ?? null,
                     'usage' => $data['usage'] ?? [],
@@ -453,6 +455,73 @@ class AiLlmService
         }
 
         return $trimmed;
+    }
+
+    /**
+     * Normalize OpenAI-compatible message.content (string or content-block array) to plain text.
+     */
+    protected function normalizeMessageContent(mixed $rawContent): string
+    {
+        if (is_string($rawContent)) {
+            return $rawContent;
+        }
+
+        if (! is_array($rawContent)) {
+            return '';
+        }
+
+        $chunks = [];
+        foreach ($rawContent as $part) {
+            if (is_string($part)) {
+                $chunks[] = $part;
+
+                continue;
+            }
+            if (! is_array($part)) {
+                continue;
+            }
+            $type = strtolower(trim((string) ($part['type'] ?? 'text')));
+            if ($type === 'thinking' || $type === 'reasoning') {
+                continue;
+            }
+            if (is_string($part['text'] ?? null)) {
+                $chunks[] = $part['text'];
+            } elseif (is_string($part['content'] ?? null)) {
+                $chunks[] = $part['content'];
+            }
+        }
+
+        return implode('', $chunks);
+    }
+
+    /**
+     * Normalize reasoning_content (string or array of thinking blocks) to plain text.
+     */
+    protected function normalizeReasoningContent(mixed $rawReasoning): ?string
+    {
+        if (is_string($rawReasoning)) {
+            return $rawReasoning;
+        }
+
+        if (! is_array($rawReasoning)) {
+            return null;
+        }
+
+        $chunks = [];
+        foreach ($rawReasoning as $part) {
+            if (is_string($part)) {
+                $chunks[] = $part;
+            } elseif (is_array($part)) {
+                $text = $part['text'] ?? $part['thinking'] ?? $part['content'] ?? null;
+                if (is_string($text)) {
+                    $chunks[] = $text;
+                }
+            }
+        }
+
+        $joined = implode('', $chunks);
+
+        return $joined !== '' ? $joined : null;
     }
 
     protected function isRetryableStatus(int $statusCode): bool

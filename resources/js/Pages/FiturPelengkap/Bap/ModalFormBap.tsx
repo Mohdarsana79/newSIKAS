@@ -10,6 +10,8 @@ import {
     FileText,
     Image as ImageIcon,
     Layers,
+    Plus,
+    Receipt,
     Sparkles,
     Trash2,
     UploadCloud,
@@ -49,9 +51,14 @@ interface NewFotoUpload {
 
 interface BkuAvailableOption {
     id: number | string;
+    nomor_nota?: string | null;
+    toko_penerima?: string | null;
     tanggal: string;
+    tahap?: '' | 'Tahap 1' | 'Tahap 2' | string;
     uraian: string;
     nominal: number;
+    penganggaran_id?: number | string | null;
+    tahun_anggaran?: string | number | null;
     jenis_nip_kepala_sekolah?: string;
     prefill?: {
         tanggal_bap?: string;
@@ -72,6 +79,7 @@ interface BkuAvailableOption {
         nama_kegiatan?: string;
         nominal?: number;
     };
+    [key: string]: unknown;
 }
 
 export interface BapEditData {
@@ -81,6 +89,14 @@ export interface BapEditData {
     silpa_buku_kas_umum_id?: number | string | null;
     kinerja_silpa_buku_kas_umum_id?: number | string | null;
     bosda_buku_kas_umum_id?: number | string | null;
+    bku_ids?: Array<number | string>;
+    bku_items?: Array<BkuAvailableOption>;
+    nomor_nota_list?: string[];
+    nomor_nota_display?: string | null;
+    bku_count?: number;
+    total_nominal?: number;
+    tahun_anggaran_id?: number | string | null;
+    tahun_anggaran?: string | null;
     nomor_bap?: string | null;
     tanggal_bap_raw?: string | null;
     tanggal?: string | null;
@@ -117,7 +133,6 @@ interface ModalFormBapProps {
     activeCustomTemplate?: SpjCustomTemplate | null;
 }
 
-const MAX_FOTOS = 4;
 const MAX_FOTO_BYTES = 4 * 1024 * 1024;
 const ALLOWED_FOTO_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
 
@@ -157,6 +172,128 @@ function formatRupiahDisplay(val: string | number): string {
     return 'Rp ' + num.toLocaleString('id-ID', { maximumFractionDigits: 0 });
 }
 
+function normalizeNota(value: unknown): string {
+    const raw = value != null ? String(value).trim() : '';
+    return raw !== '' && raw !== '-' ? raw.toLowerCase() : '';
+}
+
+function normalizeToko(value: unknown): string {
+    const raw = value != null ? String(value).trim().replace(/\s+/g, ' ') : '';
+    return raw !== '' && raw !== '-' ? raw.toLowerCase() : '';
+}
+
+function resolveBkuTahap(item: BkuAvailableOption | null | undefined): '' | 'Tahap 1' | 'Tahap 2' {
+    if (item?.tahap === 'Tahap 1' || item?.tahap === 'Tahap 2') {
+        return item.tahap;
+    }
+    const rawDate = typeof item?.tanggal === 'string' ? item.tanggal.trim() : '';
+    const match = /^\d{4}-(\d{2})-\d{2}/.exec(rawDate);
+    if (!match) return '';
+    const month = Number(match[1]);
+    if (month >= 1 && month <= 6) return 'Tahap 1';
+    if (month >= 7 && month <= 12) return 'Tahap 2';
+    return '';
+}
+
+function matchesBkuFilter(
+    item: BkuAvailableOption | null | undefined,
+    tahun: string,
+    tahap: string,
+): boolean {
+    if (!item) return false;
+    if (tahun && String(item.tahun_anggaran ?? '') !== String(tahun)) {
+        return false;
+    }
+    if ((tahap === 'Tahap 1' || tahap === 'Tahap 2') && resolveBkuTahap(item) !== tahap) {
+        return false;
+    }
+    return true;
+}
+
+function combineBkuUraian(items: BkuAvailableOption[]): string {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    items.forEach((item) => {
+        const text = String(item.prefill?.uraian_pekerjaan || item.uraian || '').trim();
+        if (text && text !== '-' && !seen.has(text)) {
+            seen.add(text);
+            result.push(text);
+        }
+    });
+    return result.join(', ');
+}
+
+function sumBkuNominal(items: BkuAvailableOption[]): number {
+    return items.reduce((sum, item) => {
+        const val = item.prefill?.nominal != null ? Number(item.prefill.nominal) : Number(item.nominal || 0);
+        return sum + (Number.isFinite(val) ? val : 0);
+    }, 0);
+}
+
+interface BapPhotoCardProps {
+    imageUrl: string;
+    badgeLabel: string;
+    isNew?: boolean;
+    caption: string;
+    slotNumber: number;
+    removeTitle: string;
+    onCaptionChange: (value: string) => void;
+    onRemove: () => void;
+}
+
+function BapPhotoCard({
+    imageUrl,
+    badgeLabel,
+    isNew = false,
+    caption,
+    slotNumber,
+    removeTitle,
+    onCaptionChange,
+    onRemove,
+}: BapPhotoCardProps) {
+    return (
+        <div
+            className={cn(
+                'flex flex-col gap-2 rounded-2xl border bg-white p-2.5 shadow-sm dark:bg-slate-900/60',
+                isNew
+                    ? 'border-dashed border-brand-300 dark:border-brand-400/40'
+                    : 'border-slate-200 dark:border-white/10',
+            )}
+        >
+            <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100 dark:bg-black/30">
+                <img
+                    src={imageUrl}
+                    alt={caption || `Dokumentasi ${slotNumber}`}
+                    className="h-full w-full object-cover"
+                />
+                <span
+                    className={cn(
+                        'absolute left-2 top-2 rounded-md px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white',
+                        isNew ? 'bg-brand-600' : 'bg-slate-900/75',
+                    )}
+                >
+                    {badgeLabel}
+                </span>
+                <button
+                    type="button"
+                    onClick={onRemove}
+                    className="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-rose-600/90 text-white shadow transition hover:bg-rose-700"
+                    title={removeTitle}
+                >
+                    <Trash2 className="h-3.5 w-3.5" />
+                </button>
+            </div>
+            <TextInput
+                type="text"
+                placeholder={`Keterangan Foto ${slotNumber} (opsional)`}
+                value={caption}
+                onChange={(e) => onCaptionChange(e.target.value)}
+                className="!py-1.5 !text-[11px]"
+            />
+        </div>
+    );
+}
+
 export default function ModalFormBap({
     show,
     onClose,
@@ -169,11 +306,15 @@ export default function ModalFormBap({
 }: ModalFormBapProps) {
     const vroute = useVariantRoute();
     const [bkuOptions, setBkuOptions] = useState<BkuAvailableOption[]>([]);
+    const [knownBkuById, setKnownBkuById] = useState<Record<string, BkuAvailableOption>>({});
+    const [selectedBkuIds, setSelectedBkuIds] = useState<string[]>(['']);
     const [loadingBku, setLoadingBku] = useState(false);
 
     const resolvedTahunAnggaran = useMemo(() => {
         if (!tahun) return '';
-        const matched = years.find((y) => String(y.id) === String(tahun));
+        const matched = years.find(
+            (y) => String(y.id) === String(tahun) || String(y.tahun_anggaran) === String(tahun),
+        );
         return matched ? String(matched.tahun_anggaran) : String(tahun);
     }, [tahun, years]);
 
@@ -181,9 +322,10 @@ export default function ModalFormBap({
     const [modalTahap, setModalTahap] = useState<string>('');
     const [processing, setProcessing] = useState(false);
     const [idLabelKs, setIdLabelKs] = useState<string>('NIP');
+    const [nominalManuallyEdited, setNominalManuallyEdited] = useState(false);
+    const [uraianManuallyEdited, setUraianManuallyEdited] = useState(false);
 
     const [data, setData] = useState({
-        bku_id: '',
         nomor_bap: '',
         tanggal_bap: '',
         pihak_pertama_nama: '',
@@ -227,7 +369,7 @@ export default function ModalFormBap({
             return;
         }
         if (editData) {
-            const bkuId =
+            const bkuFk =
                 editData.buku_kas_umum_id ||
                 editData.kinerja_buku_kas_umum_id ||
                 editData.silpa_buku_kas_umum_id ||
@@ -235,9 +377,48 @@ export default function ModalFormBap({
                 editData.bosda_buku_kas_umum_id ||
                 '';
 
+            const initialBkuIds: string[] =
+                Array.isArray(editData.bku_ids) && editData.bku_ids.length > 0
+                    ? editData.bku_ids.map((id) => String(id))
+                    : bkuFk
+                      ? [String(bkuFk)]
+                      : [''];
+
+            setSelectedBkuIds(initialBkuIds);
+            const initialItems: BkuAvailableOption[] = Array.isArray(editData.bku_items)
+                ? editData.bku_items.map((item) => ({
+                      ...item,
+                      penganggaran_id: item.penganggaran_id ?? editData.tahun_anggaran_id ?? null,
+                      tahun_anggaran: item.tahun_anggaran ?? editData.tahun_anggaran ?? '',
+                  }))
+                : [];
+            if (initialItems.length > 0) {
+                setKnownBkuById((prev) => {
+                    const next = { ...prev };
+                    initialItems.forEach((item) => {
+                        next[String(item.id)] = item;
+                    });
+                    return next;
+                });
+            }
+
+            const initialSum = Math.round(sumBkuNominal(initialItems));
+            const editNominal = editData.nominal != null ? Math.round(Number(editData.nominal)) : 0;
+            const initialCombinedUraian = combineBkuUraian(initialItems);
+            const editUraian = (editData.uraian_pekerjaan || '').trim();
+
+            setNominalManuallyEdited(
+                initialItems.length > 0 && editData.nominal != null && editNominal !== initialSum,
+            );
+            setUraianManuallyEdited(
+                initialItems.length > 0 && editUraian !== '' && editUraian !== initialCombinedUraian,
+            );
+
+            setModalTahun(editData.tahun_anggaran ? String(editData.tahun_anggaran) : '');
+            setModalTahap('');
+
             setIdLabelKs(editData.jenis_nip_kepala_sekolah || 'NIP');
             setData({
-                bku_id: String(bkuId),
                 nomor_bap: editData.nomor_bap || '',
                 tanggal_bap: normalizeInitialDate(editData.tanggal_bap_raw, editData.tanggal),
                 pihak_pertama_nama: editData.pihak_pertama_nama || '',
@@ -270,8 +451,10 @@ export default function ModalFormBap({
             setCustomVariables(initialCustom);
         } else {
             setIdLabelKs('NIP');
+            setSelectedBkuIds(['']);
+            setNominalManuallyEdited(false);
+            setUraianManuallyEdited(false);
             setData({
-                bku_id: '',
                 nomor_bap: '',
                 tanggal_bap: '',
                 pihak_pertama_nama: '',
@@ -315,19 +498,33 @@ export default function ModalFormBap({
     const bkuAvailableUrl = vroute('api.bap.bku-available');
 
     useEffect(() => {
-        if (!show || editData) return;
+        if (!show) return;
 
         const controller = new AbortController();
         setLoadingBku(true);
+        setBkuOptions([]);
 
         axios
             .get<{ success: boolean; data: BkuAvailableOption[] }>(bkuAvailableUrl, {
-                params: { tahun: modalTahun, tahap: modalTahap },
+                params: {
+                    tahun: modalTahun,
+                    tahap: modalTahap,
+                    bap_id: editData?.id || undefined,
+                },
                 signal: controller.signal,
             })
             .then((res) => {
-                if (res.data.success) {
-                    setBkuOptions(res.data.data);
+                if (controller.signal.aborted) return;
+                if (res.data?.success) {
+                    const rows = Array.isArray(res.data.data) ? res.data.data : [];
+                    setBkuOptions(rows);
+                    setKnownBkuById((prev) => {
+                        const next = { ...prev };
+                        rows.forEach((row) => {
+                            next[String(row.id)] = row;
+                        });
+                        return next;
+                    });
                 }
             })
             .catch((error: unknown) => {
@@ -342,7 +539,7 @@ export default function ModalFormBap({
             });
 
         return () => controller.abort();
-    }, [show, editData, modalTahun, modalTahap, bkuAvailableUrl]);
+    }, [show, editData?.id, modalTahun, modalTahap, bkuAvailableUrl]);
 
     const tahunOptions = useMemo<SelectOption[]>(() => {
         const base: SelectOption[] = [
@@ -360,36 +557,234 @@ export default function ModalFormBap({
         return base;
     }, [years, modalTahun]);
 
-    const handleBkuChange = (id: string | number) => {
-        const selected = bkuOptions.find((b) => String(b.id) === String(id));
-        if (!selected) return;
+    const validSelectedIds = useMemo(
+        () => selectedBkuIds.map((id) => id.trim()).filter((id) => id !== ''),
+        [selectedBkuIds],
+    );
 
-        const p = selected.prefill;
-        if (selected.jenis_nip_kepala_sekolah) {
-            setIdLabelKs(selected.jenis_nip_kepala_sekolah);
+    const selectedBkuItems = useMemo(
+        () => validSelectedIds.map((id) => knownBkuById[id]).filter(Boolean),
+        [validSelectedIds, knownBkuById],
+    );
+
+    const anchorBku = selectedBkuItems[0] ?? null;
+    const anchorNotaRaw = normalizeNota(anchorBku?.nomor_nota);
+    const anchorTokoRaw = normalizeToko(
+        anchorBku?.toko_penerima || anchorBku?.prefill?.pihak_kedua_instansi || anchorBku?.prefill?.pihak_kedua_nama,
+    );
+
+    const unselectedMatchCounts = useMemo(() => {
+        if (!anchorNotaRaw && !anchorTokoRaw) {
+            return { sameNota: 0, sameTokoOnly: 0 };
         }
+        const selectedSet = new Set(validSelectedIds);
+        let sameNota = 0;
+        let sameTokoOnly = 0;
+
+        bkuOptions.forEach((opt) => {
+            if (!matchesBkuFilter(opt, modalTahun, modalTahap)) return;
+            if (selectedSet.has(String(opt.id))) return;
+            if (
+                anchorBku?.penganggaran_id &&
+                opt.penganggaran_id &&
+                opt.penganggaran_id !== anchorBku.penganggaran_id
+            ) {
+                return;
+            }
+            const isSameNota = Boolean(
+                anchorNotaRaw && normalizeNota(opt.nomor_nota) === anchorNotaRaw,
+            );
+            const isSameToko = Boolean(
+                anchorTokoRaw &&
+                    normalizeToko(
+                        opt.toko_penerima ||
+                            opt.prefill?.pihak_kedua_instansi ||
+                            opt.prefill?.pihak_kedua_nama,
+                    ) === anchorTokoRaw,
+            );
+            if (isSameNota) sameNota += 1;
+            else if (isSameToko) sameTokoOnly += 1;
+        });
+
+        return { sameNota, sameTokoOnly };
+    }, [anchorNotaRaw, anchorTokoRaw, anchorBku, bkuOptions, validSelectedIds, modalTahun, modalTahap]);
+
+    const selectedSummary = useMemo(() => {
+        const uniqueNotes: string[] = [];
+        let totalNominal = 0;
+
+        selectedBkuItems.forEach((item) => {
+            totalNominal += Number(item.nominal || 0);
+            const nota =
+                item.nomor_nota && item.nomor_nota !== '-' ? String(item.nomor_nota).trim() : '';
+            if (nota && !uniqueNotes.includes(nota)) {
+                uniqueNotes.push(nota);
+            }
+        });
+
+        return {
+            count: validSelectedIds.length,
+            uniqueNotes,
+            totalNominal,
+        };
+    }, [selectedBkuItems, validSelectedIds]);
+
+    const syncAutoFieldsFromBkus = (
+        nextIds: string[],
+        lookup: Record<string, BkuAvailableOption> = knownBkuById,
+    ) => {
+        const items = nextIds
+            .map((id) => id.trim())
+            .filter((id) => id !== '')
+            .map((id) => lookup[id])
+            .filter(Boolean);
+
+        if (items.length === 0) return;
+
+        const nextNominal = String(Math.round(sumBkuNominal(items)));
+        const nextUraian = combineBkuUraian(items);
 
         setData((prev) => ({
             ...prev,
-            bku_id: String(id),
-            tanggal_bap: p?.tanggal_bap || selected.tanggal || prev.tanggal_bap,
-            pihak_pertama_nama: p?.pihak_pertama_nama || prev.pihak_pertama_nama,
-            pihak_pertama_nip: p?.pihak_pertama_nip || prev.pihak_pertama_nip,
-            pihak_pertama_jabatan: p?.pihak_pertama_jabatan || prev.pihak_pertama_jabatan,
-            pihak_pertama_alamat: p?.pihak_pertama_alamat || prev.pihak_pertama_alamat,
-            pihak_kedua_nama: p?.pihak_kedua_nama || prev.pihak_kedua_nama,
-            pihak_kedua_jabatan: p?.pihak_kedua_jabatan || prev.pihak_kedua_jabatan,
-            pihak_kedua_instansi: p?.pihak_kedua_instansi || prev.pihak_kedua_instansi,
-            pihak_kedua_alamat: p?.pihak_kedua_alamat || prev.pihak_kedua_alamat,
-            nomor_sp: p?.nomor_sp || prev.nomor_sp,
-            tanggal_sp: p?.tanggal_sp || prev.tanggal_sp,
-            uraian_pekerjaan: p?.uraian_pekerjaan || selected.uraian || prev.uraian_pekerjaan,
-            nomor_pemeriksaan: p?.nomor_pemeriksaan || prev.nomor_pemeriksaan,
-            tanggal_pemeriksaan: p?.tanggal_pemeriksaan || prev.tanggal_pemeriksaan,
-            persentase_pekerjaan: p?.persentase_pekerjaan || prev.persentase_pekerjaan || '100%',
-            nama_kegiatan: p?.nama_kegiatan || prev.nama_kegiatan || 'Kegiatan Biaya Operasional Sekolah',
-            nominal: p?.nominal != null ? String(Math.round(Number(p.nominal))) : String(Math.round(selected.nominal)),
+            nominal: !nominalManuallyEdited ? nextNominal : prev.nominal,
+            uraian_pekerjaan: !uraianManuallyEdited && nextUraian ? nextUraian : prev.uraian_pekerjaan,
         }));
+    };
+
+    const pruneSelectedByFilter = (nextTahun: string, nextTahap: string) => {
+        setSelectedBkuIds((prev) => {
+            const kept = prev.filter((id) => {
+                const cleanId = id.trim();
+                if (!cleanId) return false;
+                const item = knownBkuById[cleanId];
+                return item ? matchesBkuFilter(item, nextTahun, nextTahap) : true;
+            });
+            const next = kept.length > 0 ? kept : [''];
+            syncAutoFieldsFromBkus(next);
+            return next;
+        });
+    };
+
+    const handleTahunChange = (nextTahun: string) => {
+        setModalTahun(nextTahun);
+        pruneSelectedByFilter(nextTahun, modalTahap);
+    };
+
+    const handleTahapChange = (nextTahap: string) => {
+        setModalTahap(nextTahap);
+        pruneSelectedByFilter(modalTahun, nextTahap);
+    };
+
+    const buildRowOptions = (rowIndex: number) => {
+        const currentId = selectedBkuIds[rowIndex] || '';
+        const otherSelectedIds = new Set(
+            selectedBkuIds.filter((id, idx) => idx !== rowIndex && id.trim() !== ''),
+        );
+        const otherItems = Array.from(otherSelectedIds)
+            .map((id) => knownBkuById[id])
+            .filter(Boolean);
+        const yearConstraintId = otherItems[0]?.penganggaran_id ?? null;
+
+        const mergedPool = bkuOptions.filter((opt) => matchesBkuFilter(opt, modalTahun, modalTahap));
+        if (
+            currentId &&
+            knownBkuById[currentId] &&
+            matchesBkuFilter(knownBkuById[currentId], modalTahun, modalTahap) &&
+            !mergedPool.some((o) => String(o.id) === currentId)
+        ) {
+            mergedPool.unshift(knownBkuById[currentId]);
+        }
+
+        const enriched = mergedPool
+            .filter((opt) => {
+                if (otherSelectedIds.has(String(opt.id))) return false;
+                if (yearConstraintId && opt.penganggaran_id && opt.penganggaran_id !== yearConstraintId) {
+                    return false;
+                }
+                return true;
+            })
+            .map((opt) => {
+                const nota = normalizeNota(opt.nomor_nota);
+                const tokoDisplay =
+                    opt.toko_penerima ||
+                    opt.prefill?.pihak_kedua_instansi ||
+                    opt.prefill?.pihak_kedua_nama ||
+                    '-';
+                const tokoNorm = normalizeToko(tokoDisplay);
+                const isSameNota = Boolean(anchorNotaRaw && nota && nota === anchorNotaRaw);
+                const isSameToko = Boolean(anchorTokoRaw && tokoNorm && tokoNorm === anchorTokoRaw);
+                const matchRank =
+                    isSameNota && isSameToko ? 3 : isSameNota ? 2 : isSameToko ? 1 : 0;
+
+                return {
+                    ...opt,
+                    nomor_nota: opt.nomor_nota || '-',
+                    toko_penerima: tokoDisplay,
+                    nominal_formatted: formatRupiahDisplay(opt.nominal),
+                    _isSameNota: isSameNota,
+                    _isSameToko: isSameToko,
+                    _matchRank: matchRank,
+                };
+            });
+
+        if (anchorNotaRaw || anchorTokoRaw) {
+            enriched.sort((a, b) => b._matchRank - a._matchRank);
+        }
+
+        return enriched;
+    };
+
+    const handleRowBkuChange = (rowIndex: number, id: string | number) => {
+        const nextId = String(id);
+        const nextIds = selectedBkuIds.map((val, idx) => (idx === rowIndex ? nextId : val));
+        setSelectedBkuIds(nextIds);
+
+        const selected = knownBkuById[nextId] || bkuOptions.find((b) => String(b.id) === nextId);
+        const nextLookup = selected ? { ...knownBkuById, [nextId]: selected } : knownBkuById;
+        if (selected && !knownBkuById[nextId]) {
+            setKnownBkuById(nextLookup);
+        }
+
+        if (!editData && rowIndex === 0 && selected) {
+            const p = selected.prefill;
+            if (selected.jenis_nip_kepala_sekolah) {
+                setIdLabelKs(selected.jenis_nip_kepala_sekolah);
+            }
+
+            setData((prev) => ({
+                ...prev,
+                tanggal_bap: p?.tanggal_bap || selected.tanggal || prev.tanggal_bap,
+                pihak_pertama_nama: p?.pihak_pertama_nama || prev.pihak_pertama_nama,
+                pihak_pertama_nip: p?.pihak_pertama_nip || prev.pihak_pertama_nip,
+                pihak_pertama_jabatan: p?.pihak_pertama_jabatan || prev.pihak_pertama_jabatan,
+                pihak_pertama_alamat: p?.pihak_pertama_alamat || prev.pihak_pertama_alamat,
+                pihak_kedua_nama: p?.pihak_kedua_nama || prev.pihak_kedua_nama,
+                pihak_kedua_jabatan: p?.pihak_kedua_jabatan || prev.pihak_kedua_jabatan,
+                pihak_kedua_instansi: p?.pihak_kedua_instansi || prev.pihak_kedua_instansi,
+                pihak_kedua_alamat: p?.pihak_kedua_alamat || prev.pihak_kedua_alamat,
+                nomor_sp: p?.nomor_sp || prev.nomor_sp,
+                tanggal_sp: p?.tanggal_sp || prev.tanggal_sp,
+                nomor_pemeriksaan: p?.nomor_pemeriksaan || prev.nomor_pemeriksaan,
+                tanggal_pemeriksaan: p?.tanggal_pemeriksaan || prev.tanggal_pemeriksaan,
+                persentase_pekerjaan: p?.persentase_pekerjaan || prev.persentase_pekerjaan || '100%',
+                nama_kegiatan: p?.nama_kegiatan || prev.nama_kegiatan || 'Kegiatan Biaya Operasional Sekolah',
+            }));
+        }
+
+        syncAutoFieldsFromBkus(nextIds, nextLookup);
+    };
+
+    const handleAddBkuRow = () => {
+        setSelectedBkuIds((prev) => [...prev, '']);
+    };
+
+    const handleRemoveBkuRow = (rowIndex: number) => {
+        setSelectedBkuIds((prev) => {
+            if (prev.length <= 1) return prev;
+            const next = prev.filter((_, idx) => idx !== rowIndex);
+            syncAutoFieldsFromBkus(next);
+            return next;
+        });
     };
 
     const totalFotoCount = existingFotos.length + newFotos.length;
@@ -436,21 +831,7 @@ export default function ModalFormBap({
             return;
         }
 
-        const remainingSlots = Math.max(0, MAX_FOTOS - totalFotoCount);
-        const picked = validFiles.slice(0, remainingSlots);
-        if (validFiles.length > remainingSlots) {
-            window.dispatchEvent(
-                new CustomEvent('toast-notification', {
-                    detail: { message: `Maksimal ${MAX_FOTOS} foto dokumentasi per BAP.`, type: 'error' },
-                }),
-            );
-        }
-
-        if (picked.length === 0) {
-            return;
-        }
-
-        const appended: NewFotoUpload[] = picked.map((file, idx) => {
+        const appended: NewFotoUpload[] = validFiles.map((file, idx) => {
             const previewUrl = URL.createObjectURL(file);
             objectUrlsRef.current.add(previewUrl);
             return {
@@ -495,20 +876,12 @@ export default function ModalFormBap({
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (validSelectedIds.length === 0) return;
+
         setProcessing(true);
 
         try {
             const storeUrl = vroute('bap.store');
-            const bkuFk = storeUrl.includes('bosda')
-                ? 'bosda_buku_kas_umum_id'
-                : storeUrl.includes('kinerja-silpa')
-                  ? 'kinerja_silpa_buku_kas_umum_id'
-                  : storeUrl.includes('silpa')
-                    ? 'silpa_buku_kas_umum_id'
-                    : storeUrl.includes('kinerja')
-                      ? 'kinerja_buku_kas_umum_id'
-                      : 'buku_kas_umum_id';
-
             const formData = new FormData();
             if (editData) {
                 formData.append('_method', 'PUT');
@@ -522,9 +895,11 @@ export default function ModalFormBap({
                         })),
                     ),
                 );
-            } else {
-                formData.append(bkuFk, data.bku_id);
             }
+
+            validSelectedIds.forEach((id) => {
+                formData.append('bku_ids[]', id);
+            });
 
             formData.append('nomor_bap', data.nomor_bap);
             formData.append('tanggal_bap', data.tanggal_bap);
@@ -554,7 +929,7 @@ export default function ModalFormBap({
                 formData.append(`foto_captions[${index}]`, item.caption);
             });
 
-            const targetUrl = editData ? vroute('bap.update', { id: editData.id }) : storeUrl;
+            const targetUrl = editData ? vroute('bap.update', editData.id) : storeUrl;
             const res = await axios.post<{ success: boolean; message?: string }>(targetUrl, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
             });
@@ -664,66 +1039,216 @@ export default function ModalFormBap({
                                 <span className={SECTION_TITLE_CLASS}>Transaksi BKU &amp; Identitas BAP</span>
                             </div>
 
-                            {!isEditing && (
-                                <div className="space-y-3 rounded-2xl border border-brand-200/70 bg-white p-3.5 dark:border-brand-400/20 dark:bg-white/[0.02]">
-                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                        <div>
-                                            <InputLabel htmlFor="bap-tahun" value="Filter Tahun Anggaran" />
-                                            <Select<SelectOption, false>
-                                                inputId="bap-tahun"
-                                                unstyled
-                                                isSearchable={false}
-                                                menuPlacement="bottom"
-                                                options={tahunOptions}
-                                                value={tahunOptions.find((o) => o.value === modalTahun) || tahunOptions[0]}
-                                                onChange={(opt) => setModalTahun(opt?.value || '')}
-                                                classNames={BAST_SELECT_CLASS_NAMES}
-                                            />
-                                        </div>
-                                        <div>
-                                            <InputLabel htmlFor="bap-tahap" value="Filter Tahap" />
-                                            <Select<SelectOption, false>
-                                                inputId="bap-tahap"
-                                                unstyled
-                                                isSearchable={false}
-                                                menuPlacement="bottom"
-                                                options={TAHAP_OPTIONS}
-                                                value={TAHAP_OPTIONS.find((o) => o.value === modalTahap) || TAHAP_OPTIONS[0]}
-                                                onChange={(opt) => setModalTahap(opt?.value || '')}
-                                                classNames={BAST_SELECT_CLASS_NAMES}
-                                            />
-                                        </div>
-                                    </div>
+                            <div className="space-y-3 rounded-2xl border border-brand-200/70 bg-white p-3.5 dark:border-brand-400/20 dark:bg-white/[0.02]">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <span className="text-[11px] font-extrabold text-slate-700 dark:text-slate-200">
+                                        Transaksi BKU (Dapat Menggabungkan Beberapa Belanja)
+                                    </span>
+                                    {selectedSummary.count > 1 && (
+                                        <StatusBadge tone="violet" dot={false}>
+                                            {selectedSummary.count} Transaksi Digabung
+                                        </StatusBadge>
+                                    )}
+                                </div>
 
+                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                     <div>
-                                        <InputLabel value="Pilih Transaksi BKU (Otomatis Mengisi Data SP / BAST & Nominal)" required />
-                                        <SearchableSelect
-                                            options={bkuOptions.map((b) => ({
-                                                ...b,
-                                                nominal_formatted: formatRupiahDisplay(b.nominal),
-                                            }))}
-                                            value={data.bku_id}
-                                            onChange={handleBkuChange}
-                                            searchFields={['tanggal', 'uraian', 'nominal_formatted']}
-                                            displayColumns={[
-                                                { header: 'Tanggal', field: 'tanggal', width: 'w-24 flex-none' },
-                                                { header: 'Nominal', field: 'nominal_formatted', width: 'w-32 flex-none' },
-                                                { header: 'Uraian BKU', field: 'uraian', width: 'flex-1' },
-                                            ]}
-                                            labelRenderer={(opt) =>
-                                                `${opt.tanggal} • ${opt.uraian} (${opt.nominal_formatted})`
-                                            }
-                                            placeholder={
-                                                loadingBku
-                                                    ? 'Memuat daftar transaksi BKU...'
-                                                    : bkuOptions.length === 0
-                                                      ? 'Semua transaksi BKU sudah dibuatkan BAP'
-                                                      : 'Cari & pilih transaksi BKU...'
-                                            }
+                                        <InputLabel htmlFor="bap-tahun" value="Filter Tahun Anggaran" />
+                                        <Select<SelectOption, false>
+                                            inputId="bap-tahun"
+                                            unstyled
+                                            isSearchable={false}
+                                            menuPlacement="bottom"
+                                            options={tahunOptions}
+                                            value={tahunOptions.find((o) => o.value === modalTahun) || tahunOptions[0]}
+                                            onChange={(opt) => handleTahunChange(opt?.value || '')}
+                                            classNames={BAST_SELECT_CLASS_NAMES}
+                                        />
+                                    </div>
+                                    <div>
+                                        <InputLabel htmlFor="bap-tahap" value="Filter Tahap" />
+                                        <Select<SelectOption, false>
+                                            inputId="bap-tahap"
+                                            unstyled
+                                            isSearchable={false}
+                                            menuPlacement="bottom"
+                                            options={TAHAP_OPTIONS}
+                                            value={TAHAP_OPTIONS.find((o) => o.value === modalTahap) || TAHAP_OPTIONS[0]}
+                                            onChange={(opt) => handleTahapChange(opt?.value || '')}
+                                            classNames={BAST_SELECT_CLASS_NAMES}
                                         />
                                     </div>
                                 </div>
-                            )}
+
+                                <div className="space-y-2.5">
+                                    {selectedBkuIds.map((selectedId, rowIndex) => {
+                                        const rowOptions = buildRowOptions(rowIndex);
+                                        return (
+                                            <div
+                                                key={`bap-bku-row-${rowIndex}`}
+                                                className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-white/[0.03]"
+                                            >
+                                                <div className="mb-1.5 flex items-center justify-between gap-2">
+                                                    <InputLabel className="!mb-0">
+                                                        {rowIndex === 0
+                                                            ? 'Transaksi BKU #1 (Utama — Otomatis Prefill SP / BAST)'
+                                                            : `Transaksi BKU #${rowIndex + 1} (Tambahan)`}{' '}
+                                                        <span className="text-rose-500">*</span>
+                                                    </InputLabel>
+                                                    {selectedBkuIds.length > 1 && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => handleRemoveBkuRow(rowIndex)}
+                                                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                                                            title="Hapus transaksi ini dari BAP"
+                                                        >
+                                                            <Trash2 className="h-3.5 w-3.5" />
+                                                            Hapus
+                                                        </button>
+                                                    )}
+                                                </div>
+
+                                                <SearchableSelect
+                                                    options={rowOptions}
+                                                    value={selectedId}
+                                                    onChange={(val) => handleRowBkuChange(rowIndex, val)}
+                                                    searchFields={[
+                                                        'nomor_nota',
+                                                        'toko_penerima',
+                                                        'tanggal',
+                                                        'uraian',
+                                                        'nominal_formatted',
+                                                    ]}
+                                                    displayColumns={[
+                                                        {
+                                                            header: 'No. Nota',
+                                                            field: 'nomor_nota',
+                                                            width: 'w-36 flex-none',
+                                                            render: (opt) => (
+                                                                <div className="flex flex-wrap items-center gap-1">
+                                                                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[10.5px] font-bold text-slate-700 dark:bg-white/10 dark:text-slate-200">
+                                                                        {opt.nomor_nota || '-'}
+                                                                    </span>
+                                                                    {rowIndex > 0 && opt._isSameNota && (
+                                                                        <span className="rounded-full bg-lime-100 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-700 dark:bg-lime-400/20 dark:text-lime-300">
+                                                                            Nota Sama
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            ),
+                                                        },
+                                                        {
+                                                            header: 'Toko / Penerima',
+                                                            field: 'toko_penerima',
+                                                            width: 'w-40 flex-none',
+                                                            render: (opt) => (
+                                                                <div className="flex flex-wrap items-center gap-1">
+                                                                    <span
+                                                                        className="truncate text-[11px] font-semibold text-slate-700 dark:text-slate-200"
+                                                                        title={opt.toko_penerima || '-'}
+                                                                    >
+                                                                        {opt.toko_penerima || '-'}
+                                                                    </span>
+                                                                    {rowIndex > 0 && opt._isSameToko && (
+                                                                        <span className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[9px] font-extrabold text-sky-700 dark:bg-sky-400/20 dark:text-sky-300">
+                                                                            Toko Sama
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            ),
+                                                        },
+                                                        { header: 'Tanggal', field: 'tanggal', width: 'w-24 flex-none' },
+                                                        { header: 'Nominal', field: 'nominal_formatted', width: 'w-28 flex-none' },
+                                                        { header: 'Uraian BKU', field: 'uraian', width: 'flex-1' },
+                                                    ]}
+                                                    rowClassName={(opt) => {
+                                                        if (rowIndex === 0) return '';
+                                                        if (opt._isSameNota) {
+                                                            return 'bg-lime-50/40 dark:bg-lime-400/[0.04]';
+                                                        }
+                                                        if (opt._isSameToko) {
+                                                            return 'bg-sky-50/45 dark:bg-sky-400/[0.04]';
+                                                        }
+                                                        return '';
+                                                    }}
+                                                    labelRenderer={(opt) =>
+                                                        `[${opt.nomor_nota || '-'}] ${
+                                                            opt.toko_penerima && opt.toko_penerima !== '-'
+                                                                ? `${opt.toko_penerima} • `
+                                                                : ''
+                                                        }${opt.tanggal} • ${opt.uraian} (${opt.nominal_formatted})`
+                                                    }
+                                                    placeholder={
+                                                        loadingBku
+                                                            ? 'Memuat daftar transaksi BKU...'
+                                                            : rowOptions.length === 0
+                                                              ? 'Tidak ada transaksi BKU tersedia'
+                                                              : '-- Cari No. Nota / Toko / Transaksi BKU --'
+                                                    }
+                                                />
+                                            </div>
+                                        );
+                                    })}
+
+                                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                        <button
+                                            type="button"
+                                            onClick={handleAddBkuRow}
+                                            className="inline-flex items-center gap-1.5 rounded-xl border border-dashed border-brand-300 bg-brand-50/70 px-3.5 py-2 text-[11.5px] font-extrabold text-brand-700 transition hover:border-brand-400 hover:bg-brand-100/80 dark:border-brand-400/30 dark:bg-brand-500/10 dark:text-brand-300 dark:hover:bg-brand-500/20"
+                                        >
+                                            <Plus className="h-3.5 w-3.5" />
+                                            Tambah Transaksi BKU
+                                        </button>
+
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            {unselectedMatchCounts.sameNota > 0 && anchorBku && (
+                                                <span className="inline-flex items-center gap-1.5 rounded-full bg-lime-100/80 px-2.5 py-1 text-[10.5px] font-bold text-emerald-800 dark:bg-lime-400/15 dark:text-lime-300">
+                                                    <Receipt className="h-3 w-3" />
+                                                    {unselectedMatchCounts.sameNota} belanja lain dengan No. Nota{' '}
+                                                    {anchorBku.nomor_nota}
+                                                </span>
+                                            )}
+                                            {unselectedMatchCounts.sameTokoOnly > 0 && anchorBku && (
+                                                <span className="inline-flex items-center gap-1.5 rounded-full bg-sky-100/80 px-2.5 py-1 text-[10.5px] font-bold text-sky-800 dark:bg-sky-400/15 dark:text-sky-300">
+                                                    <Building2 className="h-3 w-3" />
+                                                    {unselectedMatchCounts.sameTokoOnly} belanja lain dari{' '}
+                                                    {anchorBku.toko_penerima ||
+                                                        anchorBku.prefill?.pihak_kedua_instansi ||
+                                                        anchorBku.prefill?.pihak_kedua_nama}
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {loadingBku && (
+                                        <p className="text-[10.5px] font-semibold text-slate-400 dark:text-slate-500">
+                                            Memuat transaksi BKU...
+                                        </p>
+                                    )}
+
+                                    {selectedSummary.count > 0 && (
+                                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/70 bg-slate-50/90 px-3.5 py-2.5 text-[11px] dark:border-white/10 dark:bg-white/[0.04]">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="font-bold text-slate-600 dark:text-slate-300">
+                                                    Terpilih: {selectedSummary.count} BKU
+                                                </span>
+                                                <span className="text-slate-300 dark:text-slate-600">•</span>
+                                                <span className="font-semibold text-slate-500 dark:text-slate-400">
+                                                    No. Nota:{' '}
+                                                    <span className="font-mono font-bold text-slate-700 dark:text-slate-200">
+                                                        {selectedSummary.uniqueNotes.length > 0
+                                                            ? selectedSummary.uniqueNotes.join(', ')
+                                                            : '-'}
+                                                    </span>
+                                                </span>
+                                            </div>
+                                            <span className="text-sikas-num font-extrabold text-slate-900 dark:text-white">
+                                                Total BKU: {formatRupiahDisplay(selectedSummary.totalNominal)}
+                                            </span>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
 
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                                 <div>
@@ -765,7 +1290,10 @@ export default function ModalFormBap({
                                         step="1"
                                         placeholder="800000"
                                         value={data.nominal}
-                                        onChange={(e) => setData((p) => ({ ...p, nominal: e.target.value }))}
+                                        onChange={(e) => {
+                                            setNominalManuallyEdited(true);
+                                            setData((p) => ({ ...p, nominal: e.target.value }));
+                                        }}
                                     />
                                 </div>
                             </div>
@@ -901,7 +1429,10 @@ export default function ModalFormBap({
                                         className={TEXTAREA_CLASS}
                                         placeholder="Contoh: Materai 10.000"
                                         value={data.uraian_pekerjaan}
-                                        onChange={(e) => setData((p) => ({ ...p, uraian_pekerjaan: e.target.value }))}
+                                        onChange={(e) => {
+                                            setUraianManuallyEdited(true);
+                                            setData((p) => ({ ...p, uraian_pekerjaan: e.target.value }));
+                                        }}
                                     />
                                 </div>
 
@@ -954,10 +1485,10 @@ export default function ModalFormBap({
                             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/70 pb-2.5 dark:border-white/10">
                                 <div className="flex items-center gap-2">
                                     <Camera className="h-3.5 w-3.5 text-rose-500" />
-                                    <span className={SECTION_TITLE_CLASS}>Foto Dokumentasi Pembayaran (Maks. {MAX_FOTOS} Foto)</span>
+                                    <span className={SECTION_TITLE_CLASS}>Foto Dokumentasi Pembayaran</span>
                                 </div>
                                 <StatusBadge tone={totalFotoCount > 0 ? 'success' : 'neutral'} dot={false}>
-                                    {totalFotoCount} / {MAX_FOTOS} Foto
+                                    {totalFotoCount} Foto
                                 </StatusBadge>
                             </div>
 
@@ -967,26 +1498,19 @@ export default function ModalFormBap({
                                     type="file"
                                     accept="image/png,image/jpeg,image/jpg,image/webp"
                                     multiple
-                                    disabled={totalFotoCount >= MAX_FOTOS}
                                     onChange={handleAddPhotos}
                                     className="hidden"
                                     tabIndex={-1}
                                 />
                                 <button
                                     type="button"
-                                    disabled={totalFotoCount >= MAX_FOTOS}
                                     onClick={() => photoInputRef.current?.click()}
-                                    className={cn(
-                                        'inline-flex items-center gap-2 rounded-xl border border-dashed px-4 py-2.5 text-[11.5px] font-bold transition',
-                                        totalFotoCount >= MAX_FOTOS
-                                            ? 'cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400 dark:border-white/5 dark:bg-white/[0.02]'
-                                            : 'cursor-pointer border-brand-300 bg-white text-brand-700 hover:border-brand-500 hover:bg-brand-50/40 dark:border-brand-400/30 dark:bg-white/5 dark:text-brand-200',
-                                    )}
+                                    className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-brand-300 bg-white px-4 py-2.5 text-[11.5px] font-bold text-brand-700 transition hover:border-brand-500 hover:bg-brand-50/40 dark:border-brand-400/30 dark:bg-white/5 dark:text-brand-200"
                                 >
                                     <UploadCloud className="h-4 w-4" />
                                     <span>
-                                        {totalFotoCount >= MAX_FOTOS
-                                            ? 'Batas Maksimal 4 Foto Tercapai'
+                                        {totalFotoCount > 0
+                                            ? 'Tambah Foto Dokumentasi'
                                             : 'Pilih Foto Dokumentasi (PNG / JPG / WEBP)'}
                                     </span>
                                 </button>
@@ -998,97 +1522,63 @@ export default function ModalFormBap({
                                         onChange={(e) => setTampilkanFotoPdf(e.target.checked)}
                                         className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-lime-400"
                                     />
-                                    <span>Lampirkan di Halaman 2 PDF Bawaan</span>
+                                    <span>Lampirkan pada Halaman Lampiran PDF Bawaan (4 foto/halaman)</span>
                                 </label>
                             </div>
 
                             {totalFotoCount > 0 ? (
-                                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                                    {existingFotos.map((foto, idx) => (
-                                        <div
-                                            key={foto.path}
-                                            className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm dark:border-white/10 dark:bg-slate-900/60"
-                                        >
-                                            <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100 dark:bg-black/30">
-                                                <img
-                                                    src={foto.url}
-                                                    alt={foto.caption || `Dokumentasi ${idx + 1}`}
-                                                    className="h-full w-full object-cover"
-                                                />
-                                                <span className="absolute left-2 top-2 rounded-md bg-slate-900/75 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white">
-                                                    Foto #{idx + 1}
-                                                </span>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => handleRemoveExistingFoto(foto.path)}
-                                                    className="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-rose-600/90 text-white shadow transition hover:bg-rose-700"
-                                                    title="Hapus foto ini"
-                                                >
-                                                    <Trash2 className="h-3.5 w-3.5" />
-                                                </button>
-                                            </div>
-                                            <TextInput
-                                                type="text"
-                                                placeholder={`Keterangan Foto ${idx + 1} (opsional)`}
-                                                value={foto.caption}
-                                                onChange={(e) =>
+                                <div className="space-y-3">
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                        {existingFotos.map((foto, idx) => (
+                                            <BapPhotoCard
+                                                key={foto.path}
+                                                imageUrl={foto.url}
+                                                badgeLabel={`Foto #${idx + 1}`}
+                                                caption={foto.caption}
+                                                slotNumber={idx + 1}
+                                                removeTitle="Hapus foto ini"
+                                                onCaptionChange={(value) =>
                                                     setExistingFotos((prev) =>
                                                         prev.map((item) =>
-                                                            item.path === foto.path ? { ...item, caption: e.target.value } : item,
+                                                            item.path === foto.path ? { ...item, caption: value } : item,
                                                         ),
                                                     )
                                                 }
-                                                className="!py-1.5 !text-[11px]"
+                                                onRemove={() => handleRemoveExistingFoto(foto.path)}
                                             />
-                                        </div>
-                                    ))}
+                                        ))}
 
-                                    {newFotos.map((foto, idx) => {
-                                        const slotNumber = existingFotos.length + idx + 1;
-                                        return (
-                                            <div
-                                                key={foto.id}
-                                                className="flex flex-col gap-2 rounded-2xl border border-dashed border-brand-300 bg-white p-2.5 shadow-sm dark:border-brand-400/40 dark:bg-slate-900/60"
-                                            >
-                                                <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-slate-100 dark:bg-black/30">
-                                                    <img
-                                                        src={foto.previewUrl}
-                                                        alt={foto.caption || `Foto Baru ${slotNumber}`}
-                                                        className="h-full w-full object-cover"
-                                                    />
-                                                    <span className="absolute left-2 top-2 rounded-md bg-brand-600 px-1.5 py-0.5 font-mono text-[9.5px] font-bold text-white">
-                                                        Baru #{slotNumber}
-                                                    </span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => handleRemoveNewFoto(foto.id)}
-                                                        className="absolute right-2 top-2 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-rose-600/90 text-white shadow transition hover:bg-rose-700"
-                                                        title="Batal unggah foto ini"
-                                                    >
-                                                        <Trash2 className="h-3.5 w-3.5" />
-                                                    </button>
-                                                </div>
-                                                <TextInput
-                                                    type="text"
-                                                    placeholder={`Keterangan Foto ${slotNumber} (opsional)`}
-                                                    value={foto.caption}
-                                                    onChange={(e) =>
+                                        {newFotos.map((foto, idx) => {
+                                            const slotNumber = existingFotos.length + idx + 1;
+                                            return (
+                                                <BapPhotoCard
+                                                    key={foto.id}
+                                                    imageUrl={foto.previewUrl}
+                                                    badgeLabel={`Baru #${slotNumber}`}
+                                                    isNew
+                                                    caption={foto.caption}
+                                                    slotNumber={slotNumber}
+                                                    removeTitle="Batal unggah foto ini"
+                                                    onCaptionChange={(value) =>
                                                         setNewFotos((prev) =>
                                                             prev.map((item) =>
-                                                                item.id === foto.id ? { ...item, caption: e.target.value } : item,
+                                                                item.id === foto.id ? { ...item, caption: value } : item,
                                                             ),
                                                         )
                                                     }
-                                                    className="!py-1.5 !text-[11px]"
+                                                    onRemove={() => handleRemoveNewFoto(foto.id)}
                                                 />
-                                            </div>
-                                        );
-                                    })}
+                                            );
+                                        })}
+                                    </div>
+                                    <p className="text-[10px] text-slate-400 dark:text-slate-500">
+                                        Otomatis disusun 4 foto per halaman pada PDF bawaan serta mendukung tag {'${foto_dokumentasi_1}'}, {'${foto_dokumentasi_2}'}, ... pada Template Word (maks. 4 MB/foto).
+                                    </p>
                                 </div>
                             ) : (
                                 <button
                                     type="button"
-                                    onClick={() => totalFotoCount < MAX_FOTOS && photoInputRef.current?.click()}
+                                    onClick={() => photoInputRef.current?.click()}
                                     className="flex w-full cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white/70 py-5 text-center transition hover:border-brand-300 hover:bg-white dark:border-white/10 dark:bg-white/[0.02] dark:hover:border-brand-400/30"
                                 >
                                     <ImageIcon className="mb-1.5 h-6 w-6 text-slate-300 dark:text-slate-600" />
@@ -1096,7 +1586,7 @@ export default function ModalFormBap({
                                         Belum ada foto dokumentasi pembayaran dipilih.
                                     </p>
                                     <p className="mt-0.5 text-[10px] text-slate-400 dark:text-slate-500">
-                                        Klik untuk memilih foto (maks. 4 foto, 4 MB/foto). Otomatis muncul di halaman 2 PDF bawaan serta tag {'${foto_dokumentasi_1}'} s/d {'${foto_dokumentasi_4}'} pada Template Word.
+                                        Klik untuk memilih foto tanpa batas jumlah (maks. 4 MB/foto). Otomatis disusun 4 foto per halaman pada PDF bawaan serta mendukung tag {'${foto_dokumentasi_1}'}, {'${foto_dokumentasi_2}'}, ... pada Template Word.
                                     </p>
                                 </button>
                             )}
@@ -1171,7 +1661,7 @@ export default function ModalFormBap({
                         <SecondaryButton type="button" onClick={onClose} disabled={processing}>
                             Batal
                         </SecondaryButton>
-                        <PrimaryButton type="submit" disabled={processing || (!isEditing && !data.bku_id)}>
+                        <PrimaryButton type="submit" disabled={processing || validSelectedIds.length === 0}>
                             {processing ? 'Menyimpan...' : 'Simpan BAP'}
                         </PrimaryButton>
                     </div>

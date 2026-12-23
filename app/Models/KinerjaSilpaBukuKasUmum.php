@@ -62,6 +62,11 @@ class KinerjaSilpaBukuKasUmum extends Model
         return KinerjaSilpaBap::class;
     }
 
+    protected function shpModelClass(): string
+    {
+        return KinerjaSilpaShp::class;
+    }
+
     protected function spkModelClass(): string
     {
         return KinerjaSilpaSpk::class;

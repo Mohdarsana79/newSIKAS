@@ -31,7 +31,7 @@ export interface BastSpYear {
 }
 
 export interface MobileBastSpViewProps {
-    docType: 'bast' | 'surat_pesanan' | 'bap' | 'spk';
+    docType: 'bast' | 'surat_pesanan' | 'shp' | 'bap' | 'spk';
     items: any[];
     loading: boolean;
     totalCount: number;
@@ -68,6 +68,14 @@ const SP_VARIANTS = [
     { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-surat-pesanan.index' },
     { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-surat-pesanan.index' },
     { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-surat-pesanan.index' },
+];
+
+const SHP_VARIANTS = [
+    { key: 'reguler', prefix: '', shortLabel: 'Reguler', fullLabel: 'BOSP Reguler', routeName: 'shp.index' },
+    { key: 'kinerja', prefix: 'kinerja-', shortLabel: 'Kinerja', fullLabel: 'BOSP Kinerja', routeName: 'kinerja-shp.index' },
+    { key: 'silpa', prefix: 'silpa-', shortLabel: 'SiLPA Reg', fullLabel: 'SiLPA BOSP Reguler', routeName: 'silpa-shp.index' },
+    { key: 'kinerja_silpa', prefix: 'kinerja-silpa-', shortLabel: 'SiLPA Kin', fullLabel: 'SiLPA BOSP Kinerja', routeName: 'kinerja-silpa-shp.index' },
+    { key: 'bosda', prefix: 'bosda-', shortLabel: 'BOSDA', fullLabel: 'BOS Daerah', routeName: 'bosda-shp.index' },
 ];
 
 const BAP_VARIANTS = [
@@ -121,11 +129,13 @@ export default function MobileBastSpView({
     const [selectedItem, setSelectedItem] = useState<any | null>(null);
 
     const isBast = docType === 'bast';
+    const isShp = docType === 'shp';
     const isBap = docType === 'bap';
     const isSpk = docType === 'spk';
-    const docLabel = isBast ? 'BAST' : isBap ? 'BAP' : isSpk ? 'SPK' : 'Surat Pesanan';
-    const docShort = isBast ? 'No. BAST' : isBap ? 'No. BAP' : isSpk ? 'No. SPK' : 'No. SP';
-    const variants = isBast ? BAST_VARIANTS : isBap ? BAP_VARIANTS : isSpk ? SPK_VARIANTS : SP_VARIANTS;
+    const supportsMultiBku = isBast || docType === 'surat_pesanan' || isShp || isBap;
+    const docLabel = isBast ? 'BAST' : isShp ? 'SHP' : isBap ? 'BAP' : isSpk ? 'SPK' : 'Surat Pesanan';
+    const docShort = isBast ? 'No. BAST' : isShp ? 'No. SHP' : isBap ? 'No. BAP' : isSpk ? 'No. SPK' : 'No. SP';
+    const variants = isBast ? BAST_VARIANTS : isShp ? SHP_VARIANTS : isBap ? BAP_VARIANTS : isSpk ? SPK_VARIANTS : SP_VARIANTS;
     const activeVariant = variants.find((v) => v.prefix === routePrefix) ?? variants[0];
 
     const selectedYearObj = years.find((y) => String(y.id) === String(selectedYear));
@@ -200,7 +210,7 @@ export default function MobileBastSpView({
     };
 
     const getDocNumber = (item: any) =>
-        (isBast ? item?.nomor_bast : isBap ? item?.nomor_bap : isSpk ? item?.nomor_spk : item?.nomor_sp) || '-';
+        (isBast ? item?.nomor_bast : isShp ? item?.nomor_shp : isBap ? item?.nomor_bap : isSpk ? item?.nomor_spk : item?.nomor_sp) || '-';
 
     return (
         <div className="space-y-4 pb-20 md:hidden">
@@ -355,7 +365,11 @@ export default function MobileBastSpView({
                     type="search"
                     value={search}
                     onChange={(e) => onSearchChange(e.target.value)}
-                    placeholder={`Cari uraian BKU atau ${docShort}...`}
+                    placeholder={
+                        supportsMultiBku
+                            ? `Cari No. Nota, uraian BKU, atau ${docShort}...`
+                            : `Cari uraian BKU atau ${docShort}...`
+                    }
                     className="w-full rounded-full border border-slate-200/90 bg-white py-2.5 pl-10 pr-4 text-[13px] font-semibold text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 dark:border-white/10 dark:bg-[#15131F] dark:text-white"
                 />
             </div>
@@ -380,13 +394,26 @@ export default function MobileBastSpView({
                                     tone={isBast ? 'violet' : 'amber'}
                                     icon={isBast ? <FileCheck2 className="h-5 w-5" /> : <ClipboardList className="h-5 w-5" />}
                                     title={item.uraian || '-'}
-                                    subtitle={`${docShort}: ${getDocNumber(item)}`}
+                                    subtitle={
+                                        supportsMultiBku
+                                            ? `${docShort}: ${getDocNumber(item)} • Nota: ${item.nomor_nota_display || '-'}`
+                                            : `${docShort}: ${getDocNumber(item)}`
+                                    }
                                     meta={item.tanggal}
                                     badge={
-                                        activeTemplateName ? (
-                                            <StatusBadge tone="violet" dot={false}>
-                                                {activeTemplateName}
-                                            </StatusBadge>
+                                        activeTemplateName || (supportsMultiBku && item.bku_count > 1) ? (
+                                            <div className="flex flex-wrap items-center gap-1">
+                                                {supportsMultiBku && item.bku_count > 1 && (
+                                                    <StatusBadge tone="violet" dot={false}>
+                                                        {item.bku_count} BKU
+                                                    </StatusBadge>
+                                                )}
+                                                {activeTemplateName && (
+                                                    <StatusBadge tone="violet" dot={false}>
+                                                        {activeTemplateName}
+                                                    </StatusBadge>
+                                                )}
+                                            </div>
                                         ) : undefined
                                     }
                                     onClick={() => setSelectedItem(item)}
@@ -511,6 +538,14 @@ export default function MobileBastSpView({
                     selectedItem
                         ? [
                               { label: docShort, value: getDocNumber(selectedItem) },
+                              ...(supportsMultiBku
+                                  ? [
+                                        { label: 'No. Nota', value: selectedItem.nomor_nota_display || '-' },
+                                        ...(selectedItem.bku_count > 1
+                                            ? [{ label: 'Jumlah BKU', value: `${selectedItem.bku_count} Transaksi` }]
+                                            : []),
+                                    ]
+                                  : []),
                               { label: 'Tanggal', value: selectedItem.tanggal || '-' },
                           ]
                         : undefined

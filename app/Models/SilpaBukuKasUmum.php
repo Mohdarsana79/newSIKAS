@@ -62,6 +62,11 @@ class SilpaBukuKasUmum extends Model
         return SilpaBap::class;
     }
 
+    protected function shpModelClass(): string
+    {
+        return SilpaShp::class;
+    }
+
     protected function spkModelClass(): string
     {
         return SilpaSpk::class;

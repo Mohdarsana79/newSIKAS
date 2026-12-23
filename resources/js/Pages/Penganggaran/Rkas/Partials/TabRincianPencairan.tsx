@@ -15,6 +15,7 @@ import DocKopSuratHeader from '@/Components/DocKopSuratHeader';
 import ModernMonthSelector from '@/Components/Rkas/ModernMonthSelector';
 import { getDisplayUraian } from '@/Utils/rkasUraian';
 import usePermission from '@/Hooks/usePermission';
+import useVariantRoute from '@/Hooks/useVariantRoute';
 interface TabRincianPencairanProps {
     anggaran: any;
     tahapanData: any;
@@ -93,6 +94,7 @@ function getPph21Rate(statusPenerima: string, golongan: string, adaNpwp: boolean
 
 export default function TabRincianPencairan({ anggaran, tahapanData, variant, showArkasUraian = false, canWrite, onPrint, onExportExcel, kwitansiMap }: TabRincianPencairanProps) {
     const { routePrefix } = usePage().props as any;
+    const vRoute = useVariantRoute();
     const { canWrite: canWriteModule } = usePermission();
     const effectiveCanWrite = canWrite ?? canWriteModule('penganggaran');
     const isSilpa = anggaran?.sumber_dana?.toLowerCase().includes('silpa');
@@ -677,6 +679,21 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
         }
     };
 
+    const handleOpenDetailPembayaran = () => {
+        if (!anggaran?.id) return;
+        const baseRoute = variant === 'rkas_perubahan'
+            ? 'rkas-perubahan.detail-pembayaran'
+            : 'rkas.detail-pembayaran';
+        const params: Record<string, string | number> = {
+            tahap: selectedTahap,
+            bulan: selectedBulan,
+        };
+        if (showArkasUraian) {
+            params.uraian_mode = 'arkas';
+        }
+        router.get(vRoute(baseRoute, anggaran.id), params);
+    };
+
     const handleGabungSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         setIsProcessingGabung(true);
@@ -983,6 +1000,16 @@ export default function TabRincianPencairan({ anggaran, tahapanData, variant, sh
                                 Excel
                             </button>
                         )}
+                        <button
+                            type="button"
+                            onClick={handleOpenDetailPembayaran}
+                            className="inline-flex items-center gap-2 rounded-2xl bg-indigo-600 px-4 py-2.5 text-[11.5px] font-extrabold text-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:bg-indigo-700"
+                        >
+                            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                            </svg>
+                            Detail Pembayaran
+                        </button>
                     </div>
                 </div>
             </Surface>

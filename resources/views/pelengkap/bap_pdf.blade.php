@@ -144,7 +144,11 @@
             width: 100%;
             border-collapse: separate;
             border-spacing: 10px;
-            margin-top: 10px;
+            margin-top: 8px;
+        }
+
+        .photo-grid-table tr {
+            page-break-inside: avoid;
         }
 
         .photo-cell {
@@ -158,7 +162,7 @@
 
         .photo-cell img {
             max-width: 100%;
-            max-height: 210px;
+            max-height: 185px;
             width: auto;
             height: auto;
             display: block;
@@ -309,38 +313,48 @@
     </table>
 
     @if (($bap->tampilkan_foto_pdf ?? true) && ! empty($fotoDataUris))
-        <div class="page-break"></div>
+        @php
+            $fotoPages = array_chunk($fotoDataUris, 4);
+            $totalFotoPages = count($fotoPages);
+        @endphp
 
-        @include('partials.doc_kop_surat', [
-            'docKey' => 'pelengkap_bap',
-            'sekolah' => $sekolah,
-        ])
+        @foreach ($fotoPages as $pageIdx => $pageFotos)
+            <div class="page-break"></div>
 
-        <div class="title">LAMPIRAN DOKUMENTASI PEMBAYARAN</div>
-        <div class="subtitle">
-            Berita Acara Pembayaran Nomor : {{ $bap->nomor_bap ?: '-' }}
-            @if (! empty($bap->uraian_pekerjaan))
-                <br><span style="font-size: 0.9em;">Pekerjaan: {{ $bap->uraian_pekerjaan }} (Rp {{ number_format($nominal, 0, ',', '.') }})</span>
-            @endif
-        </div>
+            @include('partials.doc_kop_surat', [
+                'docKey' => 'pelengkap_bap',
+                'sekolah' => $sekolah,
+            ])
 
-        <table class="photo-grid-table">
-            @foreach (array_chunk($fotoDataUris, 2) as $rowFotos)
-                <tr>
-                    @foreach ($rowFotos as $fotoIdx => $foto)
-                        <td class="photo-cell">
-                            <img src="{{ $foto['data_uri'] }}" alt="Foto Dokumentasi Pembayaran">
-                            @if (! empty($foto['caption']))
-                                <div class="photo-caption">{{ $foto['caption'] }}</div>
-                            @endif
-                        </td>
-                    @endforeach
-                    @if (count($rowFotos) === 1)
-                        <td style="width: 50%; border: none;"></td>
-                    @endif
-                </tr>
-            @endforeach
-        </table>
+            <div class="title">LAMPIRAN DOKUMENTASI PEMBAYARAN</div>
+            <div class="subtitle">
+                Berita Acara Pembayaran Nomor : {{ $bap->nomor_bap ?: '-' }}
+                @if (! empty($bap->uraian_pekerjaan))
+                    <br><span style="font-size: 0.9em;">Pekerjaan: {{ $bap->uraian_pekerjaan }} (Rp {{ number_format($nominal, 0, ',', '.') }})</span>
+                @endif
+                @if ($totalFotoPages > 1)
+                    <br><span style="font-size: 0.85em; color: #475569;">Halaman Lampiran {{ $pageIdx + 1 }} dari {{ $totalFotoPages }}</span>
+                @endif
+            </div>
+
+            <table class="photo-grid-table">
+                @foreach (array_chunk($pageFotos, 2) as $rowFotos)
+                    <tr>
+                        @foreach ($rowFotos as $foto)
+                            <td class="photo-cell">
+                                <img src="{{ $foto['data_uri'] }}" alt="Foto Dokumentasi Pembayaran">
+                                @if (! empty($foto['caption']))
+                                    <div class="photo-caption">{{ $foto['caption'] }}</div>
+                                @endif
+                            </td>
+                        @endforeach
+                        @if (count($rowFotos) === 1)
+                            <td style="width: 50%; border: none;"></td>
+                        @endif
+                    </tr>
+                @endforeach
+            </table>
+        @endforeach
     @endif
 </body>
 

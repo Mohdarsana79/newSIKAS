@@ -17,6 +17,8 @@ class SpjTemplate extends Model
 
     public const TYPE_SURAT_PESANAN = 'surat_pesanan';
 
+    public const TYPE_SHP = 'shp';
+
     public const TYPE_BAP = 'bap';
 
     public const TYPE_SPK = 'spk';
@@ -96,6 +98,7 @@ class SpjTemplate extends Model
     public const CUSTOM_FORM_TYPES = [
         self::TYPE_BAST,
         self::TYPE_SURAT_PESANAN,
+        self::TYPE_SHP,
         self::TYPE_BAP,
         self::TYPE_SPK,
         self::TYPE_REKENING_KORAN,
@@ -112,6 +115,7 @@ class SpjTemplate extends Model
         self::TYPE_TANDA_TERIMA,
         self::TYPE_BAST,
         self::TYPE_SURAT_PESANAN,
+        self::TYPE_SHP,
         self::TYPE_BAP,
         self::TYPE_SPK,
         self::TYPE_REKENING_KORAN,
@@ -177,6 +181,7 @@ class SpjTemplate extends Model
             self::TYPE_TANDA_TERIMA => 'Tanda Terima',
             self::TYPE_BAST => 'BAST',
             self::TYPE_SURAT_PESANAN => 'Surat Pesanan',
+            self::TYPE_SHP => 'SHP (Surat Hasil Pemeriksaan)',
             self::TYPE_BAP => 'BAP (Berita Acara Pembayaran)',
             self::TYPE_SPK => 'SPK (Surat Perintah Kerja)',
             self::TYPE_REKENING_KORAN => 'Rekening Koran',

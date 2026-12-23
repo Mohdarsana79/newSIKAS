@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\SecurityHeaders;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Vite;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -18,12 +20,15 @@ class SecurityHardeningTest extends TestCase
 
         $httpResponse = $this->get('/login');
         $httpResponse->assertOk();
-        $httpResponse->assertHeader('X-Frame-Options', 'DENY');
+        $httpResponse->assertHeader('X-Frame-Options', 'SAMEORIGIN');
         $httpResponse->assertHeader('X-Content-Type-Options', 'nosniff');
         $httpResponse->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
         $httpResponse->assertHeader('Permissions-Policy', 'camera=(), geolocation=(), payment=(), usb=(), microphone=(self)');
         $httpResponse->assertHeader('X-Robots-Tag', 'noindex, nofollow, noai, noimageai');
-        $this->assertStringContainsString("frame-ancestors 'none'", (string) $httpResponse->headers->get('Content-Security-Policy'));
+        $htmlCsp = (string) $httpResponse->headers->get('Content-Security-Policy');
+        $this->assertStringContainsString("frame-ancestors 'self'", $htmlCsp);
+        $this->assertStringContainsString("frame-src 'self' blob:", $htmlCsp);
+        $this->assertStringContainsString("object-src 'none'", $htmlCsp);
         $httpResponse->assertHeaderMissing('Strict-Transport-Security');
 
         $httpsResponse = $this->get('https://sikas.example.com/login');
@@ -162,5 +167,90 @@ class SecurityHardeningTest extends TestCase
             Vite::useHotFile($originalHotFile);
             @unlink($tempHotFile);
         }
+    }
+
+    public function test_inertia_version_changes_across_auth_boundary_to_refresh_ziggy_routes(): void
+    {
+        $this->withoutVite();
+
+        // 1. Guest /login memakai scope `guest` dan hanya memuat rute publik
+        $guestRes = $this->get('/login');
+        $guestRes->assertOk();
+        $guestRes->assertSee('"login"', false);
+        $guestRes->assertDontSee('"dashboard"', false);
+        $guestVersion = (string) ($guestRes->viewData('page')['version'] ?? '');
+        $this->assertMatchesRegularExpression('/(?:^|\|)guest$/', $guestVersion);
+
+        // 2. Login nyata via POST /login lalu Inertia follow redirect ke /dashboard membawa versi guest
+        //    harus memicu 409 X-Inertia-Location reload agar browser memuat `@routes` penuh
+        $user = User::factory()->create([
+            'username' => 'ziggy_auth_tester',
+            'password' => bcrypt('SecretPass123!'),
+            'role' => 'bendahara',
+        ]);
+
+        $loginRedirect = $this->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $guestVersion,
+        ])->post('/login', [
+            'username' => 'ziggy_auth_tester',
+            'password' => 'SecretPass123!',
+        ]);
+        $loginRedirect->assertRedirect(route('dashboard', absolute: false));
+
+        $postLoginSpaRedirect = $this->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $guestVersion,
+        ])->get(route('dashboard'));
+
+        $postLoginSpaRedirect->assertStatus(409);
+        $postLoginSpaRedirect->assertHeader('X-Inertia-Location', route('dashboard'));
+
+        // 3. Kunjungan normal sebagai user terautentikasi memakai scope `auth` dan navigasi internal tetap 200 SPA
+        $this->flushHeaders();
+        $authRes = $this->get(route('dashboard'));
+        $authRes->assertOk();
+        $authRes->assertSee('"system-update.index"', false);
+        $authVersion = (string) ($authRes->viewData('page')['version'] ?? '');
+        $this->assertMatchesRegularExpression('/(?:^|\|)auth$/', $authVersion);
+        $this->assertNotSame($guestVersion, $authVersion);
+
+        $sameStateSpaRes = $this->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $authVersion,
+        ])->get(route('profile.edit'));
+        $sameStateSpaRes->assertOk();
+        $this->flushHeaders();
+
+        // 4. Logout nyata via POST /logout (auth -> guest): redirect dengan versi auth memicu 409 reload
+        $logoutRedirect = $this->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $authVersion,
+        ])->post('/logout');
+        $logoutRedirect->assertRedirect('/');
+
+        $postLogoutSpa = $this->withHeaders([
+            'X-Inertia' => 'true',
+            'X-Inertia-Version' => $authVersion,
+        ])->get(route('login'));
+
+        $postLogoutSpa->assertStatus(409);
+        $postLogoutSpa->assertHeader('X-Inertia-Location', route('login'));
+    }
+
+    public function test_security_headers_allow_same_origin_pdf_iframe_preview(): void
+    {
+        $middleware = app(SecurityHeaders::class);
+        $request = Request::create('/preview.pdf', 'GET');
+
+        $response = $middleware->handle(
+            $request,
+            fn () => response('%PDF-1.4', 200, ['Content-Type' => 'application/pdf'])
+        );
+
+        $this->assertSame('SAMEORIGIN', $response->headers->get('X-Frame-Options'));
+        $pdfCsp = (string) $response->headers->get('Content-Security-Policy');
+        $this->assertStringContainsString("frame-ancestors 'self'", $pdfCsp);
+        $this->assertStringContainsString("object-src 'self' blob:", $pdfCsp);
     }
 }

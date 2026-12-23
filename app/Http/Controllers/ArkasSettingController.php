@@ -511,6 +511,60 @@ class ArkasSettingController extends Controller
     }
 
     /**
+     * Membuat Token Helper baru, menyimpan hash SHA-256 (untuk verifikasi) dan salinan terenkripsi
+     * (agar pengguna berwenang dapat menyalinnya kembali), tanpa mematikan token .bat Agent Sync.
+     */
+    public function generateHelperToken(ArkasStateStore $stateStore): JsonResponse
+    {
+        if (! $stateStore->hasAgentPin()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Atur PIN Sinkronisasi (4-6 digit) terlebih dahulu sebelum membuat Token Helper.',
+            ], 422);
+        }
+
+        $plainToken = $stateStore->rotateHelperToken();
+
+        return response()->json([
+            'status' => 'ok',
+            'message' => 'Token Helper baru berhasil dibuat, disimpan (hash SHA-256 & terenkripsi), dan siap disalin.',
+            'token' => $plainToken,
+            'agent' => $stateStore->getAgentSummary(),
+        ], 200, [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    /**
+     * Mengambil kembali Token Helper yang tersimpan terenkripsi untuk ditampilkan atau disalin oleh pengguna berwenang.
+     */
+    public function revealHelperToken(ArkasStateStore $stateStore): JsonResponse
+    {
+        if (! $stateStore->hasHelperToken()) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Belum ada Token Helper aktif.',
+            ], 404);
+        }
+
+        $plainToken = $stateStore->getDecryptedHelperToken();
+        if ($plainToken === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Token Helper lama hanya tersimpan sebagai hash. Klik "Buat Token Baru" agar token bisa disalin ulang.',
+            ], 422);
+        }
+
+        return response()->json([
+            'status' => 'ok',
+            'token' => $plainToken,
+            'agent' => $stateStore->getAgentSummary(),
+        ], 200, [
+            'Cache-Control' => 'no-store, no-cache, must-revalidate',
+        ]);
+    }
+
+    /**
      * Membuat kode pairing 6 digit sekali pakai (TTL 5 menit) agar .exe standalone bisa terhubung tanpa sikas-helper.json.
      */
     public function generateHelperPairingCode(ArkasStateStore $stateStore): JsonResponse

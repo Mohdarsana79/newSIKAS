@@ -15,6 +15,7 @@ use App\Models\RefSatuan;
 use App\Models\SekolahProfile;
 use App\Services\Ai\AiProviderResolver;
 use App\Services\Pbd\PbdAiPlannerService;
+use App\Services\Pbd\PbdReportDataPairingService;
 use App\Services\Pbd\RaporPendidikanExcelParser;
 use App\Support\OfficialIdLabel;
 use App\Support\PdfPaperHelper;
@@ -64,6 +65,7 @@ class PbdArkasController extends Controller
                 'recommendations',
                 'rkjpItems' => fn ($q) => $q->withCount('arkasItems'),
                 'arkasItems',
+                'report',
             ]);
         }
 
@@ -89,6 +91,7 @@ class PbdArkasController extends Controller
         return Inertia::render('PbdArkas/Index', [
             'plans' => $plans,
             'activePlan' => $activePlan,
+            'reportPairingSummary' => $activePlan ? app(PbdReportDataPairingService::class)->buildUiSummary($activePlan) : null,
             'sekolah' => $sekolah,
             'satuanOptions' => RefSatuan::activeOptions(),
             'kodeKegiatanOptions' => $kodeKegiatanOptions,
@@ -321,7 +324,7 @@ class PbdArkasController extends Controller
         $validated = $request->validate([
             'recommendation_id' => 'nullable|integer|exists:pbd_rapor_recommendations,id',
             'kode_indikator' => 'nullable|string|max:40',
-            'capaian_level' => ['nullable', Rule::in(['kurang', 'sedang', 'baik', 'tidak_tersedia'])],
+            'capaian_level' => ['nullable', Rule::in(PbdRaporIndicator::CAPAIAN_LEVELS)],
             'identifikasi' => 'required|string|max:1000',
             'akar_masalah' => 'required|string|max:1000',
             'kegiatan_benahi' => 'required|string|max:2000',
@@ -360,7 +363,7 @@ class PbdArkasController extends Controller
             'items' => 'required|array|min:1|max:50',
             'items.*.recommendation_id' => 'nullable|integer',
             'items.*.kode_indikator' => 'nullable|string|max:40',
-            'items.*.capaian_level' => ['nullable', Rule::in(['kurang', 'sedang', 'baik', 'tidak_tersedia'])],
+            'items.*.capaian_level' => ['nullable', Rule::in(PbdRaporIndicator::CAPAIAN_LEVELS)],
             'items.*.identifikasi' => 'required|string|max:1000',
             'items.*.akar_masalah' => 'required|string|max:1000',
             'items.*.kegiatan_benahi' => 'required|string|max:2000',
@@ -408,7 +411,7 @@ class PbdArkasController extends Controller
 
         $validated = $request->validate([
             'kode_indikator' => 'nullable|string|max:40',
-            'capaian_level' => ['nullable', Rule::in(['kurang', 'sedang', 'baik', 'tidak_tersedia'])],
+            'capaian_level' => ['nullable', Rule::in(PbdRaporIndicator::CAPAIAN_LEVELS)],
             'identifikasi' => 'required|string|max:1000',
             'akar_masalah' => 'required|string|max:1000',
             'kegiatan_benahi' => 'required|string|max:2000',

@@ -117,4 +117,12 @@ class RekapPajakSettingService
     {
         return $this->isSyncSetorPajakTanggalBelanja() ? 'tanggal_transaksi' : 'tanggal_lapor';
     }
+
+    /**
+     * Nama kolom tanggal yang digunakan untuk penyetoran pajak daerah pada laporan.
+     */
+    public function setorPajakDaerahDateColumn(): string
+    {
+        return $this->isSyncSetorPajakTanggalBelanja() ? 'tanggal_transaksi' : 'tanggal_lapor_pajak_daerah';
+    }
 }

@@ -20,7 +20,7 @@ class SecurityHeaders
             return $response;
         }
 
-        $response->headers->set('X-Frame-Options', 'DENY');
+        $response->headers->set('X-Frame-Options', 'SAMEORIGIN');
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), geolocation=(), payment=(), usb=(), microphone=(self)');
@@ -28,7 +28,7 @@ class SecurityHeaders
         $response->headers->remove('X-Powered-By');
 
         if (config('security.headers.csp_enabled', true) && ! $response->headers->has('Content-Security-Policy')) {
-            $response->headers->set('Content-Security-Policy', $this->buildCspHeader());
+            $response->headers->set('Content-Security-Policy', $this->buildCspHeader($response));
         }
 
         if ($request->isSecure() && config('security.headers.hsts_enabled', true)) {
@@ -39,11 +39,14 @@ class SecurityHeaders
         return $response;
     }
 
-    protected function buildCspHeader(): string
+    protected function buildCspHeader(Response $response): string
     {
         $isDevHot = app()->environment('local') && Vite::isRunningHot();
         $hot = $isDevHot ? $this->resolveViteHotOrigins() : ['http' => [], 'ws' => []];
         $joinTokens = static fn (array $tokens): string => implode(' ', array_values(array_unique($tokens)));
+        $contentTypeHeader = (string) $response->headers->get('Content-Type', '');
+        $mimeType = strtolower(trim(explode(';', $contentTypeHeader, 2)[0]));
+        $isPdfResponse = $mimeType === 'application/pdf';
 
         $styleSrc = $joinTokens(array_merge(["'self'", "'unsafe-inline'"], $hot['http']));
         $scriptSrc = $joinTokens($isDevHot
@@ -54,13 +57,14 @@ class SecurityHeaders
         $imgSrc = $joinTokens(array_merge(["'self'", 'data:', 'blob:', 'https:'], $hot['http']));
         $mediaSrc = $joinTokens(array_merge(["'self'", 'blob:', 'data:'], $hot['http']));
         $workerSrc = $joinTokens(array_merge(["'self'", 'blob:'], $hot['http']));
+        $objectSrc = $isPdfResponse ? "'self' blob:" : "'none'";
 
         $directives = [
             "default-src 'self'",
             "base-uri 'self'",
             "form-action 'self'",
-            "frame-ancestors 'none'",
-            "object-src 'none'",
+            "frame-ancestors 'self'",
+            "object-src {$objectSrc}",
             "img-src {$imgSrc}",
             "media-src {$mediaSrc}",
             "font-src {$fontSrc}",

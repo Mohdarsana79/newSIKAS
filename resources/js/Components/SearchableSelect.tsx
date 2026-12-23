@@ -1,10 +1,11 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { useState, useRef, useEffect, useMemo, type ReactNode } from 'react';
 
 interface ColumnDef {
     header: string;
     field: string;
     width?: string;
     className?: string; // Optional for specific styling like font-bold
+    render?: (option: any) => ReactNode;
 }
 
 interface SearchableSelectProps {
@@ -16,6 +17,7 @@ interface SearchableSelectProps {
     placeholder?: string;
     className?: string;
     labelRenderer?: (option: any) => string; // How to display the selected value in the input box
+    rowClassName?: (option: any) => string;
     error?: string;
 }
 
@@ -28,6 +30,7 @@ export default function SearchableSelect({
     placeholder = 'Pilih...',
     className = '',
     labelRenderer,
+    rowClassName,
     error
 }: SearchableSelectProps) {
     const [isOpen, setIsOpen] = useState(false);
@@ -103,7 +106,7 @@ export default function SearchableSelect({
 
             {/* Dropdown Panel */}
             {isOpen && (
-                <div className="absolute left-0 z-50 mt-1 flex max-h-[360px] w-full min-w-0 max-w-[calc(100vw-2rem)] sm:min-w-[440px] flex-col overflow-x-auto overflow-y-hidden rounded-2xl border border-white bg-white shadow-float dark:border-white/10 dark:bg-[#15131F]">
+                <div className="absolute left-0 z-50 mt-1 flex max-h-[360px] w-full min-w-0 max-w-[calc(100vw-2rem)] sm:min-w-[540px] flex-col overflow-x-auto overflow-y-hidden rounded-2xl border border-white bg-white shadow-float dark:border-white/10 dark:bg-[#15131F]">
 
                     {/* Search Bar */}
                     <div className="sticky top-0 border-b border-slate-100 bg-slate-50/80 p-2 dark:border-white/5 dark:bg-white/[0.03]">
@@ -132,25 +135,33 @@ export default function SearchableSelect({
                     {/* Options List */}
                     <div className="sikas-scroll max-h-[300px] overflow-y-auto">
                         {filteredOptions.length > 0 ? (
-                            filteredOptions.map((option) => (
-                                <div
-                                    key={option.id}
-                                    className={`
-                                        flex cursor-pointer border-b border-slate-100 px-3 py-2 transition-colors last:border-0 hover:bg-lime-50/60 dark:border-white/5 dark:hover:bg-white/5
-                                        ${value === option.id ? 'bg-lime-100/60 dark:bg-lime-400/10' : ''}
-                                    `}
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleSelect(option);
-                                    }}
-                                >
-                                    {displayColumns.map((col, idx) => (
-                                        <div key={idx} className={`${col.width || 'flex-1'} px-2 text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 ${col.className || ''}`}>
-                                            {option[col.field] ?? '-'}
-                                        </div>
-                                    ))}
-                                </div>
-                            ))
+                            filteredOptions.map((option) => {
+                                const isSelected =
+                                    value !== '' &&
+                                    value !== null &&
+                                    value !== undefined &&
+                                    String(value) === String(option.id);
+                                return (
+                                    <div
+                                        key={option.id}
+                                        className={`
+                                            flex cursor-pointer border-b border-slate-100 px-3 py-2 transition-colors last:border-0 hover:bg-lime-50/60 dark:border-white/5 dark:hover:bg-white/5
+                                            ${isSelected ? 'bg-lime-100/60 dark:bg-lime-400/10' : ''}
+                                            ${rowClassName ? rowClassName(option) : ''}
+                                        `}
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleSelect(option);
+                                        }}
+                                    >
+                                        {displayColumns.map((col, idx) => (
+                                            <div key={idx} className={`${col.width || 'flex-1'} px-2 text-[11.5px] font-semibold text-slate-700 dark:text-slate-300 ${col.className || ''}`}>
+                                                {col.render ? col.render(option) : (option[col.field] ?? '-')}
+                                            </div>
+                                        ))}
+                                    </div>
+                                );
+                            })
                         ) : (
                             <div className="px-4 py-8 text-center text-[11px] font-semibold text-slate-400 dark:text-slate-500">
                                 Tidak ada data yang cocok.

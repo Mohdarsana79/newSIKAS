@@ -26,6 +26,7 @@ export type FeatureIconKey =
     | 'tanda_terima'
     | 'bast'
     | 'surat_pesanan'
+    | 'shp'
     | 'bap'
     | 'spk'
     | 'sppd_perjis'
@@ -200,6 +201,16 @@ const VARIANT_MODULE_TEMPLATES: VariantModuleTemplate[] = [
         tone: 'amber',
         moduleKey: 'surat_pesanan',
         keywords: ['surat pesanan', 'sp', 'pemesanan', 'belanja', 'spj'],
+    },
+    {
+        idPrefix: 'shp',
+        baseTitle: 'SHP (Surat Hasil Pemeriksaan)',
+        descriptionPrefix: 'Buat Surat Hasil Pemeriksaan barang/jasa hasil pekerjaan dan cetak PDF/Word',
+        routeSuffix: 'shp.index',
+        iconKey: 'shp',
+        tone: 'mint',
+        moduleKey: 'shp',
+        keywords: ['shp', 'surat hasil pemeriksaan', 'pemeriksaan barang', 'pemeriksaan pekerjaan', 'spj'],
     },
     {
         idPrefix: 'bap',
@@ -488,6 +499,17 @@ export const FEATURE_SEARCH_ITEMS: FeatureSearchItem[] = [
         keywords: ['surat pesanan', 'sp', 'pesanan', 'toko', 'penyedia', 'spj'],
         moduleKey: 'surat_pesanan',
         action: { type: 'route', routeName: 'surat-pesanan.index' },
+    },
+    {
+        id: 'shp',
+        title: 'SHP (Surat Hasil Pemeriksaan)',
+        description: 'Buat Surat Hasil Pemeriksaan barang/jasa hasil pekerjaan beserta spesifikasi & kondisi.',
+        category: 'Fitur Pelengkap',
+        iconKey: 'shp',
+        tone: 'mint',
+        keywords: ['shp', 'surat hasil pemeriksaan', 'pemeriksaan barang', 'spesifikasi', 'kondisi', 'spj'],
+        moduleKey: 'shp',
+        action: { type: 'route', routeName: 'shp.index' },
     },
     {
         id: 'bap',

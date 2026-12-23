@@ -40,6 +40,9 @@ abstract class SpjDocxTemplateEngine
         'logo_bank' => ['width' => '75pt', 'height' => '', 'ratio' => true, 'fit_margin' => false],
     ];
 
+    /** @var array{width: string, height: string, ratio: bool, fit_margin: bool} */
+    protected const DYNAMIC_BAP_PHOTO_CONFIG = ['width' => '210pt', 'height' => '', 'ratio' => true, 'fit_margin' => false];
+
     public function __construct(
         protected SkSuratService $skSuratService,
     ) {}
@@ -72,14 +75,16 @@ abstract class SpjDocxTemplateEngine
         $imageVars = [];
 
         foreach ($report['variables'] as $var) {
+            $trimmedVar = trim($var);
             $imageBaseKey = $this->resolveImageVariableBaseKey($var);
             if ($imageBaseKey !== null) {
                 $recognized[$imageBaseKey] = true;
                 $imageVars[$imageBaseKey] = true;
-            } elseif (isset($knownLookup[$var])) {
-                $recognized[$var] = true;
-                if (isset($itemLookup[$var])) {
-                    $itemTableVars[$var] = true;
+            } elseif (isset($knownLookup[$trimmedVar])
+                || (isset($knownLookup['foto_dokumentasi_1_keterangan']) && preg_match('/^foto_dokumentasi_[1-9]\d*_keterangan$/', $trimmedVar))) {
+                $recognized[$trimmedVar] = true;
+                if (isset($itemLookup[$trimmedVar])) {
+                    $itemTableVars[$trimmedVar] = true;
                 }
             } else {
                 $unrecognized[$var] = true;
@@ -762,7 +767,20 @@ abstract class SpjDocxTemplateEngine
         $injectedKeys = [];
         $kopLandscapeCapped = false;
 
-        foreach (self::IMAGE_VARIABLES as $key => $config) {
+        $imageKeys = array_keys(self::IMAGE_VARIABLES);
+        foreach ($rawTemplateVars as $rawVar) {
+            $resolvedKey = $this->resolveImageVariableBaseKey($rawVar);
+            if ($resolvedKey !== null && ! in_array($resolvedKey, $imageKeys, true)) {
+                $imageKeys[] = $resolvedKey;
+            }
+        }
+
+        foreach ($imageKeys as $key) {
+            $config = $this->resolveImageVariableConfig($key);
+            if ($config === null) {
+                continue;
+            }
+
             $matchingRawVars = [];
             foreach ($rawTemplateVars as $rawVar) {
                 if ($this->resolveImageVariableBaseKey($rawVar) === $key) {
@@ -1246,7 +1264,7 @@ abstract class SpjDocxTemplateEngine
 
         $segments = explode(':', $trimmed, 2);
         $base = trim($segments[0]);
-        if (! array_key_exists($base, self::IMAGE_VARIABLES)) {
+        if ($this->resolveImageVariableConfig($base) === null) {
             return null;
         }
 
@@ -1257,6 +1275,22 @@ abstract class SpjDocxTemplateEngine
         $parsed = $this->parseRawInlineImageArgs($trimmed);
 
         return $parsed['valid'] ? $base : null;
+    }
+
+    /**
+     * @return array{width: string, height: string, ratio: bool, fit_margin: bool}|null
+     */
+    protected function resolveImageVariableConfig(string $baseKey): ?array
+    {
+        if (array_key_exists($baseKey, self::IMAGE_VARIABLES)) {
+            return self::IMAGE_VARIABLES[$baseKey];
+        }
+
+        if (preg_match('/^foto_dokumentasi_[1-9]\d*$/', $baseKey)) {
+            return self::DYNAMIC_BAP_PHOTO_CONFIG;
+        }
+
+        return null;
     }
 
     /**

@@ -212,7 +212,7 @@ export default function NotificationModal({ show, onClose, notification }: Notif
                     <div className="text-right">
                         <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                             {isTerima
-                                ? 'Harap segera setor & input NTPN'
+                                ? 'Harap segera setor & input NTPN / SSPD'
                                 : 'Tersimpan dengan bukti setor'}
                         </span>
                     </div>
@@ -248,7 +248,7 @@ export default function NotificationModal({ show, onClose, notification }: Notif
                                         </th>
                                         {!isTerima && (
                                             <th scope="col" className="px-3.5 py-2.5 text-left text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                                NTPN
+                                                NTPN / SSPD
                                             </th>
                                         )}
                                         <th scope="col" className="px-3.5 py-2.5 text-right text-[9.5px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">

@@ -5,10 +5,11 @@ import useVariantRoute from '@/Hooks/useVariantRoute';
 import axios from 'axios';
 import ModalFormBast from './ModalFormBast';
 import ModalDetailBast from './ModalDetailBast';
+import ModalNomorNotaBast, { type BastNotaModalData } from './ModalNomorNotaBast';
 import ModalPreview from './ModalPreview';
 import ModalPrintSettings from './ModalPrintSettings';
 import ModalConfirmDelete from './ModalConfirmDelete';
-import { Eye, FileText, Edit, Trash2, List, CalendarDays, Files } from 'lucide-react';
+import { Eye, FileText, Edit, Trash2, List, CalendarDays, Files, Receipt } from 'lucide-react';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
@@ -28,6 +29,18 @@ import { resolveCanManageSpjTemplates, useSpjCustomTemplates } from '@/Component
 const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     window.dispatchEvent(new CustomEvent('toast-notification', { detail: { message, type } }));
 };
+
+function getBastNotaMeta(bast: any): { notaCount: number; hasNota: boolean } {
+    const notaCount = Array.isArray(bast?.nomor_nota_list)
+        ? bast.nomor_nota_list.filter((n: unknown) => {
+              const trimmed = n != null ? String(n).trim() : '';
+              return trimmed !== '' && trimmed !== '-';
+          }).length
+        : 0;
+    const hasBku = Array.isArray(bast?.bku_items) && bast.bku_items.length > 0;
+    const hasDisplay = Boolean(bast?.nomor_nota_display && bast.nomor_nota_display !== '-');
+    return { notaCount, hasNota: notaCount > 0 || hasBku || hasDisplay };
+}
 
 const SELECT_CLASS =
     'w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10';
@@ -69,6 +82,7 @@ export default function BastIndex({ auth }: { auth: any }) {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [deleteId, setDeleteId] = useState<number | null>(null);
     const [editData, setEditData] = useState<any>(null);
+    const [notaModalBast, setNotaModalBast] = useState<BastNotaModalData | null>(null);
     const [previewData, setPreviewData] = useState<any>(null);
 
     useEffect(() => {
@@ -347,7 +361,7 @@ export default function BastIndex({ auth }: { auth: any }) {
                                     <InputLabel>Pencarian</InputLabel>
                                     <TextInput
                                         type="text"
-                                        placeholder="Cari uraian BKU, Nomor BAST..."
+                                        placeholder="Cari No. Nota, uraian BKU, Nomor BAST..."
                                         value={search}
                                         onChange={e => setSearch(e.target.value)}
                                     />
@@ -399,15 +413,42 @@ export default function BastIndex({ auth }: { auth: any }) {
                             <MobileCardSkeleton count={4} />
                         ) : basts.length > 0 ? (
                             <MobileCardList>
-                                {basts.map((bast, idx) => (
+                                {basts.map((bast, idx) => {
+                                    const { notaCount, hasNota } = getBastNotaMeta(bast);
+                                    return (
                                     <MobileListItem
                                         key={bast.id}
                                         index={idx}
                                         tone="violet"
                                         icon={<FileText className="h-5 w-5" />}
                                         title={bast.uraian}
-                                        subtitle={`No. BAST: ${bast.nomor_bast}`}
+                                        subtitle={`No. BAST: ${bast.nomor_bast || '-'}`}
                                         meta={bast.tanggal}
+                                        badge={
+                                            hasNota || (bast.bku_count ?? 0) > 1 ? (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {hasNota && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setNotaModalBast(bast);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 rounded-full border border-brand-200/80 bg-brand-50/80 px-2 py-0.5 text-[10px] font-extrabold text-brand-700 transition hover:bg-brand-100 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-200"
+                                                            title="Lihat daftar nomor nota"
+                                                        >
+                                                            <Receipt className="h-3 w-3" />
+                                                            <span>{notaCount > 0 ? `${notaCount} Nota` : 'Nota'}</span>
+                                                        </button>
+                                                    )}
+                                                    {bast.bku_count > 1 && (
+                                                        <StatusBadge tone="violet" dot={false}>
+                                                            {bast.bku_count} BKU
+                                                        </StatusBadge>
+                                                    )}
+                                                </div>
+                                            ) : undefined
+                                        }
                                         footer={
                                             <div className="flex flex-wrap items-center gap-1.5">
                                                 <button
@@ -463,7 +504,8 @@ export default function BastIndex({ auth }: { auth: any }) {
                                             </div>
                                         }
                                     />
-                                ))}
+                                    );
+                                })}
                             </MobileCardList>
                         ) : (
                             <EmptyState title="Tidak ada data BAST" />
@@ -475,6 +517,7 @@ export default function BastIndex({ auth }: { auth: any }) {
                             <tr>
                                 <th className="text-left">No</th>
                                 <th className="text-left">No. BAST</th>
+                                <th className="text-left">No. Nota</th>
                                 <th className="text-left">Uraian Transaksi</th>
                                 <th className="text-left">Tgl BAST</th>
                                 <th className="text-right">Aksi</th>
@@ -483,16 +526,46 @@ export default function BastIndex({ auth }: { auth: any }) {
                         <tbody>
                             {loading ? (
                                 <tr>
-                                    <td colSpan={5} className="px-6 py-8 text-center !text-[11.5px] font-semibold text-slate-400 dark:text-slate-500">
+                                    <td colSpan={6} className="px-6 py-8 text-center !text-[11.5px] font-semibold text-slate-400 dark:text-slate-500">
                                         Memuat data...
                                     </td>
                                 </tr>
                             ) : basts.length > 0 ? (
-                                basts.map((bast, idx) => (
+                                basts.map((bast) => {
+                                    const { notaCount, hasNota } = getBastNotaMeta(bast);
+                                    return (
                                     <tr key={bast.id}>
                                         <td className="text-sikas-num">{bast.number}</td>
                                         <td className="text-sikas-num whitespace-nowrap">{bast.nomor_bast}</td>
-                                        <td className="max-w-sm truncate" title={bast.uraian}>{bast.uraian}</td>
+                                        <td className="whitespace-nowrap">
+                                            {!hasNota ? (
+                                                <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                                                    -
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setNotaModalBast(bast)}
+                                                    title={bast.nomor_nota_display || 'Lihat daftar nomor nota'}
+                                                    className="inline-flex items-center gap-1.5 rounded-full border border-brand-200/80 bg-brand-50/75 px-2.5 py-1 text-[11px] font-extrabold text-brand-700 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-100/80 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+                                                >
+                                                    <Receipt className="h-3 w-3 shrink-0" />
+                                                    <span>{notaCount > 0 ? `${notaCount} Nota` : 'Lihat Nota'}</span>
+                                                </button>
+                                            )}
+                                        </td>
+                                        <td className="max-w-sm">
+                                            <div className="flex items-center gap-2">
+                                                <span className="truncate" title={bast.uraian}>
+                                                    {bast.uraian}
+                                                </span>
+                                                {bast.bku_count > 1 && (
+                                                    <StatusBadge tone="violet" dot={false}>
+                                                        {bast.bku_count} BKU
+                                                    </StatusBadge>
+                                                )}
+                                            </div>
+                                        </td>
                                         <td className="text-sikas-num whitespace-nowrap">{bast.tanggal}</td>
                                         <td>
                                             <div className="flex items-center justify-end gap-1.5">
@@ -566,10 +639,11 @@ export default function BastIndex({ auth }: { auth: any }) {
                                             </div>
                                         </td>
                                     </tr>
-                                ))
+                                    );
+                                })
                             ) : (
                                 <tr>
-                                    <td colSpan={5} className="px-6 py-4">
+                                    <td colSpan={6} className="px-6 py-4">
                                         <EmptyState
                                             title="Tidak ada data BAST"
                                             icon={
@@ -604,6 +678,12 @@ export default function BastIndex({ auth }: { auth: any }) {
                     fetchData(); // refresh to get updated uraian_details logic
                 }}
                 bastData={editData}
+            />
+
+            <ModalNomorNotaBast
+                show={Boolean(notaModalBast)}
+                onClose={() => setNotaModalBast(null)}
+                bast={notaModalBast}
             />
 
             <ModalPreview 

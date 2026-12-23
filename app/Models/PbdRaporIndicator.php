@@ -10,6 +10,8 @@ class PbdRaporIndicator extends Model
 {
     use HasFactory;
 
+    public const CAPAIAN_BELUM_MEMADAI = 'belum_memadai';
+
     public const CAPAIAN_KURANG = 'kurang';
 
     public const CAPAIAN_SEDANG = 'sedang';
@@ -17,6 +19,15 @@ class PbdRaporIndicator extends Model
     public const CAPAIAN_BAIK = 'baik';
 
     public const CAPAIAN_TIDAK_TERSEDIA = 'tidak_tersedia';
+
+    /** @var array<int, string> */
+    public const CAPAIAN_LEVELS = [
+        self::CAPAIAN_BELUM_MEMADAI,
+        self::CAPAIAN_KURANG,
+        self::CAPAIAN_SEDANG,
+        self::CAPAIAN_BAIK,
+        self::CAPAIAN_TIDAK_TERSEDIA,
+    ];
 
     protected $table = 'pbd_rapor_indicators';
 

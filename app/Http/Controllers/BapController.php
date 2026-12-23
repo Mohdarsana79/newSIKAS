@@ -7,6 +7,7 @@ use App\Exceptions\ExternalStorageNotReadyException;
 use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
+use App\Services\BapBkuService;
 use App\Services\ExternalStorageService;
 use App\Services\ImageOptimizationService;
 use App\Services\SpjTemplateService;
@@ -15,8 +16,8 @@ use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -24,8 +25,6 @@ use Inertia\Inertia;
 class BapController extends Controller
 {
     use HandlesSpjCustomTemplates;
-
-    public const MAX_FOTOS = 4;
 
     protected string $variant;
 
@@ -35,8 +34,12 @@ class BapController extends Controller
 
     protected string $Bap;
 
-    public function __construct()
+    protected BapBkuService $bapBkuService;
+
+    public function __construct(?BapBkuService $bapBkuService = null)
     {
+        $this->bapBkuService = $bapBkuService ?? app(BapBkuService::class);
+
         $this->middleware(function ($request, $next) {
             $this->variant = app()->bound('variant') ? app('variant') : 'reguler';
             $this->Penganggaran = VariantConfig::getModelClass('penganggaran', $this->variant);
@@ -59,8 +62,14 @@ class BapController extends Controller
             $tahun = $request->input('tahun', '');
             $startDate = $request->input('start_date', '');
             $endDate = $request->input('end_date', '');
+            $like = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
 
-            $query = ($this->Bap)::with(['penganggaran', 'sekolah', 'bukuKasUmum.uraianDetails']);
+            $query = ($this->Bap)::with([
+                'penganggaran',
+                'sekolah',
+                'bukuKasUmum.uraianDetails',
+                'bukuKasUmums.uraianDetails',
+            ]);
 
             if ($tahun && is_numeric($tahun)) {
                 $query->where(VariantConfig::penganggaranFk($this->variant), $tahun);
@@ -72,37 +81,54 @@ class BapController extends Controller
             }
 
             if ($startDate) {
-                $query->whereHas('bukuKasUmum', function ($q) use ($startDate) {
-                    $q->whereDate('tanggal_transaksi', '>=', $startDate);
+                $query->where(function ($q) use ($startDate) {
+                    $q->whereHas('bukuKasUmum', function ($sub) use ($startDate) {
+                        $sub->whereDate('tanggal_transaksi', '>=', $startDate);
+                    })->orWhereHas('bukuKasUmums', function ($sub) use ($startDate) {
+                        $sub->whereDate('tanggal_transaksi', '>=', $startDate);
+                    });
                 });
             }
 
             if ($endDate) {
-                $query->whereHas('bukuKasUmum', function ($q) use ($endDate) {
-                    $q->whereDate('tanggal_transaksi', '<=', $endDate);
+                $query->where(function ($q) use ($endDate) {
+                    $q->whereHas('bukuKasUmum', function ($sub) use ($endDate) {
+                        $sub->whereDate('tanggal_transaksi', '<=', $endDate);
+                    })->orWhereHas('bukuKasUmums', function ($sub) use ($endDate) {
+                        $sub->whereDate('tanggal_transaksi', '<=', $endDate);
+                    });
                 });
             }
 
             if ($search !== '') {
-                $query->where(function ($q) use ($search) {
-                    $q->where('nomor_bap', 'ILIKE', "%{$search}%")
-                        ->orWhere('pihak_pertama_nama', 'ILIKE', "%{$search}%")
-                        ->orWhere('pihak_kedua_nama', 'ILIKE', "%{$search}%")
-                        ->orWhere('pihak_kedua_instansi', 'ILIKE', "%{$search}%")
-                        ->orWhere('uraian_pekerjaan', 'ILIKE', "%{$search}%")
-                        ->orWhereHas('bukuKasUmum', function ($q2) use ($search) {
-                            $q2->where('uraian', 'ILIKE', "%{$search}%")
-                                ->orWhere('uraian_opsional', 'ILIKE', "%{$search}%");
-                        });
+                $applyBkuSearch = function ($q2) use ($search, $like) {
+                    $q2->where('uraian', $like, "%{$search}%")
+                        ->orWhere('uraian_opsional', $like, "%{$search}%")
+                        ->orWhere('id_transaksi', $like, "%{$search}%")
+                        ->orWhere('nomor_nota_arkas', $like, "%{$search}%")
+                        ->orWhere('nama_toko', $like, "%{$search}%")
+                        ->orWhere('nama_penerima_pembayaran', $like, "%{$search}%");
+                };
+
+                $query->where(function ($q) use ($search, $like, $applyBkuSearch) {
+                    $q->where('nomor_bap', $like, "%{$search}%")
+                        ->orWhere('pihak_pertama_nama', $like, "%{$search}%")
+                        ->orWhere('pihak_kedua_nama', $like, "%{$search}%")
+                        ->orWhere('pihak_kedua_instansi', $like, "%{$search}%")
+                        ->orWhere('uraian_pekerjaan', $like, "%{$search}%")
+                        ->orWhereHas('bukuKasUmum', $applyBkuSearch)
+                        ->orWhereHas('bukuKasUmums', $applyBkuSearch);
                 });
             }
 
             $baps = $query->latest()->paginate(10);
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
 
-            $formatted = $baps->map(function ($bap, $index) use ($baps) {
+            $formatted = $baps->map(function ($bap, $index) use ($baps, $penganggaranFk) {
                 $number = ($baps->currentPage() - 1) * $baps->perPage() + $index + 1;
-                $bku = $bap->bukuKasUmum;
-                $nominal = $bap->nominal !== null ? (float) $bap->nominal : $this->resolveBkuTotal($bku);
+                $combined = $this->bapBkuService->collectCombinedData($bap);
+                $primaryBku = $bap->bukuKasUmum ?? $combined['bkus']->first();
+                $nominal = $bap->nominal !== null ? (float) $bap->nominal : (float) $combined['total'];
                 $fotos = $this->formatPhotosForClient($bap->foto_dokumentasi);
                 $jenisNipKs = OfficialIdLabel::normalize($bap->penganggaran?->jenis_nip_kepala_sekolah ?? null);
 
@@ -110,13 +136,22 @@ class BapController extends Controller
                     'id' => $bap->id,
                     'number' => $number,
                     'nomor_bap' => $bap->nomor_bap,
-                    'uraian' => $bap->uraian_pekerjaan ?: ($bku?->uraian_opsional ?? $bku?->uraian ?? '-'),
+                    'uraian' => $bap->uraian_pekerjaan ?: $combined['uraian_summary'],
+                    'nomor_nota_list' => $combined['nomor_nota_list'],
+                    'nomor_nota_display' => $combined['nomor_nota_display'],
+                    'bku_count' => count($combined['bku_ids']),
+                    'bku_ids' => $combined['bku_ids'],
+                    'bku_items' => $combined['bku_items'],
+                    'total_nominal' => $combined['total'],
+                    'combined_items' => $combined['items'],
+                    'tahun_anggaran_id' => $bap->$penganggaranFk,
+                    'tahun_anggaran' => $bap->penganggaran?->tahun_anggaran ? (string) $bap->penganggaran->tahun_anggaran : '',
                     'tanggal' => $bap->tanggal_bap
                         ? Carbon::parse($bap->tanggal_bap)->format('d/m/Y')
-                        : ($bku?->tanggal_transaksi ? Carbon::parse($bku->tanggal_transaksi)->format('d/m/Y') : '-'),
+                        : ($primaryBku?->tanggal_transaksi ? Carbon::parse($primaryBku->tanggal_transaksi)->format('d/m/Y') : '-'),
                     'tanggal_bap_raw' => $bap->tanggal_bap
                         ? Carbon::parse($bap->tanggal_bap)->format('Y-m-d')
-                        : ($bku?->tanggal_transaksi ? Carbon::parse($bku->tanggal_transaksi)->format('Y-m-d') : ''),
+                        : ($primaryBku?->tanggal_transaksi ? Carbon::parse($primaryBku->tanggal_transaksi)->format('Y-m-d') : ''),
                     'pihak_pertama_nama' => $bap->pihak_pertama_nama,
                     'pihak_pertama_nip' => $bap->pihak_pertama_nip,
                     'pihak_pertama_jabatan' => $bap->pihak_pertama_jabatan,
@@ -178,8 +213,11 @@ class BapController extends Controller
     {
         try {
             $bkuFk = VariantConfig::bkuFk($this->variant);
-            $validated = $request->validate([
-                $bkuFk => 'required|exists:'.(new $this->BukuKasUmum)->getTable().',id',
+            $bkuTable = (new $this->BukuKasUmum)->getTable();
+            $validated = $request->validate(array_merge([
+                $bkuFk => 'required_without:bku_ids|nullable|exists:'.$bkuTable.',id',
+                'bku_ids' => 'nullable|array|min:1',
+                'bku_ids.*' => 'integer|distinct|exists:'.$bkuTable.',id',
                 'nomor_bap' => 'nullable|string|max:255',
                 'tanggal_bap' => 'nullable|date',
                 'pihak_pertama_nama' => 'nullable|string|max:255',
@@ -199,108 +237,128 @@ class BapController extends Controller
                 'nama_kegiatan' => 'nullable|string|max:1000',
                 'nominal' => 'nullable|numeric|min:0',
                 'tampilkan_foto_pdf' => 'nullable',
-                'foto_files' => 'nullable|array|max:'.self::MAX_FOTOS,
-                'foto_files.*' => 'image|mimes:jpeg,png,jpg,webp|max:4096',
-                'foto_captions' => 'nullable|array',
-                'foto_captions.*' => 'nullable|string|max:255',
                 'custom_variables' => 'nullable',
-            ], [
-                'foto_files.max' => 'Maksimal '.self::MAX_FOTOS.' foto dokumentasi per BAP.',
-                'foto_files.*.image' => 'Setiap berkas dokumentasi harus berupa gambar.',
-                'foto_files.*.mimes' => 'Format foto dokumentasi harus PNG, JPG, JPEG, atau WEBP.',
-                'foto_files.*.max' => 'Ukuran setiap foto dokumentasi maksimal 4 MB.',
-            ]);
+            ], $this->photoValidationRules()), $this->photoValidationMessages());
 
-            $bukuKasUmum = ($this->BukuKasUmum)::with(['penganggaran.sekolah', 'uraianDetails', 'suratPesanan', 'bast'])
-                ->find($validated[$bkuFk]);
+            $bkuIds = $this->resolveValidatedBkuIds($validated, $bkuFk);
+            if ($bkuIds === []) {
+                return response()->json(['success' => false, 'message' => 'Minimal 1 transaksi BKU harus dipilih.'], 422);
+            }
 
-            if (! $bukuKasUmum) {
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+            $bkuModels = ($this->BukuKasUmum)::with([
+                'penganggaran.sekolah',
+                'uraianDetails',
+                'suratPesanan',
+                'suratPesananLinks',
+                'shp',
+                'shpLinks',
+                'bast',
+                'bastLinks',
+            ])
+                ->whereIn('id', $bkuIds)
+                ->get()
+                ->keyBy('id');
+
+            if ($bkuModels->count() !== count($bkuIds)) {
                 return response()->json(['success' => false, 'message' => 'Transaksi BKU tidak ditemukan.'], 404);
             }
 
-            if (($this->Bap)::where($bkuFk, $validated[$bkuFk])->exists()) {
-                return response()->json(['success' => false, 'message' => 'BAP untuk transaksi BKU ini sudah ada.'], 422);
+            if ($bkuModels->pluck($penganggaranFk)->unique()->count() > 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Semua transaksi BKU yang digabungkan harus berasal dari tahun anggaran yang sama.',
+                ], 422);
             }
+
+            $conflictingBkuIds = $this->bapBkuService->existingBapBkuIds($this->variant, $bkuIds);
+            if ($conflictingBkuIds !== []) {
+                $message = count($bkuIds) === 1
+                    ? 'BAP untuk transaksi BKU ini sudah ada.'
+                    : 'Salah satu atau lebih transaksi BKU sudah terdaftar pada BAP lain.';
+
+                return response()->json(['success' => false, 'message' => $message], 422);
+            }
+
+            $orderedBkus = collect($bkuIds)
+                ->map(static fn (int $id) => $bkuModels->get($id))
+                ->filter()
+                ->values();
+            $bukuKasUmum = $orderedBkus->first();
+
+            $combinedTotal = (float) $orderedBkus->sum(fn ($bku) => $this->resolveBkuTotal($bku));
+            $combinedUraian = $orderedBkus
+                ->map(fn ($bku) => $this->bapBkuService->resolveUraian($bku))
+                ->filter(static fn (string $u) => $u !== '' && $u !== '-')
+                ->unique()
+                ->implode(', ');
 
             $sekolah = $bukuKasUmum->penganggaran?->sekolah ?: SekolahProfile::first();
             $sekolahId = $bukuKasUmum->penganggaran?->sekolah_id ?: ($sekolah?->id ?? null);
-            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
 
+            $sp = $bukuKasUmum->resolvedSuratPesanan();
+            $shp = $bukuKasUmum->resolvedShp();
+            $bast = $bukuKasUmum->resolvedBast();
+
+            // Simpan foto hanya setelah seluruh validasi BKU/konflik lulus
             $uploadedFiles = $request->file('foto_files', []);
-            if (is_array($uploadedFiles) && count($uploadedFiles) > self::MAX_FOTOS) {
-                return response()->json(['success' => false, 'message' => 'Maksimal '.self::MAX_FOTOS.' foto dokumentasi per BAP.'], 422);
-            }
-
-            $imageOptimizer = app(ImageOptimizationService::class);
             $captions = $request->input('foto_captions', []);
-            $fotos = [];
-            if (is_array($uploadedFiles)) {
-                foreach (array_values($uploadedFiles) as $idx => $file) {
-                    if (! $file) {
-                        continue;
-                    }
-                    $optimized = $imageOptimizer->storeWithPreset(
-                        $file,
-                        'bap_dokumentasi',
-                        'public',
-                        ImageOptimizationService::PRESET_DOCUMENT_PHOTO,
-                    );
-                    $path = $optimized['path'];
-                    if (is_string($path) && $path !== '') {
-                        $fotos[] = [
-                            'path' => $path,
-                            'caption' => trim((string) ($captions[$idx] ?? '')),
-                            'original_name' => (string) $file->getClientOriginalName(),
-                        ];
-                    }
-                }
-            }
+            $fotos = $this->storeUploadedPhotos(
+                is_array($uploadedFiles) ? $uploadedFiles : [],
+                is_array($captions) ? $captions : [],
+            );
 
-            $bkuTotal = $this->resolveBkuTotal($bukuKasUmum);
-            $sp = $bukuKasUmum->suratPesanan;
-            $bast = $bukuKasUmum->bast;
+            $bap = DB::transaction(function () use ($request, $validated, $bukuKasUmum, $bkuIds, $sekolah, $sekolahId, $penganggaranFk, $bkuFk, $sp, $shp, $bast, $combinedTotal, $combinedUraian, $fotos) {
+                $bap = new ($this->Bap);
+                $bap->sekolah_id = $sekolahId;
+                $bap->$penganggaranFk = $bukuKasUmum->$penganggaranFk;
+                $bap->$bkuFk = $bukuKasUmum->id;
+                $bap->nomor_bap = $validated['nomor_bap'] ?? null;
+                $bap->tanggal_bap = $validated['tanggal_bap'] ?? ($bukuKasUmum->tanggal_transaksi ? Carbon::parse($bukuKasUmum->tanggal_transaksi)->format('Y-m-d') : null);
 
-            $bap = new ($this->Bap);
-            $bap->sekolah_id = $sekolahId;
-            $bap->$penganggaranFk = $bukuKasUmum->$penganggaranFk;
-            $bap->$bkuFk = $bukuKasUmum->id;
-            $bap->nomor_bap = $validated['nomor_bap'] ?? null;
-            $bap->tanggal_bap = $validated['tanggal_bap'] ?? ($bukuKasUmum->tanggal_transaksi ? Carbon::parse($bukuKasUmum->tanggal_transaksi)->format('Y-m-d') : null);
+                $bap->pihak_pertama_nama = $validated['pihak_pertama_nama'] ?? ($bukuKasUmum->penganggaran?->kepala_sekolah ?? null);
+                $bap->pihak_pertama_nip = $validated['pihak_pertama_nip'] ?? ($bukuKasUmum->penganggaran?->nip_kepala_sekolah ?? null);
+                $bap->pihak_pertama_jabatan = $validated['pihak_pertama_jabatan'] ?? ('Kepala Sekolah '.($sekolah?->nama_sekolah ?? '')) ?: 'Kepala Sekolah';
+                $bap->pihak_pertama_alamat = $validated['pihak_pertama_alamat'] ?? ($sekolah?->alamat ?? null);
 
-            $bap->pihak_pertama_nama = $validated['pihak_pertama_nama'] ?? ($bukuKasUmum->penganggaran?->kepala_sekolah ?? null);
-            $bap->pihak_pertama_nip = $validated['pihak_pertama_nip'] ?? ($bukuKasUmum->penganggaran?->nip_kepala_sekolah ?? null);
-            $bap->pihak_pertama_jabatan = $validated['pihak_pertama_jabatan'] ?? ('Kepala Sekolah '.($sekolah?->nama_sekolah ?? '')) ?: 'Kepala Sekolah';
-            $bap->pihak_pertama_alamat = $validated['pihak_pertama_alamat'] ?? ($sekolah?->alamat ?? null);
+                $bap->pihak_kedua_nama = $validated['pihak_kedua_nama'] ?? ($sp?->pihak_kedua_penanggung_jawab ?: $bast?->pihak_pertama_nama ?: ($bukuKasUmum->nama_penerima_pembayaran ?? $bukuKasUmum->nama_toko ?? null));
+                $bap->pihak_kedua_jabatan = $validated['pihak_kedua_jabatan'] ?? ($bast?->pihak_pertama_jabatan ?? 'Direktur / Pimpinan');
+                $bap->pihak_kedua_instansi = $validated['pihak_kedua_instansi'] ?? ($sp?->pihak_kedua_nama_perusahaan ?: $bast?->pihak_pertama_instansi ?: ($bukuKasUmum->nama_toko ?? null));
+                $bap->pihak_kedua_alamat = $validated['pihak_kedua_alamat'] ?? ($sp?->pihak_kedua_alamat ?: $bast?->pihak_pertama_alamat ?: ($bukuKasUmum->alamat_toko ?? null));
 
-            $bap->pihak_kedua_nama = $validated['pihak_kedua_nama'] ?? ($sp?->pihak_kedua_penanggung_jawab ?: $bast?->pihak_pertama_nama ?: ($bukuKasUmum->nama_penerima_pembayaran ?? $bukuKasUmum->nama_toko ?? null));
-            $bap->pihak_kedua_jabatan = $validated['pihak_kedua_jabatan'] ?? ($bast?->pihak_pertama_jabatan ?? 'Direktur / Pimpinan');
-            $bap->pihak_kedua_instansi = $validated['pihak_kedua_instansi'] ?? ($sp?->pihak_kedua_nama_perusahaan ?: $bast?->pihak_pertama_instansi ?: ($bukuKasUmum->nama_toko ?? null));
-            $bap->pihak_kedua_alamat = $validated['pihak_kedua_alamat'] ?? ($sp?->pihak_kedua_alamat ?: $bast?->pihak_pertama_alamat ?: ($bukuKasUmum->alamat_toko ?? null));
+                $bap->nomor_sp = $validated['nomor_sp'] ?? ($sp?->nomor_sp ?? null);
+                $bap->tanggal_sp = $validated['tanggal_sp'] ?? ($sp?->tanggal_sp ?? null);
+                $bap->uraian_pekerjaan = ($validated['uraian_pekerjaan'] ?? '') !== ''
+                    ? $validated['uraian_pekerjaan']
+                    : ($combinedUraian !== '' ? $combinedUraian : null);
 
-            $bap->nomor_sp = $validated['nomor_sp'] ?? ($sp?->nomor_sp ?? null);
-            $bap->tanggal_sp = $validated['tanggal_sp'] ?? ($sp?->tanggal_sp ?? null);
-            $bap->uraian_pekerjaan = $validated['uraian_pekerjaan'] ?? ($bukuKasUmum->uraian_opsional ?? $bukuKasUmum->uraian ?? null);
+                $bap->nomor_pemeriksaan = $validated['nomor_pemeriksaan'] ?? ($shp?->nomor_shp ?: $bast?->nomor_bast);
+                $bap->tanggal_pemeriksaan = $validated['tanggal_pemeriksaan'] ?? ($shp?->tanggal_shp ?: $bast?->tanggal_bast);
+                $bap->persentase_pekerjaan = ($validated['persentase_pekerjaan'] ?? '') !== '' ? $validated['persentase_pekerjaan'] : '100%';
+                $bap->nama_kegiatan = ($validated['nama_kegiatan'] ?? '') !== '' ? $validated['nama_kegiatan'] : 'Kegiatan Biaya Operasional Sekolah';
 
-            $bap->nomor_pemeriksaan = $validated['nomor_pemeriksaan'] ?? ($bast?->nomor_bast ?? null);
-            $bap->tanggal_pemeriksaan = $validated['tanggal_pemeriksaan'] ?? ($bast?->tanggal_bast ?? null);
-            $bap->persentase_pekerjaan = ($validated['persentase_pekerjaan'] ?? '') !== '' ? $validated['persentase_pekerjaan'] : '100%';
-            $bap->nama_kegiatan = ($validated['nama_kegiatan'] ?? '') !== '' ? $validated['nama_kegiatan'] : 'Kegiatan Biaya Operasional Sekolah';
+                $bap->nominal = array_key_exists('nominal', $validated) && $validated['nominal'] !== null
+                    ? (float) $validated['nominal']
+                    : $combinedTotal;
+                $bap->foto_dokumentasi = $fotos;
+                $bap->tampilkan_foto_pdf = $request->has('tampilkan_foto_pdf')
+                    ? filter_var($request->input('tampilkan_foto_pdf'), FILTER_VALIDATE_BOOLEAN)
+                    : true;
+                $bap->custom_variables = $this->sanitizeCustomVariables($this->decodeJsonOrArray($request->input('custom_variables')));
 
-            $bap->nominal = array_key_exists('nominal', $validated) && $validated['nominal'] !== null
-                ? (float) $validated['nominal']
-                : $bkuTotal;
-            $bap->foto_dokumentasi = $fotos;
-            $bap->tampilkan_foto_pdf = $request->has('tampilkan_foto_pdf')
-                ? filter_var($request->input('tampilkan_foto_pdf'), FILTER_VALIDATE_BOOLEAN)
-                : true;
-            $bap->custom_variables = $this->sanitizeCustomVariables($this->decodeJsonOrArray($request->input('custom_variables')));
+                $bap->save();
+                $bap->syncBukuKasUmums($bkuIds);
 
-            $bap->save();
+                return $bap;
+            });
+
+            $responseData = $bap->toArray();
+            $responseData['bku_ids'] = $bkuIds;
 
             return response()->json([
                 'success' => true,
                 'message' => 'BAP berhasil dibuat!',
-                'data' => $bap,
+                'data' => $responseData,
             ]);
         } catch (ValidationException $e) {
             return response()->json([
@@ -321,8 +379,13 @@ class BapController extends Controller
     {
         try {
             $bap = ($this->Bap)::findOrFail($id);
+            $bkuFk = VariantConfig::bkuFk($this->variant);
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+            $bkuTable = (new $this->BukuKasUmum)->getTable();
 
-            $validated = $request->validate([
+            $validated = $request->validate(array_merge([
+                'bku_ids' => 'sometimes|array|min:1',
+                'bku_ids.*' => 'integer|distinct|exists:'.$bkuTable.',id',
                 'nomor_bap' => 'nullable|string|max:255',
                 'tanggal_bap' => 'nullable|date',
                 'pihak_pertama_nama' => 'nullable|string|max:255',
@@ -343,17 +406,40 @@ class BapController extends Controller
                 'nominal' => 'nullable|numeric|min:0',
                 'tampilkan_foto_pdf' => 'nullable',
                 'existing_fotos' => 'nullable',
-                'foto_files' => 'nullable|array|max:'.self::MAX_FOTOS,
-                'foto_files.*' => 'image|mimes:jpeg,png,jpg,webp|max:4096',
-                'foto_captions' => 'nullable|array',
-                'foto_captions.*' => 'nullable|string|max:255',
                 'custom_variables' => 'nullable',
-            ], [
-                'foto_files.max' => 'Maksimal '.self::MAX_FOTOS.' foto dokumentasi per BAP.',
-                'foto_files.*.image' => 'Setiap berkas dokumentasi harus berupa gambar.',
-                'foto_files.*.mimes' => 'Format foto dokumentasi harus PNG, JPG, JPEG, atau WEBP.',
-                'foto_files.*.max' => 'Ukuran setiap foto dokumentasi maksimal 4 MB.',
-            ]);
+            ], $this->photoValidationRules()), $this->photoValidationMessages());
+
+            $bkuIds = null;
+            $primaryBku = null;
+
+            if ($request->has('bku_ids')) {
+                $bkuIds = $this->resolveValidatedBkuIds($validated, $bkuFk);
+                if ($bkuIds === []) {
+                    return response()->json(['success' => false, 'message' => 'Minimal 1 transaksi BKU harus dipilih.'], 422);
+                }
+
+                $bkuModels = ($this->BukuKasUmum)::whereIn('id', $bkuIds)->get()->keyBy('id');
+                if ($bkuModels->count() !== count($bkuIds)) {
+                    return response()->json(['success' => false, 'message' => 'Transaksi BKU tidak ditemukan.'], 404);
+                }
+
+                if ($bkuModels->pluck($penganggaranFk)->unique()->count() > 1) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Semua transaksi BKU yang digabungkan harus berasal dari tahun anggaran yang sama.',
+                    ], 422);
+                }
+
+                $conflictingBkuIds = $this->bapBkuService->existingBapBkuIds($this->variant, $bkuIds, (int) $bap->id);
+                if ($conflictingBkuIds !== []) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Salah satu atau lebih transaksi BKU sudah terdaftar pada BAP lain.',
+                    ], 422);
+                }
+
+                $primaryBku = $bkuModels->get($bkuIds[0]);
+            }
 
             $oldPhotos = is_array($bap->foto_dokumentasi) ? $bap->foto_dokumentasi : [];
             $oldPathsByKey = [];
@@ -381,46 +467,14 @@ class BapController extends Controller
             }
 
             $uploadedFiles = $request->file('foto_files', []);
-            $newUploadCount = is_array($uploadedFiles) ? count($uploadedFiles) : 0;
-            if ((count($retainedPhotos) + $newUploadCount) > self::MAX_FOTOS) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Total foto dokumentasi maksimal '.self::MAX_FOTOS.' foto per BAP.',
-                ], 422);
-            }
-
-            $imageOptimizer = app(ImageOptimizationService::class);
             $captions = $request->input('foto_captions', []);
-            $newPhotos = [];
-            if (is_array($uploadedFiles)) {
-                foreach (array_values($uploadedFiles) as $idx => $file) {
-                    if (! $file) {
-                        continue;
-                    }
-                    $optimized = $imageOptimizer->storeWithPreset(
-                        $file,
-                        'bap_dokumentasi',
-                        'public',
-                        ImageOptimizationService::PRESET_DOCUMENT_PHOTO,
-                    );
-                    $path = $optimized['path'];
-                    if (is_string($path) && $path !== '') {
-                        $newPhotos[] = [
-                            'path' => $path,
-                            'caption' => trim((string) ($captions[$idx] ?? '')),
-                            'original_name' => (string) $file->getClientOriginalName(),
-                        ];
-                    }
-                }
-            }
+            $newPhotos = $this->storeUploadedPhotos(
+                is_array($uploadedFiles) ? $uploadedFiles : [],
+                is_array($captions) ? $captions : [],
+            );
 
             $finalPhotos = array_merge($retainedPhotos, $newPhotos);
             $retainedPathLookup = array_fill_keys(array_column($retainedPhotos, 'path'), true);
-            foreach (array_keys($oldPathsByKey) as $oldPath) {
-                if (! isset($retainedPathLookup[$oldPath])) {
-                    $this->deleteStoredBapPhoto($oldPath);
-                }
-            }
 
             $updateData = collect($validated)->only([
                 'nomor_bap',
@@ -451,7 +505,24 @@ class BapController extends Controller
                 $updateData['custom_variables'] = $this->sanitizeCustomVariables($this->decodeJsonOrArray($request->input('custom_variables')));
             }
 
-            $bap->update($updateData);
+            DB::transaction(function () use ($bap, $updateData, $bkuIds, $primaryBku, $bkuFk, $penganggaranFk) {
+                if ($bkuIds !== null && $primaryBku) {
+                    $updateData[$bkuFk] = $primaryBku->id;
+                    $updateData[$penganggaranFk] = $primaryBku->$penganggaranFk;
+                }
+
+                $bap->update($updateData);
+
+                if ($bkuIds !== null) {
+                    $bap->syncBukuKasUmums($bkuIds);
+                }
+            });
+
+            foreach (array_keys($oldPathsByKey) as $oldPath) {
+                if (! isset($retainedPathLookup[$oldPath])) {
+                    $this->deleteStoredBapPhoto($oldPath);
+                }
+            }
 
             return response()->json(['success' => true, 'message' => 'BAP berhasil diperbarui!']);
         } catch (ValidationException $e) {
@@ -467,6 +538,87 @@ class BapController extends Controller
 
             return response()->json(['success' => false, 'message' => 'Gagal mengubah BAP'], 500);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<int, int>
+     */
+    private function resolveValidatedBkuIds(array $validated, string $bkuFk): array
+    {
+        if (! empty($validated['bku_ids']) && is_array($validated['bku_ids'])) {
+            return collect($validated['bku_ids'])
+                ->map(static fn ($id) => (int) $id)
+                ->filter(static fn (int $id) => $id > 0)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        if (! empty($validated[$bkuFk])) {
+            return [(int) $validated[$bkuFk]];
+        }
+
+        return [];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function photoValidationRules(): array
+    {
+        return [
+            'foto_files' => 'nullable|array',
+            'foto_files.*' => 'image|mimes:jpeg,png,jpg,webp|max:4096',
+            'foto_captions' => 'nullable|array',
+            'foto_captions.*' => 'nullable|string|max:255',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    protected function photoValidationMessages(): array
+    {
+        return [
+            'foto_files.*.image' => 'Setiap berkas dokumentasi harus berupa gambar.',
+            'foto_files.*.mimes' => 'Format foto dokumentasi harus PNG, JPG, JPEG, atau WEBP.',
+            'foto_files.*.max' => 'Ukuran setiap foto dokumentasi maksimal 4 MB.',
+        ];
+    }
+
+    /**
+     * @param  array<int|string, mixed>  $uploadedFiles
+     * @param  array<int|string, mixed>  $captions
+     * @return array<int, array{path: string, caption: string, original_name: string}>
+     */
+    protected function storeUploadedPhotos(array $uploadedFiles, array $captions): array
+    {
+        $imageOptimizer = app(ImageOptimizationService::class);
+        $stored = [];
+
+        foreach ($uploadedFiles as $idx => $file) {
+            if (! $file) {
+                continue;
+            }
+
+            $optimized = $imageOptimizer->storeWithPreset(
+                $file,
+                'bap_dokumentasi',
+                'public',
+                ImageOptimizationService::PRESET_DOCUMENT_PHOTO,
+            );
+            $path = $optimized['path'];
+            if (is_string($path) && $path !== '') {
+                $stored[] = [
+                    'path' => $path,
+                    'caption' => trim((string) ($captions[$idx] ?? '')),
+                    'original_name' => (string) $file->getClientOriginalName(),
+                ];
+            }
+        }
+
+        return $stored;
     }
 
     public function getTahunAnggaran()
@@ -498,57 +650,72 @@ class BapController extends Controller
     {
         try {
             $tahun = $request->input('tahun');
+            $excludeBapId = $request->filled('bap_id') ? (int) $request->input('bap_id') : null;
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
 
             $query = ($this->BukuKasUmum)::with([
                 'penganggaran.sekolah',
                 'uraianDetails',
                 'suratPesanan',
+                'suratPesananLinks',
+                'shp',
+                'shpLinks',
                 'bast',
+                'bastLinks',
             ])
-                ->whereDoesntHave('bap')
+                ->withoutBap($excludeBapId)
                 ->where(function ($q) {
                     $q->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
                 });
 
-            if ($tahun) {
-                if (is_numeric($tahun) && strlen((string) $tahun) < 4) {
-                    $query->where($penganggaranFk, $tahun);
+            if ($tahun !== null && trim((string) $tahun) !== '') {
+                $tahunStr = trim((string) $tahun);
+                if (is_numeric($tahunStr) && strlen($tahunStr) < 4) {
+                    $query->where($penganggaranFk, (int) $tahunStr);
                 } else {
-                    $p = ($this->Penganggaran)::where('tahun_anggaran', $tahun)->first();
+                    $p = ($this->Penganggaran)::where('tahun_anggaran', $tahunStr)->first();
                     if ($p) {
                         $query->where($penganggaranFk, $p->id);
+                    } else {
+                        $query->whereRaw('1 = 0');
                     }
                 }
             }
 
-            $tahap = $request->input('tahap');
-            if ($tahap === 'Tahap 1') {
+            $tahap = strtolower(trim((string) $request->input('tahap', '')));
+            if (in_array($tahap, ['tahap 1', '1'], true)) {
                 $query->whereMonth('tanggal_transaksi', '>=', 1)->whereMonth('tanggal_transaksi', '<=', 6);
-            } elseif ($tahap === 'Tahap 2') {
+            } elseif (in_array($tahap, ['tahap 2', '2'], true)) {
                 $query->whereMonth('tanggal_transaksi', '>=', 7)->whereMonth('tanggal_transaksi', '<=', 12);
             }
 
             $sekolahFallback = SekolahProfile::first();
             $bkuItems = $query->orderBy('tanggal_transaksi', 'desc')->get();
 
-            $formatted = $bkuItems->map(function ($bku) use ($sekolahFallback) {
+            $formatted = $bkuItems->map(function ($bku) use ($sekolahFallback, $penganggaranFk) {
                 $penganggaran = $bku->penganggaran;
                 $sekolah = $penganggaran?->sekolah ?: $sekolahFallback;
-                $sp = $bku->suratPesanan;
-                $bast = $bku->bast;
+                $sp = $bku->resolvedSuratPesanan();
+                $shp = $bku->resolvedShp();
+                $bast = $bku->resolvedBast();
                 $nominal = $this->resolveBkuTotal($bku);
-                $uraian = $bku->uraian_opsional ?: ($bku->uraian ?: '-');
+                $uraian = $this->bapBkuService->resolveUraian($bku);
+                $tanggalCarbon = $bku->tanggal_transaksi ? Carbon::parse($bku->tanggal_transaksi) : null;
                 $jenisNipKs = OfficialIdLabel::normalize($penganggaran?->jenis_nip_kepala_sekolah ?? null);
 
                 return [
                     'id' => $bku->id,
+                    'nomor_nota' => $this->bapBkuService->resolveNomorNota($bku),
+                    'toko_penerima' => $this->bapBkuService->resolveTokoPenerima($bku),
                     'uraian' => $uraian,
-                    'tanggal' => $bku->tanggal_transaksi ? Carbon::parse($bku->tanggal_transaksi)->format('Y-m-d') : '',
+                    'tanggal' => $tanggalCarbon ? $tanggalCarbon->format('Y-m-d') : '',
+                    'tahap' => $tanggalCarbon ? ($tanggalCarbon->month <= 6 ? 'Tahap 1' : 'Tahap 2') : '',
                     'nominal' => $nominal,
+                    'penganggaran_id' => $bku->$penganggaranFk,
+                    'tahun_anggaran' => $penganggaran?->tahun_anggaran ? (string) $penganggaran->tahun_anggaran : '',
                     'jenis_nip_kepala_sekolah' => $jenisNipKs,
                     'prefill' => [
-                        'tanggal_bap' => $bku->tanggal_transaksi ? Carbon::parse($bku->tanggal_transaksi)->format('Y-m-d') : '',
+                        'tanggal_bap' => $tanggalCarbon ? $tanggalCarbon->format('Y-m-d') : '',
                         'pihak_pertama_nama' => $penganggaran?->kepala_sekolah ?? '',
                         'pihak_pertama_nip' => $penganggaran?->nip_kepala_sekolah ?? '',
                         'pihak_pertama_jabatan' => trim('Kepala Sekolah '.($sekolah?->nama_sekolah ?? '')),
@@ -566,8 +733,10 @@ class BapController extends Controller
                         'nomor_sp' => $sp?->nomor_sp ?? '',
                         'tanggal_sp' => $sp?->tanggal_sp ? Carbon::parse($sp->tanggal_sp)->format('Y-m-d') : '',
                         'uraian_pekerjaan' => $uraian,
-                        'nomor_pemeriksaan' => $bast?->nomor_bast ?? '',
-                        'tanggal_pemeriksaan' => $bast?->tanggal_bast ? Carbon::parse($bast->tanggal_bast)->format('Y-m-d') : '',
+                        'nomor_pemeriksaan' => $shp?->nomor_shp ?: ($bast?->nomor_bast ?? ''),
+                        'tanggal_pemeriksaan' => $shp?->tanggal_shp
+                            ? Carbon::parse($shp->tanggal_shp)->format('Y-m-d')
+                            : ($bast?->tanggal_bast ? Carbon::parse($bast->tanggal_bast)->format('Y-m-d') : ''),
                         'persentase_pekerjaan' => '100%',
                         'nama_kegiatan' => 'Kegiatan Biaya Operasional Sekolah',
                         'nominal' => $nominal,
@@ -653,13 +822,15 @@ class BapController extends Controller
         try {
             $bap = ($this->Bap)::with([
                 'bukuKasUmum.uraianDetails',
+                'bukuKasUmums.uraianDetails',
                 'penganggaran.sekolah',
                 'sekolah',
             ])->findOrFail($id);
 
-            $bku = $bap->bukuKasUmum;
+            $combined = $this->bapBkuService->collectCombinedData($bap);
+            $bku = $bap->bukuKasUmum ?? $combined['bkus']->first();
             $sekolah = $bap->sekolah ?? $bap->penganggaran?->sekolah ?? SekolahProfile::first();
-            $nominal = $bap->nominal !== null ? (float) $bap->nominal : $this->resolveBkuTotal($bku);
+            $nominal = $bap->nominal !== null ? (float) $bap->nominal : (float) $combined['total'];
             $terbilangText = ucwords($this->convertToText($nominal).' Rupiah');
 
             $tanggalBapObj = $bap->tanggal_bap
@@ -781,6 +952,9 @@ class BapController extends Controller
             'sekolah',
             'penganggaran.sekolah',
             'bukuKasUmum' => function ($q) {
+                $q->with(['uraianDetails']);
+            },
+            'bukuKasUmums' => function ($q) {
                 $q->with(['uraianDetails']);
             },
         ])->findOrFail($id);

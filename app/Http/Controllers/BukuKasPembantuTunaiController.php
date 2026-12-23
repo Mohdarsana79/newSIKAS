@@ -322,17 +322,34 @@ class BukuKasPembantuTunaiController extends Controller
         $pajakSetting = app(RekapPajakSettingService::class);
         $hidePajakTunai = $pajakSetting->isHidePajakBkpTunai();
         $setorDateCol = $pajakSetting->setorPajakDateColumn();
+        $setorDateColDaerah = $pajakSetting->setorPajakDaerahDateColumn();
 
-        $bkuPajakDisetorTunai = $hidePajakTunai
+        $bkuPajakPusatDisetorTunai = $hidePajakTunai
             ? collect()
             : ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                 ->with(['rekeningBelanja'])
                 ->whereMonth($setorDateCol, $bulanAngka)
                 ->whereYear($setorDateCol, $tahun)
+                ->where('total_pajak', '>', 0)
                 ->whereNotNull('ntpn')
+                ->whereRaw("TRIM(COALESCE(ntpn, '')) != ''")
                 ->where('is_bunga_record', false)
                 ->where('jenis_transaksi', 'tunai')
                 ->orderBy($setorDateCol, 'asc')
+                ->get();
+
+        $bkuPajakDaerahDisetorTunai = $hidePajakTunai
+            ? collect()
+            : ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+                ->with(['rekeningBelanja'])
+                ->whereMonth($setorDateColDaerah, $bulanAngka)
+                ->whereYear($setorDateColDaerah, $tahun)
+                ->where('total_pajak_daerah', '>', 0)
+                ->whereNotNull('nomor_bukti_lapor_pajak_daerah')
+                ->whereRaw("TRIM(COALESCE(nomor_bukti_lapor_pajak_daerah, '')) != ''")
+                ->where('is_bunga_record', false)
+                ->where('jenis_transaksi', 'tunai')
+                ->orderBy($setorDateColDaerah, 'asc')
                 ->get();
 
         $saldoAwalTunai = $this->bukuKasService->hitungSaldoTunaiSebelumBulan($penganggaran->id, $bulanAngka);
@@ -353,10 +370,13 @@ class BukuKasPembantuTunaiController extends Controller
                 }
             }
 
-            foreach ($bkuPajakDisetorTunai as $transaksi) {
+            foreach ($bkuPajakPusatDisetorTunai as $transaksi) {
                 if ($transaksi->total_pajak > 0) {
                     $pajakPengeluaran += $transaksi->total_pajak;
                 }
+            }
+
+            foreach ($bkuPajakDaerahDisetorTunai as $transaksi) {
                 if ($transaksi->total_pajak_daerah > 0) {
                     $pajakDaerahPengeluaran += $transaksi->total_pajak_daerah;
                 }
@@ -467,7 +487,10 @@ class BukuKasPembantuTunaiController extends Controller
             }
         }
 
-        foreach ($bkuPajakDisetorTunai as $bku) {
+        foreach ($bkuPajakPusatDisetorTunai as $bku) {
+            if ($bku->total_pajak <= 0) {
+                continue;
+            }
             $currentGroupId = $groupMap[$bku->id] ?? null;
             if (! $currentGroupId) {
                 $blockCounter++;
@@ -475,30 +498,39 @@ class BukuKasPembantuTunaiController extends Controller
                 $groupMap[$bku->id] = $currentGroupId;
             }
             $uraianBelanja = $displayService->resolveHeaderUraian($bku, $isArkasMode);
-            if ($bku->total_pajak > 0) {
-                $items[] = [
-                    'tanggal' => $bku->{$setorDateCol},
-                    'uraian' => trim('Setor Pajak '.$bku->pajak.' '.((float) $bku->persen_pajak).'%'.' '.$uraianBelanja),
-                    'no_bukti' => $bku->ntpn,
-                    'kode_rekening' => '-',
-                    'penerimaan' => 0,
-                    'pengeluaran' => $bku->total_pajak,
-                    'sort_order' => 12,
-                    'group_id' => $currentGroupId,
-                ];
+            $items[] = [
+                'tanggal' => $bku->{$setorDateCol},
+                'uraian' => trim('Setor Pajak '.$bku->pajak.' '.((float) $bku->persen_pajak).'%'.' '.$uraianBelanja),
+                'no_bukti' => $bku->ntpn,
+                'kode_rekening' => '-',
+                'penerimaan' => 0,
+                'pengeluaran' => $bku->total_pajak,
+                'sort_order' => 12,
+                'group_id' => $currentGroupId,
+            ];
+        }
+
+        foreach ($bkuPajakDaerahDisetorTunai as $bku) {
+            if ($bku->total_pajak_daerah <= 0) {
+                continue;
             }
-            if ($bku->total_pajak_daerah > 0) {
-                $items[] = [
-                    'tanggal' => $bku->{$setorDateCol},
-                    'uraian' => trim('Setor Pajak '.$bku->pajak_daerah.' '.((float) $bku->persen_pajak_daerah).'%'.' '.$uraianBelanja),
-                    'no_bukti' => '-',
-                    'kode_rekening' => '-',
-                    'penerimaan' => 0,
-                    'pengeluaran' => $bku->total_pajak_daerah,
-                    'sort_order' => 12,
-                    'group_id' => $currentGroupId,
-                ];
+            $currentGroupId = $groupMap[$bku->id] ?? null;
+            if (! $currentGroupId) {
+                $blockCounter++;
+                $currentGroupId = $blockCounter;
+                $groupMap[$bku->id] = $currentGroupId;
             }
+            $uraianBelanja = $displayService->resolveHeaderUraian($bku, $isArkasMode);
+            $items[] = [
+                'tanggal' => $bku->{$setorDateColDaerah},
+                'uraian' => trim('Setor Pajak '.($bku->pajak_daerah ?: 'PB1').' '.((float) $bku->persen_pajak_daerah).'%'.' '.$uraianBelanja),
+                'no_bukti' => trim((string) ($bku->nomor_bukti_lapor_pajak_daerah ?? '')) ?: '-',
+                'kode_rekening' => '-',
+                'penerimaan' => 0,
+                'pengeluaran' => $bku->total_pajak_daerah,
+                'sort_order' => 12,
+                'group_id' => $currentGroupId,
+            ];
         }
 
         usort($items, function ($a, $b) {

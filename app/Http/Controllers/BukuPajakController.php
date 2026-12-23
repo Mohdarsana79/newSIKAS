@@ -528,6 +528,9 @@ class BukuPajakController extends Controller
             ->whereMonth('tanggal_transaksi', $bulanAngka)
             ->whereYear('tanggal_transaksi', $tahun)
             ->where(function ($query) {
+                $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+            })
+            ->where(function ($query) {
                 $query->where('total_pajak', '>', 0)
                     ->orWhere('total_pajak_daerah', '>', 0);
             })
@@ -535,18 +538,35 @@ class BukuPajakController extends Controller
             ->orderBy('tanggal_transaksi', 'asc')
             ->get();
 
-        // 2. Setor Pajak (Pengeluaran)
-        $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
-        $bkuPajakDisetor = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+        // 2. Setor Pajak (Pengeluaran — Pajak Pusat & Pajak Daerah Independen)
+        $pajakSetting = app(RekapPajakSettingService::class);
+        $setorDateCol = $pajakSetting->setorPajakDateColumn();
+        $setorDateColDaerah = $pajakSetting->setorPajakDaerahDateColumn();
+
+        $bkuPajakPusatDisetor = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
             ->whereMonth($setorDateCol, $bulanAngka)
             ->whereYear($setorDateCol, $tahun)
-            ->whereNotNull('ntpn')
             ->where(function ($query) {
-                $query->where('total_pajak', '>', 0)
-                    ->orWhere('total_pajak_daerah', '>', 0);
+                $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
             })
+            ->where('total_pajak', '>', 0)
+            ->whereNotNull('ntpn')
+            ->whereRaw("TRIM(COALESCE(ntpn, '')) != ''")
             ->with(['kodeKegiatan', 'rekeningBelanja'])
             ->orderBy($setorDateCol, 'asc')
+            ->get();
+
+        $bkuPajakDaerahDisetor = ($this->BukuKasUmum)::where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
+            ->whereMonth($setorDateColDaerah, $bulanAngka)
+            ->whereYear($setorDateColDaerah, $tahun)
+            ->where(function ($query) {
+                $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+            })
+            ->where('total_pajak_daerah', '>', 0)
+            ->whereNotNull('nomor_bukti_lapor_pajak_daerah')
+            ->whereRaw("TRIM(COALESCE(nomor_bukti_lapor_pajak_daerah, '')) != ''")
+            ->with(['kodeKegiatan', 'rekeningBelanja'])
+            ->orderBy($setorDateColDaerah, 'asc')
             ->get();
 
         $pajakRows = [];
@@ -613,7 +633,7 @@ class BukuPajakController extends Controller
                 $pb1 = $transaksi->total_pajak_daerah;
                 $totalPb1 += $pb1;
                 $pctDaerah = $transaksi->persen_pajak_daerah ? (float) $transaksi->persen_pajak_daerah : '';
-                $uraianDaerah = 'Terima Pajak PB 1 '.$pctDaerah.'% '.$baseUraian;
+                $uraianDaerah = 'Terima Pajak '.($transaksi->pajak_daerah ?: 'PB 1').' '.$pctDaerah.'% '.$baseUraian;
 
                 $pajakRows[] = [
                     'transaksi' => $transaksi,
@@ -629,72 +649,69 @@ class BukuPajakController extends Controller
             }
         }
 
-        // --- LOOP 2: SETOR PAJAK ---
-        foreach ($bkuPajakDisetor as $transaksi) {
+        // --- LOOP 2: SETOR PAJAK PUSAT ---
+        foreach ($bkuPajakPusatDisetor as $transaksi) {
             $pajakName = strtolower($transaksi->pajak ?? '');
             $baseUraian = $displayService->resolveHeaderUraian($transaksi, $isArkasMode, '');
             $noBuktiFallback = $displayService->resolveNoBukti($transaksi, $isArkasMode);
-            $hasPajakPusat = $transaksi->total_pajak > 0;
-            $hasPajakDaerah = $transaksi->total_pajak_daerah > 0;
 
-            if ($hasPajakPusat) {
-                $ppn = 0;
-                $pph21 = 0;
-                $pph22 = 0;
-                $pph23 = 0;
-                if (strpos($pajakName, 'pph21') !== false || strpos($pajakName, 'pph 21') !== false) {
-                    $pph21 = $transaksi->total_pajak;
-                } elseif (strpos($pajakName, 'pph22') !== false || strpos($pajakName, 'pph 22') !== false) {
-                    $pph22 = $transaksi->total_pajak;
-                } elseif (strpos($pajakName, 'pph23') !== false || strpos($pajakName, 'pph 23') !== false) {
-                    $pph23 = $transaksi->total_pajak;
-                } else {
-                    $ppn = $transaksi->total_pajak;
-                }
-
-                $jumlah = $ppn + $pph21 + $pph22 + $pph23;
-                $uraianPusat = '';
-                $pctPusat = $transaksi->persen_pajak ? (float) $transaksi->persen_pajak : '';
-                if ($pph21 > 0) {
-                    $uraianPusat = 'Setor Pajak PPh 21 '.$pctPusat.'% '.$baseUraian;
-                } elseif ($pph22 > 0) {
-                    $uraianPusat = 'Setor Pajak PPh 22 '.$pctPusat.'% '.$baseUraian;
-                } elseif ($pph23 > 0) {
-                    $uraianPusat = 'Setor Pajak PPh 23 '.$pctPusat.'% '.$baseUraian;
-                } else {
-                    $uraianPusat = 'Setor Pajak '.($transaksi->pajak ?? '').' '.$pctPusat.'% '.$baseUraian;
-                }
-
-                $pajakRows[] = [
-                    'transaksi' => $transaksi,
-                    'tanggal' => $transaksi->{$setorDateCol},
-                    'no_kode' => $transaksi->rekeningBelanja->kode_rekening ?? '-',
-                    'no_buku' => $transaksi->ntpn ?? $noBuktiFallback,
-                    'uraian' => $uraianPusat,
-                    'ppn' => $ppn, 'pph21' => $pph21, 'pph22' => $pph22, 'pph23' => $pph23, 'pb1' => 0,
-                    'jumlah' => 0,
-                    'pengeluaran' => $jumlah, // Pengeluaran
-                    'is_penerimaan' => false,
-                ];
+            $ppn = 0;
+            $pph21 = 0;
+            $pph22 = 0;
+            $pph23 = 0;
+            if (strpos($pajakName, 'pph21') !== false || strpos($pajakName, 'pph 21') !== false) {
+                $pph21 = $transaksi->total_pajak;
+            } elseif (strpos($pajakName, 'pph22') !== false || strpos($pajakName, 'pph 22') !== false) {
+                $pph22 = $transaksi->total_pajak;
+            } elseif (strpos($pajakName, 'pph23') !== false || strpos($pajakName, 'pph 23') !== false) {
+                $pph23 = $transaksi->total_pajak;
+            } else {
+                $ppn = $transaksi->total_pajak;
             }
 
-            if ($hasPajakDaerah) {
-                $pb1 = $transaksi->total_pajak_daerah;
-                $pctDaerah = $transaksi->persen_pajak_daerah ? (float) $transaksi->persen_pajak_daerah : '';
-                $uraianDaerah = 'Setor Pajak PB 1 '.$pctDaerah.'% '.$baseUraian;
-
-                $pajakRows[] = [
-                    'transaksi' => $transaksi,
-                    'tanggal' => $transaksi->{$setorDateCol},
-                    'no_kode' => $transaksi->rekeningBelanja->kode_rekening ?? '-',
-                    'no_buku' => '-',
-                    'uraian' => $uraianDaerah,
-                    'ppn' => 0, 'pph21' => 0, 'pph22' => 0, 'pph23' => 0, 'pb1' => $pb1,
-                    'jumlah' => 0,
-                    'pengeluaran' => $pb1, // Pengeluaran
-                    'is_penerimaan' => false,
-                ];
+            $jumlah = $ppn + $pph21 + $pph22 + $pph23;
+            $pctPusat = $transaksi->persen_pajak ? (float) $transaksi->persen_pajak : '';
+            if ($pph21 > 0) {
+                $uraianPusat = 'Setor Pajak PPh 21 '.$pctPusat.'% '.$baseUraian;
+            } elseif ($pph22 > 0) {
+                $uraianPusat = 'Setor Pajak PPh 22 '.$pctPusat.'% '.$baseUraian;
+            } elseif ($pph23 > 0) {
+                $uraianPusat = 'Setor Pajak PPh 23 '.$pctPusat.'% '.$baseUraian;
+            } else {
+                $uraianPusat = 'Setor Pajak '.($transaksi->pajak ?? '').' '.$pctPusat.'% '.$baseUraian;
             }
+
+            $pajakRows[] = [
+                'transaksi' => $transaksi,
+                'tanggal' => $transaksi->{$setorDateCol},
+                'no_kode' => $transaksi->rekeningBelanja->kode_rekening ?? '-',
+                'no_buku' => $transaksi->ntpn ?? $noBuktiFallback,
+                'uraian' => $uraianPusat,
+                'ppn' => $ppn, 'pph21' => $pph21, 'pph22' => $pph22, 'pph23' => $pph23, 'pb1' => 0,
+                'jumlah' => 0,
+                'pengeluaran' => $jumlah, // Pengeluaran
+                'is_penerimaan' => false,
+            ];
+        }
+
+        // --- LOOP 3: SETOR PAJAK DAERAH (PB1 / SSPD) ---
+        foreach ($bkuPajakDaerahDisetor as $transaksi) {
+            $baseUraian = $displayService->resolveHeaderUraian($transaksi, $isArkasMode, '');
+            $pb1 = $transaksi->total_pajak_daerah;
+            $pctDaerah = $transaksi->persen_pajak_daerah ? (float) $transaksi->persen_pajak_daerah : '';
+            $uraianDaerah = 'Setor Pajak '.($transaksi->pajak_daerah ?: 'PB 1').' '.$pctDaerah.'% '.$baseUraian;
+
+            $pajakRows[] = [
+                'transaksi' => $transaksi,
+                'tanggal' => $transaksi->{$setorDateColDaerah},
+                'no_kode' => $transaksi->rekeningBelanja->kode_rekening ?? '-',
+                'no_buku' => trim((string) ($transaksi->nomor_bukti_lapor_pajak_daerah ?? '')) ?: '-',
+                'uraian' => $uraianDaerah,
+                'ppn' => 0, 'pph21' => 0, 'pph22' => 0, 'pph23' => 0, 'pb1' => $pb1,
+                'jumlah' => 0,
+                'pengeluaran' => $pb1, // Pengeluaran
+                'is_penerimaan' => false,
+            ];
         }
 
         // SORTING BY TANGGAL

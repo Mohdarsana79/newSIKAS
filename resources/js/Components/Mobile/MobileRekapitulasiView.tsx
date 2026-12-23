@@ -765,6 +765,7 @@ export default function MobileRekapitulasiView({
                                                             {Number(it.pph21 || 0) > 0 && <StatusBadge tone="violet" dot={false}>PPh 21</StatusBadge>}
                                                             {Number(it.pph22 || 0) > 0 && <StatusBadge tone="warning" dot={false}>PPh 22</StatusBadge>}
                                                             {Number(it.pph23 || 0) > 0 && <StatusBadge tone="success" dot={false}>PPh 23</StatusBadge>}
+                                                            {Number(it.pb1 || 0) > 0 && <StatusBadge tone="warning" dot={false}>PB 1</StatusBadge>}
                                                         </>
                                                     }
                                                     onClick={() => setSelectedRow({ kind: 'pajak', data: it })}
@@ -1182,6 +1183,7 @@ export default function MobileRekapitulasiView({
                                   { label: 'PPN', value: formatRp(selectedRow.data.ppn) },
                                   { label: 'PPh 21', value: formatRp(selectedRow.data.pph21) },
                                   { label: 'PPh 22 / 23', value: `${formatRp(selectedRow.data.pph22)} / ${formatRp(selectedRow.data.pph23)}` },
+                                  { label: 'PB 1 (Daerah)', value: formatRp(selectedRow.data.pb1) },
                                   { label: 'Saldo Pajak', value: formatRp(selectedRow.data.saldo) },
                               ]
                             : undefined

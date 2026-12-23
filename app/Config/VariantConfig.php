@@ -16,6 +16,7 @@ use App\Models\BosdaPenerimaanDana;
 use App\Models\BosdaPenganggaran;
 use App\Models\BosdaRkas;
 use App\Models\BosdaSetorTunai;
+use App\Models\BosdaShp;
 use App\Models\BosdaSp2b;
 use App\Models\BosdaSpk;
 use App\Models\BosdaSpmth;
@@ -40,6 +41,7 @@ use App\Models\KinerjaRekamanPerubahan;
 use App\Models\KinerjaRkas;
 use App\Models\KinerjaRkasPerubahan;
 use App\Models\KinerjaSetorTunai;
+use App\Models\KinerjaShp;
 use App\Models\KinerjaSilpaBap;
 use App\Models\KinerjaSilpaBast;
 use App\Models\KinerjaSilpaBukuKasUmum;
@@ -52,6 +54,7 @@ use App\Models\KinerjaSilpaPenerimaanDana;
 use App\Models\KinerjaSilpaPenganggaran;
 use App\Models\KinerjaSilpaRkas;
 use App\Models\KinerjaSilpaSetorTunai;
+use App\Models\KinerjaSilpaShp;
 use App\Models\KinerjaSilpaSp2b;
 use App\Models\KinerjaSilpaSpk;
 use App\Models\KinerjaSilpaSpmth;
@@ -75,6 +78,7 @@ use App\Models\RekamanPerubahan;
 use App\Models\Rkas;
 use App\Models\RkasPerubahan;
 use App\Models\SetorTunai;
+use App\Models\Shp;
 use App\Models\SilpaBap;
 use App\Models\SilpaBast;
 use App\Models\SilpaBukuKasUmum;
@@ -87,6 +91,7 @@ use App\Models\SilpaPenerimaanDana;
 use App\Models\SilpaPenganggaran;
 use App\Models\SilpaRkas;
 use App\Models\SilpaSetorTunai;
+use App\Models\SilpaShp;
 use App\Models\SilpaSp2b;
 use App\Models\SilpaSpk;
 use App\Models\SilpaSpmth;
@@ -202,6 +207,134 @@ class VariantConfig
             self::SILPA => 'silpa_buku_kas_umum_id',
             self::KINERJA_SILPA => 'kinerja_silpa_buku_kas_umum_id',
             self::BOSDA => 'bosda_buku_kas_umum_id',
+        };
+    }
+
+    /**
+     * Returns the foreign key name for the BAST relationship in a given variant.
+     */
+    public static function bastFk(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'bast_id',
+            self::KINERJA => 'kinerja_bast_id',
+            self::SILPA => 'silpa_bast_id',
+            self::KINERJA_SILPA => 'kinerja_silpa_bast_id',
+            self::BOSDA => 'bosda_bast_id',
+        };
+    }
+
+    /**
+     * Returns the pivot table name linking BAST and BKU records in a given variant.
+     */
+    public static function bastPivotTable(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'bast_buku_kas_umums',
+            self::KINERJA => 'kinerja_bast_buku_kas_umums',
+            self::SILPA => 'silpa_bast_buku_kas_umums',
+            self::KINERJA_SILPA => 'kinerja_silpa_bast_buku_kas_umums',
+            self::BOSDA => 'bosda_bast_buku_kas_umums',
+        };
+    }
+
+    /**
+     * Returns the foreign key name for the Surat Pesanan relationship in a given variant.
+     */
+    public static function suratPesananFk(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'surat_pesanan_id',
+            self::KINERJA => 'kinerja_surat_pesanan_id',
+            self::SILPA => 'silpa_surat_pesanan_id',
+            self::KINERJA_SILPA => 'kinerja_silpa_surat_pesanan_id',
+            self::BOSDA => 'bosda_surat_pesanan_id',
+        };
+    }
+
+    /**
+     * Returns the pivot table name linking Surat Pesanan and BKU records in a given variant.
+     */
+    public static function suratPesananPivotTable(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'surat_pesanan_buku_kas_umums',
+            self::KINERJA => 'kinerja_surat_pesanan_buku_kas_umums',
+            self::SILPA => 'silpa_surat_pesanan_buku_kas_umums',
+            self::KINERJA_SILPA => 'kinerja_silpa_surat_pesanan_buku_kas_umums',
+            self::BOSDA => 'bosda_surat_pesanan_buku_kas_umums',
+        };
+    }
+
+    /**
+     * Returns the foreign key name for the BAP relationship in a given variant.
+     */
+    public static function bapFk(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'bap_id',
+            self::KINERJA => 'kinerja_bap_id',
+            self::SILPA => 'silpa_bap_id',
+            self::KINERJA_SILPA => 'kinerja_silpa_bap_id',
+            self::BOSDA => 'bosda_bap_id',
+        };
+    }
+
+    /**
+     * Returns the pivot table name linking BAP and BKU records in a given variant.
+     */
+    public static function bapPivotTable(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'bap_buku_kas_umums',
+            self::KINERJA => 'kinerja_bap_buku_kas_umums',
+            self::SILPA => 'silpa_bap_buku_kas_umums',
+            self::KINERJA_SILPA => 'kinerja_silpa_bap_buku_kas_umums',
+            self::BOSDA => 'bosda_bap_buku_kas_umums',
+        };
+    }
+
+    /**
+     * Returns the foreign key name for the SHP relationship in a given variant.
+     */
+    public static function shpFk(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'shp_id',
+            self::KINERJA => 'kinerja_shp_id',
+            self::SILPA => 'silpa_shp_id',
+            self::KINERJA_SILPA => 'kinerja_silpa_shp_id',
+            self::BOSDA => 'bosda_shp_id',
+        };
+    }
+
+    /**
+     * Returns the pivot table name linking SHP and BKU records in a given variant.
+     */
+    public static function shpPivotTable(string $variant): string
+    {
+        self::validateVariant($variant);
+
+        return match ($variant) {
+            self::REGULER => 'shp_buku_kas_umums',
+            self::KINERJA => 'kinerja_shp_buku_kas_umums',
+            self::SILPA => 'silpa_shp_buku_kas_umums',
+            self::KINERJA_SILPA => 'kinerja_silpa_shp_buku_kas_umums',
+            self::BOSDA => 'bosda_shp_buku_kas_umums',
         };
     }
 
@@ -622,6 +755,13 @@ class VariantConfig
                 self::SILPA => SilpaSuratPesanan::class,
                 self::KINERJA_SILPA => KinerjaSilpaSuratPesanan::class,
                 self::BOSDA => BosdaSuratPesanan::class,
+            ],
+            'shp' => [
+                self::REGULER => Shp::class,
+                self::KINERJA => KinerjaShp::class,
+                self::SILPA => SilpaShp::class,
+                self::KINERJA_SILPA => KinerjaSilpaShp::class,
+                self::BOSDA => BosdaShp::class,
             ],
             'bap' => [
                 self::REGULER => Bap::class,

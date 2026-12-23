@@ -44,6 +44,12 @@ return [
         'csp_enabled' => (bool) env('SECURITY_CSP_ENABLED', true),
     ],
 
+    'login' => [
+        'max_attempts' => (int) env('SECURITY_LOGIN_MAX_ATTEMPTS', 3),
+        'decay_seconds' => (int) env('SECURITY_LOGIN_DECAY_SECONDS', 60),
+        'route_max_attempts' => (int) env('SECURITY_LOGIN_ROUTE_MAX_ATTEMPTS', 30),
+    ],
+
     'otp' => [
         'ttl_minutes' => 15,
         'max_attempts' => 5,

@@ -104,6 +104,7 @@ export default function Sidebar({
         canModule('tanda_terima') ||
         canModule('bast') ||
         canModule('surat_pesanan') ||
+        canModule('shp') ||
         canModule('bap') ||
         canModule('spk') ||
         canModule('sppd_perjis') ||
@@ -123,6 +124,7 @@ export default function Sidebar({
     const showMainMenu =
         canModule('dashboard') ||
         canModule('pbd_arkas') ||
+        canModule('sarpras') ||
         canModule('penganggaran') ||
         canModule('penatausahaan') ||
         canModule('sts') ||
@@ -252,6 +254,21 @@ export default function Sidebar({
                             </NavLink>
                         )}
 
+                        {canModule('sarpras') && (
+                            <NavLink
+                                href={route('sarpras.index')}
+                                active={route().current('sarpras.*')}
+                                isSidebarOpen={isOpen}
+                                icon={
+                                    <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                                        <path strokeLinecap="round" strokeLinejoin="round" d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-4h6v4M9 9h.01M15 9h.01M9 13h.01M15 13h.01" />
+                                    </svg>
+                                }
+                            >
+                                Sarpras &amp; KIR
+                            </NavLink>
+                        )}
+
                         {canModule('penganggaran') && (
                             <NavLink href={route('penganggaran.index')} active={route().current('penganggaran.*') || route().current('*-penganggaran.*') || route().current('rkas.*') || route().current('*-rkas.*') || route().current('rkas-perubahan.*') || route().current('*-rkas-perubahan.*')} isSidebarOpen={isOpen} icon={<IconPenganggaran />}>
                                 Penganggaran
@@ -344,6 +361,11 @@ export default function Sidebar({
                                     {canModule('surat_pesanan') && (
                                         <NavLink href={route('surat-pesanan.index')} active={route().current('surat-pesanan.*') || route().current('*-surat-pesanan.*')} isSidebarOpen={isOpen} icon={<IconSuratPesanan />}>
                                             Surat Pesanan
+                                        </NavLink>
+                                    )}
+                                    {canModule('shp') && (
+                                        <NavLink href={route('shp.index')} active={route().current('shp.*') || route().current('*-shp.*')} isSidebarOpen={isOpen} icon={<IconShp />}>
+                                            SHP
                                         </NavLink>
                                     )}
                                     {canModule('bap') && (
@@ -750,6 +772,14 @@ const IconSuratPesanan = () => (
         <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17" />
         <circle cx="9" cy="20" r="1" />
         <circle cx="17" cy="20" r="1" />
+    </svg>
+);
+
+const IconShp = () => (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
+        <rect x="9" y="3" width="6" height="4" rx="1" />
+        <path d="m9 14 2 2 4-4" />
     </svg>
 );
 

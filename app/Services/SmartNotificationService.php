@@ -501,7 +501,7 @@ class SmartNotificationService
                         'variant_label' => self::variantLabel($variant),
                         'title' => $isTerima ? 'Terima Pajak (Belum Disetor)' : 'Pajak Sudah Disetor',
                         'message' => $isTerima
-                            ? "Terdapat {$entry['count']} transaksi pungut pajak periode {$entry['month_name']} {$entry['year']} yang belum memiliki NTPN."
+                            ? "Terdapat {$entry['count']} transaksi pungut pajak periode {$entry['month_name']} {$entry['year']} yang belum memiliki NTPN / bukti setor SSPD."
                             : "Pajak periode {$entry['month_name']} {$entry['year']} ({$entry['count']} transaksi) telah disetor dan tersimpan.",
                         'action_url' => $bkuUrl,
                         'action_label' => 'Lihat rincian',
@@ -667,11 +667,26 @@ class SmartNotificationService
                     ->orWhere('total_pajak_daerah', '>', 0);
             })
             ->toBase()
-            ->get(['tanggal_transaksi', 'ntpn']);
+            ->get(['tanggal_transaksi', 'total_pajak', 'ntpn', 'total_pajak_daerah', 'nomor_bukti_lapor_pajak_daerah']);
 
         $terimaPajakMap = [];
         $setorPajakMap = [];
         $variantLabel = self::variantLabel($variant);
+
+        $incrementMap = static function (array &$map, string $type, string $key, int $month, int $year) use ($variant, $variantLabel): void {
+            if (! isset($map[$key])) {
+                $map[$key] = [
+                    'type' => $type,
+                    'month' => $month,
+                    'year' => $year,
+                    'count' => 0,
+                    'month_name' => self::bulanName($month),
+                    'variant' => $variant,
+                    'variant_label' => $variantLabel,
+                ];
+            }
+            $map[$key]['count']++;
+        };
 
         foreach ($pajakTransactions as $trx) {
             if (empty($trx->tanggal_transaksi)) {
@@ -683,32 +698,20 @@ class SmartNotificationService
             $year = (int) $date->year;
             $key = "{$year}-{$month}";
 
-            if (trim((string) ($trx->ntpn ?? '')) === '') {
-                if (! isset($terimaPajakMap[$key])) {
-                    $terimaPajakMap[$key] = [
-                        'type' => 'terima_pajak',
-                        'month' => $month,
-                        'year' => $year,
-                        'count' => 0,
-                        'month_name' => self::bulanName($month),
-                        'variant' => $variant,
-                        'variant_label' => $variantLabel,
-                    ];
+            if ((float) ($trx->total_pajak ?? 0) > 0) {
+                if (trim((string) ($trx->ntpn ?? '')) === '') {
+                    $incrementMap($terimaPajakMap, 'terima_pajak', $key, $month, $year);
+                } else {
+                    $incrementMap($setorPajakMap, 'setor_pajak', $key, $month, $year);
                 }
-                $terimaPajakMap[$key]['count']++;
-            } else {
-                if (! isset($setorPajakMap[$key])) {
-                    $setorPajakMap[$key] = [
-                        'type' => 'setor_pajak',
-                        'month' => $month,
-                        'year' => $year,
-                        'count' => 0,
-                        'month_name' => self::bulanName($month),
-                        'variant' => $variant,
-                        'variant_label' => $variantLabel,
-                    ];
+            }
+
+            if ((float) ($trx->total_pajak_daerah ?? 0) > 0) {
+                if (trim((string) ($trx->nomor_bukti_lapor_pajak_daerah ?? '')) === '') {
+                    $incrementMap($terimaPajakMap, 'terima_pajak', $key, $month, $year);
+                } else {
+                    $incrementMap($setorPajakMap, 'setor_pajak', $key, $month, $year);
                 }
-                $setorPajakMap[$key]['count']++;
             }
         }
 
@@ -740,20 +743,14 @@ class SmartNotificationService
         $startOfMonth = Carbon::create($year, $month, 1)->startOfMonth()->toDateString();
         $endOfMonth = Carbon::create($year, $month, 1)->endOfMonth()->toDateString();
 
-        $query = $bkuClass::query()
+        $isTerima = $type === 'terima_pajak';
+
+        $transactions = $bkuClass::query()
             ->whereBetween('tanggal_transaksi', [$startOfMonth, $endOfMonth])
             ->where(function ($q) {
                 $q->where('total_pajak', '>', 0)
                     ->orWhere('total_pajak_daerah', '>', 0);
-            });
-
-        if ($type === 'terima_pajak') {
-            $query->whereRaw("TRIM(COALESCE(ntpn, '')) = ''");
-        } else {
-            $query->whereRaw("TRIM(COALESCE(ntpn, '')) != ''");
-        }
-
-        $transactions = $query
+            })
             ->orderBy('tanggal_transaksi')
             ->orderBy('id')
             ->get([
@@ -764,17 +761,21 @@ class SmartNotificationService
                 'pajak',
                 'persen_pajak',
                 'total_pajak',
+                'pajak_daerah',
                 'persen_pajak_daerah',
                 'total_pajak_daerah',
                 'ntpn',
+                'nomor_bukti_lapor_pajak_daerah',
             ]);
         $details = [];
 
         foreach ($transactions as $trx) {
             $baseUraian = $trx->uraian_opsional ?? $trx->uraian ?? '';
             $pajakName = strtolower((string) ($trx->pajak ?? ''));
+            $pusatReported = trim((string) ($trx->ntpn ?? '')) !== '';
+            $daerahReported = trim((string) ($trx->nomor_bukti_lapor_pajak_daerah ?? '')) !== '';
 
-            if ((float) $trx->total_pajak > 0) {
+            if ((float) $trx->total_pajak > 0 && ($isTerima ? ! $pusatReported : $pusatReported)) {
                 if (str_contains($pajakName, 'pph21') || str_contains($pajakName, 'pph 21')) {
                     $namaPajakPusat = 'PPh 21';
                 } elseif (str_contains($pajakName, 'pph22') || str_contains($pajakName, 'pph 22')) {
@@ -785,7 +786,7 @@ class SmartNotificationService
                     $namaPajakPusat = $trx->pajak ?: 'PPN';
                 }
 
-                $prefix = $type === 'terima_pajak' ? 'Terima pajak' : 'Setor pajak';
+                $prefix = $isTerima ? 'Terima pajak' : 'Setor pajak';
                 $persen = $trx->persen_pajak ? ((float) $trx->persen_pajak).'%' : '';
                 $nominal = number_format((float) $trx->total_pajak, 0, ',', '.');
 
@@ -798,16 +799,17 @@ class SmartNotificationService
                 ];
             }
 
-            if ((float) $trx->total_pajak_daerah > 0) {
-                $prefix = $type === 'terima_pajak' ? 'Terima pajak' : 'Setor pajak';
+            if ((float) $trx->total_pajak_daerah > 0 && ($isTerima ? ! $daerahReported : $daerahReported)) {
+                $prefix = $isTerima ? 'Terima pajak' : 'Setor pajak';
+                $namaPajakDaerah = $trx->pajak_daerah ?: 'PB 1';
                 $persen = $trx->persen_pajak_daerah ? ((float) $trx->persen_pajak_daerah).'%' : '';
                 $nominal = number_format((float) $trx->total_pajak_daerah, 0, ',', '.');
 
                 $details[] = [
                     'id' => $trx->id.'_daerah',
-                    'uraian' => trim("{$prefix} PB 1 {$persen} {$baseUraian} sebesar Rp. {$nominal}"),
+                    'uraian' => trim("{$prefix} {$namaPajakDaerah} {$persen} {$baseUraian} sebesar Rp. {$nominal}"),
                     'nominal' => $trx->total_pajak_daerah,
-                    'ntpn' => $trx->ntpn,
+                    'ntpn' => $trx->nomor_bukti_lapor_pajak_daerah,
                     'tanggal_transaksi' => $trx->tanggal_transaksi,
                 ];
             }

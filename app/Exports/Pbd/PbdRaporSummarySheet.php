@@ -124,6 +124,7 @@ class PbdRaporSummarySheet implements FromArray, WithColumnWidths, WithEvents, W
                         }
                         $rowNum = 4 + $idx;
                         $fill = match ($state['level']) {
+                            PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI => 'FFFDE8D7',
                             PbdRaporIndicator::CAPAIAN_KURANG => 'FFEED0D3',
                             PbdRaporIndicator::CAPAIAN_SEDANG => 'FFEED1A0',
                             PbdRaporIndicator::CAPAIAN_BAIK => 'FFCEE0D6',

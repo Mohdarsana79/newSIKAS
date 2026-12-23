@@ -7028,9 +7028,10 @@ PROMPT;
             }
 
             // Cek Keberadaan Berkas di Database
+            $resolvedBast = $bku->resolvedBast();
             $hasKwitansi = $bku->kwitansi !== null;
             $hasTandaTerima = $bku->tandaTerima !== null;
-            $hasBast = $bku->bast !== null;
+            $hasBast = $resolvedBast !== null;
             $hasSp = $bku->suratPesanan !== null;
 
             // Kumpulkan Dokumen yang Kurang
@@ -7092,7 +7093,7 @@ PROMPT;
                     'bast' => [
                         'ada' => $hasBast,
                         'wajib' => $wajibBast,
-                        'nomor' => $bku->bast?->nomor_bast,
+                        'nomor' => $resolvedBast?->nomor_bast,
                     ],
                 ],
                 'status_spj' => $isLengkap ? 'LENGKAP' : 'BELUM_LENGKAP',

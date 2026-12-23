@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { FormEventHandler, useMemo, useState } from 'react';
 import {
+    CAPAIAN_LEVEL_ORDER,
     CAPAIAN_META,
     type AiRkjpSuggestionItem,
     type CapaianLevel,
@@ -489,7 +490,7 @@ export default function RkjpTab({
                                     </thead>
                                     <tbody>
                                         {filteredItems.map((item, idx) => {
-                                            const meta = item.capaian_level ? CAPAIAN_META[item.capaian_level] : null;
+                                            const meta = item.capaian_level ? (CAPAIAN_META[item.capaian_level] ?? CAPAIAN_META.tidak_tersedia) : null;
                                             const sourceMeta = SUMBER_INPUT_META[item.sumber_input];
                                             return (
                                                 <tr key={item.id} className="!align-top">
@@ -596,8 +597,8 @@ export default function RkjpTab({
                         { label: 'Mode Form', value: editingItem ? 'Edit Baris' : 'Input Baru', accent: 'white' },
                         {
                             label: 'Kategori Capaian',
-                            value: CAPAIAN_META[formState.capaian_level]?.shortLabel || formState.capaian_level,
-                            accent: formState.capaian_level === 'kurang' ? 'rose' : formState.capaian_level === 'sedang' ? 'amber' : 'lime',
+                            value: (CAPAIAN_META[formState.capaian_level] ?? CAPAIAN_META.tidak_tersedia).label,
+                            accent: (CAPAIAN_META[formState.capaian_level] ?? CAPAIAN_META.tidak_tersedia).heroAccent,
                         },
                         {
                             label: 'Butuh Biaya',
@@ -653,10 +654,11 @@ export default function RkjpTab({
                                             onChange={(e) => setFormState({ ...formState, capaian_level: e.target.value as CapaianLevel })}
                                             className={PBD_SELECT_CLASS}
                                         >
-                                            <option value="kurang">Merah / Kurang</option>
-                                            <option value="sedang">Kuning / Sedang</option>
-                                            <option value="baik">Hijau / Baik</option>
-                                            <option value="tidak_tersedia">Lainnya / Tidak Tersedia</option>
+                                            {CAPAIAN_LEVEL_ORDER.map((level) => (
+                                                <option key={level} value={level}>
+                                                    {CAPAIAN_META[level].label}
+                                                </option>
+                                            ))}
                                         </select>
                                     </div>
                                     <div className="sm:col-span-2">
@@ -840,7 +842,7 @@ export default function RkjpTab({
                     <div className="sikas-scroll grid grid-cols-1 gap-3 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1 xl:grid-cols-2">
                         {filteredRecs.map((rec) => {
                             const checked = selectedRecIds.includes(rec.id);
-                            const meta = CAPAIAN_META[rec.capaian_level];
+                            const meta = CAPAIAN_META[rec.capaian_level] ?? CAPAIAN_META.tidak_tersedia;
                             return (
                                 <label
                                     key={rec.id}

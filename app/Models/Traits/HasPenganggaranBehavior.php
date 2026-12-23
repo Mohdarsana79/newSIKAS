@@ -226,7 +226,7 @@ trait HasPenganggaranBehavior
 
         // Get all BKU records grouped by month index (0-11)
         $bkuRecords = $this->bukuKasUmums()
-            ->select('tanggal_transaksi', 'is_bunga_record', 'total_pajak', 'total_pajak_daerah', 'tanggal_lapor')
+            ->select('tanggal_transaksi', 'is_bunga_record', 'total_pajak', 'total_pajak_daerah', 'tanggal_lapor', 'ntpn', 'tanggal_lapor_pajak_daerah', 'nomor_bukti_lapor_pajak_daerah')
             ->get()
             ->groupBy(function ($item) {
                 return Carbon::parse($item->tanggal_transaksi)->month - 1;
@@ -266,12 +266,15 @@ trait HasPenganggaranBehavior
             }
 
             if ($isClosed) {
-                // Check if any record has tax but not reported yet
+                // Check if any record has tax (central or local) not reported yet
                 $hasUnreportedTax = $monthRecords->contains(function ($record) {
-                    $hasTax = ($record->total_pajak > 0) || ($record->total_pajak_daerah > 0);
-                    $isReported = ! is_null($record->tanggal_lapor);
+                    $hasPusat = (float) ($record->total_pajak ?? 0) > 0;
+                    $isPusatReported = ! is_null($record->tanggal_lapor);
+                    $hasDaerah = (float) ($record->total_pajak_daerah ?? 0) > 0;
+                    $isDaerahReported = ! is_null($record->tanggal_lapor_pajak_daerah)
+                        && trim((string) ($record->nomor_bukti_lapor_pajak_daerah ?? '')) !== '';
 
-                    return $hasTax && ! $isReported;
+                    return ($hasPusat && ! $isPusatReported) || ($hasDaerah && ! $isDaerahReported);
                 });
 
                 if ($hasUnreportedTax) {

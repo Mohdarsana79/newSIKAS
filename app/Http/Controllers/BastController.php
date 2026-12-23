@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\HandlesSpjCustomTemplates;
 use App\Models\BukuKasUmumUraianDetail;
 use App\Models\SekolahProfile;
 use App\Models\SpjTemplate;
+use App\Services\BastBkuService;
 use App\Services\SpjTemplateService;
 use App\Support\IndonesianDateTextHelper;
 use App\Support\OfficialIdLabel;
@@ -14,8 +15,10 @@ use App\Support\PdfPaperHelper;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 class BastController extends Controller
@@ -30,8 +33,12 @@ class BastController extends Controller
 
     protected string $Bast;
 
-    public function __construct()
+    protected BastBkuService $bastBkuService;
+
+    public function __construct(?BastBkuService $bastBkuService = null)
     {
+        $this->bastBkuService = $bastBkuService ?? app(BastBkuService::class);
+
         $this->middleware(function ($request, $next) {
             $this->variant = app()->bound('variant') ? app('variant') : 'reguler';
             $this->Penganggaran = VariantConfig::getModelClass('penganggaran', $this->variant);
@@ -54,13 +61,13 @@ class BastController extends Controller
             $tahun = $request->input('tahun', '');
             $startDate = $request->input('start_date', '');
             $endDate = $request->input('end_date', '');
+            $like = DB::connection()->getDriverName() === 'pgsql' ? 'ILIKE' : 'LIKE';
 
-            // The data source is primarily BukuKasUmum that don't have Bast yet, or all BKU and we indicate if BAST exists.
-            // But wait, the user's workflow is likely: see list of all generated BAST, or see list of BKU to generate BAST?
-            // Usually in SIKAS (like Kwitansi), the main view is list of already generated Kwitansi.
-            // Wait, for Kwitansi, they can see BKU items that don't have Kwitansi? No, Kwitansi search returns Kwitansis.
-            // So we return BASTs.
-            $query = ($this->Bast)::with(['penganggaran', 'bukuKasUmum.uraianDetails']);
+            $query = ($this->Bast)::with([
+                'penganggaran',
+                'bukuKasUmum.uraianDetails',
+                'bukuKasUmums.uraianDetails',
+            ]);
 
             if ($tahun && is_numeric($tahun)) {
                 $query->where(VariantConfig::penganggaranFk($this->variant), $tahun);
@@ -72,40 +79,71 @@ class BastController extends Controller
             }
 
             if ($startDate) {
-                $query->whereHas('bukuKasUmum', function ($q) use ($startDate) {
-                    $q->whereDate('tanggal_transaksi', '>=', $startDate);
+                $query->where(function ($q) use ($startDate) {
+                    $q->whereHas('bukuKasUmum', function ($sub) use ($startDate) {
+                        $sub->whereDate('tanggal_transaksi', '>=', $startDate);
+                    })->orWhereHas('bukuKasUmums', function ($sub) use ($startDate) {
+                        $sub->whereDate('tanggal_transaksi', '>=', $startDate);
+                    });
                 });
             }
 
             if ($endDate) {
-                $query->whereHas('bukuKasUmum', function ($q) use ($endDate) {
-                    $q->whereDate('tanggal_transaksi', '<=', $endDate);
+                $query->where(function ($q) use ($endDate) {
+                    $q->whereHas('bukuKasUmum', function ($sub) use ($endDate) {
+                        $sub->whereDate('tanggal_transaksi', '<=', $endDate);
+                    })->orWhereHas('bukuKasUmums', function ($sub) use ($endDate) {
+                        $sub->whereDate('tanggal_transaksi', '<=', $endDate);
+                    });
                 });
             }
 
             if ($search) {
-                $query->where(function ($q) use ($search) {
-                    $q->where('nomor_bast', 'ILIKE', "%{$search}%")
-                        ->orWhere('pihak_pertama_nama', 'ILIKE', "%{$search}%")
-                        ->orWhereHas('bukuKasUmum', function ($q2) use ($search) {
-                            $q2->where('uraian', 'ILIKE', "%{$search}%")
-                                ->orWhere('uraian_opsional', 'ILIKE', "%{$search}%");
-                        });
+                $applyBkuSearch = function ($q2) use ($search, $like) {
+                    $q2->where('uraian', $like, "%{$search}%")
+                        ->orWhere('uraian_opsional', $like, "%{$search}%")
+                        ->orWhere('id_transaksi', $like, "%{$search}%")
+                        ->orWhere('nomor_nota_arkas', $like, "%{$search}%");
+                };
+
+                $query->where(function ($q) use ($search, $like, $applyBkuSearch) {
+                    $q->where('nomor_bast', $like, "%{$search}%")
+                        ->orWhere('pihak_pertama_nama', $like, "%{$search}%")
+                        ->orWhereHas('bukuKasUmum', $applyBkuSearch)
+                        ->orWhereHas('bukuKasUmums', $applyBkuSearch);
                 });
             }
 
             $basts = $query->latest()->paginate(10);
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
 
-            $formattedBasts = $basts->map(function ($bast, $index) use ($basts) {
+            $formattedBasts = $basts->map(function ($bast, $index) use ($basts, $penganggaranFk) {
                 $number = ($basts->currentPage() - 1) * $basts->perPage() + $index + 1;
+                $combined = $this->bastBkuService->collectCombinedData($bast);
+                $primaryBku = $bast->bukuKasUmum ?? $combined['bkus']->first();
+                $fallbackTanggal = $primaryBku?->tanggal_transaksi;
+                $tanggalRaw = $bast->tanggal_bast
+                    ? Carbon::parse($bast->tanggal_bast)->format('Y-m-d')
+                    : ($fallbackTanggal ? Carbon::parse($fallbackTanggal)->format('Y-m-d') : '');
+                $tanggalDisplay = $bast->tanggal_bast
+                    ? Carbon::parse($bast->tanggal_bast)->format('d/m/Y')
+                    : ($fallbackTanggal ? Carbon::parse($fallbackTanggal)->format('d/m/Y') : '-');
 
                 return [
                     'id' => $bast->id,
                     'number' => $number,
                     'nomor_bast' => $bast->nomor_bast,
-                    'uraian' => $bast->bukuKasUmum->uraian_opsional ?? $bast->bukuKasUmum->uraian,
-                    'tanggal' => $bast->tanggal_bast ? Carbon::parse($bast->tanggal_bast)->format('d/m/Y') : Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->format('d/m/Y'),
-                    'tanggal_bast_raw' => $bast->tanggal_bast ? Carbon::parse($bast->tanggal_bast)->format('Y-m-d') : Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->format('Y-m-d'),
+                    'uraian' => $combined['uraian_summary'],
+                    'nomor_nota_list' => $combined['nomor_nota_list'],
+                    'nomor_nota_display' => $combined['nomor_nota_display'],
+                    'bku_count' => count($combined['bku_ids']),
+                    'bku_ids' => $combined['bku_ids'],
+                    'bku_items' => $combined['bku_items'],
+                    'total_nominal' => $combined['total'],
+                    'tahun_anggaran_id' => $bast->$penganggaranFk,
+                    'tahun_anggaran' => $bast->penganggaran?->tahun_anggaran ? (string) $bast->penganggaran->tahun_anggaran : '',
+                    'tanggal' => $tanggalDisplay,
+                    'tanggal_bast_raw' => $tanggalRaw,
                     'kosongkan_tanggal_pdf' => (bool) ($bast->kosongkan_tanggal_pdf ?? false),
                     'kosongkan_ttd_pdf' => (bool) ($bast->kosongkan_ttd_pdf ?? false),
                     'pihak_pertama_nama' => $bast->pihak_pertama_nama,
@@ -125,7 +163,8 @@ class BastController extends Controller
                     'bosda_buku_kas_umum_id' => $bast->bosda_buku_kas_umum_id ?? null,
                     'preview_url' => route(VariantConfig::routeName($this->variant, 'bast.preview'), $bast->id),
                     'pdf_url' => route(VariantConfig::routeName($this->variant, 'bast.pdf'), $bast->id),
-                    'uraian_details' => $bast->bukuKasUmum->uraianDetails ?? collect([]),
+                    'uraian_details' => $combined['uraian_details'],
+                    'combined_items' => $combined['items'],
                     'delete_data' => [
                         'id' => $bast->id,
                         'uraian' => 'BAST '.($bast->nomor_bast ?? 'Tanpa Nomor'),
@@ -158,8 +197,12 @@ class BastController extends Controller
     {
         try {
             $bkuFk = VariantConfig::bkuFk($this->variant);
+            $bkuTable = (new $this->BukuKasUmum)->getTable();
+
             $validated = $request->validate([
-                $bkuFk => 'required|exists:'.(new $this->BukuKasUmum)->getTable().',id',
+                $bkuFk => 'required_without:bku_ids|nullable|exists:'.$bkuTable.',id',
+                'bku_ids' => 'nullable|array|min:1',
+                'bku_ids.*' => 'integer|distinct|exists:'.$bkuTable.',id',
                 'nomor_bast' => 'nullable|string',
                 'tanggal_bast' => 'nullable|date',
                 'kosongkan_tanggal_pdf' => 'nullable|boolean',
@@ -177,48 +220,79 @@ class BastController extends Controller
                 'custom_variables.*' => 'nullable|string|max:5000',
             ]);
 
-            $bukuKasUmum = ($this->BukuKasUmum)::with('penganggaran.sekolah')->find($validated[$bkuFk]);
-
-            if (! $bukuKasUmum) {
-                return response()->json(['success' => false, 'message' => 'BKU tidak ditemukan'], 404);
-            }
-
-            $existingBast = ($this->Bast)::where($bkuFk, $validated[$bkuFk])->first();
-            if ($existingBast) {
-                return response()->json(['success' => false, 'message' => 'BAST untuk transaksi ini sudah ada'], 422);
-            }
-
-            $sekolahId = $bukuKasUmum->penganggaran->sekolah_id;
-            if (! $sekolahId) {
-                $sekolahId = SekolahProfile::first()->id ?? null;
+            $bkuIds = $this->resolveValidatedBkuIds($validated, $bkuFk);
+            if ($bkuIds === []) {
+                return response()->json(['success' => false, 'message' => 'Minimal 1 transaksi BKU harus dipilih'], 422);
             }
 
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+            $bkuModels = ($this->BukuKasUmum)::with('penganggaran.sekolah')
+                ->whereIn('id', $bkuIds)
+                ->get()
+                ->keyBy('id');
 
-            $bast = new ($this->Bast);
-            $bast->sekolah_id = $sekolahId;
-            $bast->$penganggaranFk = $bukuKasUmum->$penganggaranFk;
-            $bast->$bkuFk = $bukuKasUmum->id;
-            $bast->nomor_bast = array_key_exists('nomor_bast', $validated) ? $validated['nomor_bast'] : null;
-            $bast->tanggal_bast = array_key_exists('tanggal_bast', $validated) ? $validated['tanggal_bast'] : null;
-            $bast->kosongkan_tanggal_pdf = (bool) ($validated['kosongkan_tanggal_pdf'] ?? false);
-            $bast->kosongkan_ttd_pdf = (bool) ($validated['kosongkan_ttd_pdf'] ?? false);
+            if ($bkuModels->count() !== count($bkuIds)) {
+                return response()->json(['success' => false, 'message' => 'BKU tidak ditemukan'], 404);
+            }
 
-            $bast->pihak_pertama_nama = array_key_exists('pihak_pertama_nama', $validated) ? $validated['pihak_pertama_nama'] : ($bukuKasUmum->nama_toko ?? $bukuKasUmum->nama_penerima_pembayaran);
-            $bast->pihak_pertama_jabatan = array_key_exists('pihak_pertama_jabatan', $validated) ? $validated['pihak_pertama_jabatan'] : 'Pimpinan';
-            $bast->pihak_pertama_instansi = array_key_exists('pihak_pertama_instansi', $validated) ? $validated['pihak_pertama_instansi'] : ($bukuKasUmum->nama_toko ?? null);
-            $bast->pihak_pertama_alamat = array_key_exists('pihak_pertama_alamat', $validated) ? $validated['pihak_pertama_alamat'] : ($bukuKasUmum->alamat_toko ?? null);
+            $penganggaranIds = $bkuModels->pluck($penganggaranFk)->unique()->values();
+            if ($penganggaranIds->count() > 1) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Semua transaksi BKU yang digabungkan harus berasal dari tahun anggaran yang sama.',
+                ], 422);
+            }
 
-            $bast->pihak_kedua_nama = array_key_exists('pihak_kedua_nama', $validated) ? $validated['pihak_kedua_nama'] : ($bukuKasUmum->penganggaran->kepala_sekolah ?? null);
-            $bast->pihak_kedua_nip = array_key_exists('pihak_kedua_nip', $validated) ? $validated['pihak_kedua_nip'] : ($bukuKasUmum->penganggaran->nip_kepala_sekolah ?? null);
-            $bast->pihak_kedua_jabatan = array_key_exists('pihak_kedua_jabatan', $validated) ? $validated['pihak_kedua_jabatan'] : 'Kepala Sekolah';
-            $bast->pihak_kedua_instansi = array_key_exists('pihak_kedua_instansi', $validated) ? $validated['pihak_kedua_instansi'] : ($bukuKasUmum->penganggaran->sekolah->nama_sekolah ?? 'Sekolah');
-            $bast->pihak_kedua_alamat = array_key_exists('pihak_kedua_alamat', $validated) ? $validated['pihak_kedua_alamat'] : ($bukuKasUmum->penganggaran->sekolah->alamat ?? '-');
-            $bast->custom_variables = $this->sanitizeCustomVariables($validated['custom_variables'] ?? null);
+            $conflictingBkuIds = $this->bastBkuService->existingBastBkuIds($this->variant, $bkuIds);
+            if ($conflictingBkuIds !== []) {
+                $message = count($bkuIds) === 1
+                    ? 'BAST untuk transaksi ini sudah ada'
+                    : 'Salah satu atau lebih transaksi BKU sudah terdaftar pada BAST lain.';
 
-            $bast->save();
+                return response()->json(['success' => false, 'message' => $message], 422);
+            }
 
-            return response()->json(['success' => true, 'message' => 'BAST berhasil dibuat!', 'data' => $bast]);
+            $bukuKasUmum = $bkuModels->get($bkuIds[0]);
+            $sekolahId = $bukuKasUmum->penganggaran?->sekolah_id ?: (SekolahProfile::first()->id ?? null);
+
+            $bast = DB::transaction(function () use ($validated, $bukuKasUmum, $bkuIds, $sekolahId, $penganggaranFk, $bkuFk) {
+                $bast = new ($this->Bast);
+                $bast->sekolah_id = $sekolahId;
+                $bast->$penganggaranFk = $bukuKasUmum->$penganggaranFk;
+                $bast->$bkuFk = $bukuKasUmum->id;
+                $bast->nomor_bast = array_key_exists('nomor_bast', $validated) ? $validated['nomor_bast'] : null;
+                $bast->tanggal_bast = array_key_exists('tanggal_bast', $validated) ? $validated['tanggal_bast'] : null;
+                $bast->kosongkan_tanggal_pdf = (bool) ($validated['kosongkan_tanggal_pdf'] ?? false);
+                $bast->kosongkan_ttd_pdf = (bool) ($validated['kosongkan_ttd_pdf'] ?? false);
+
+                $bast->pihak_pertama_nama = array_key_exists('pihak_pertama_nama', $validated) ? $validated['pihak_pertama_nama'] : ($bukuKasUmum->nama_toko ?? $bukuKasUmum->nama_penerima_pembayaran);
+                $bast->pihak_pertama_jabatan = array_key_exists('pihak_pertama_jabatan', $validated) ? $validated['pihak_pertama_jabatan'] : 'Pimpinan';
+                $bast->pihak_pertama_instansi = array_key_exists('pihak_pertama_instansi', $validated) ? $validated['pihak_pertama_instansi'] : ($bukuKasUmum->nama_toko ?? null);
+                $bast->pihak_pertama_alamat = array_key_exists('pihak_pertama_alamat', $validated) ? $validated['pihak_pertama_alamat'] : ($bukuKasUmum->alamat_toko ?? null);
+
+                $bast->pihak_kedua_nama = array_key_exists('pihak_kedua_nama', $validated) ? $validated['pihak_kedua_nama'] : ($bukuKasUmum->penganggaran->kepala_sekolah ?? null);
+                $bast->pihak_kedua_nip = array_key_exists('pihak_kedua_nip', $validated) ? $validated['pihak_kedua_nip'] : ($bukuKasUmum->penganggaran->nip_kepala_sekolah ?? null);
+                $bast->pihak_kedua_jabatan = array_key_exists('pihak_kedua_jabatan', $validated) ? $validated['pihak_kedua_jabatan'] : 'Kepala Sekolah';
+                $bast->pihak_kedua_instansi = array_key_exists('pihak_kedua_instansi', $validated) ? $validated['pihak_kedua_instansi'] : ($bukuKasUmum->penganggaran->sekolah->nama_sekolah ?? 'Sekolah');
+                $bast->pihak_kedua_alamat = array_key_exists('pihak_kedua_alamat', $validated) ? $validated['pihak_kedua_alamat'] : ($bukuKasUmum->penganggaran->sekolah->alamat ?? '-');
+                $bast->custom_variables = $this->sanitizeCustomVariables($validated['custom_variables'] ?? null);
+
+                $bast->save();
+                $bast->syncBukuKasUmums($bkuIds);
+
+                return $bast;
+            });
+
+            $responseData = $bast->toArray();
+            $responseData['bku_ids'] = $bkuIds;
+
+            return response()->json(['success' => true, 'message' => 'BAST berhasil dibuat!', 'data' => $responseData]);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->validator->errors()->first() ?: 'Validasi gagal',
+                'errors' => $e->errors(),
+            ], 422);
         } catch (\Exception $e) {
             Log::error('Error creating bast: '.$e->getMessage());
 
@@ -230,7 +304,13 @@ class BastController extends Controller
     {
         try {
             $bast = ($this->Bast)::findOrFail($id);
+            $bkuFk = VariantConfig::bkuFk($this->variant);
+            $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
+            $bkuTable = (new $this->BukuKasUmum)->getTable();
+
             $validated = $request->validate([
+                'bku_ids' => 'sometimes|array|min:1',
+                'bku_ids.*' => 'integer|distinct|exists:'.$bkuTable.',id',
                 'nomor_bast' => 'nullable|string',
                 'tanggal_bast' => 'nullable|date',
                 'kosongkan_tanggal_pdf' => 'nullable|boolean',
@@ -248,18 +328,91 @@ class BastController extends Controller
                 'custom_variables.*' => 'nullable|string|max:5000',
             ]);
 
+            $bkuIds = null;
+            $primaryBku = null;
+
+            if ($request->has('bku_ids')) {
+                $bkuIds = $this->resolveValidatedBkuIds($validated, $bkuFk);
+                if ($bkuIds === []) {
+                    return response()->json(['success' => false, 'message' => 'Minimal 1 transaksi BKU harus dipilih'], 422);
+                }
+
+                $bkuModels = ($this->BukuKasUmum)::whereIn('id', $bkuIds)->get()->keyBy('id');
+                if ($bkuModels->count() !== count($bkuIds)) {
+                    return response()->json(['success' => false, 'message' => 'BKU tidak ditemukan'], 404);
+                }
+
+                if ($bkuModels->pluck($penganggaranFk)->unique()->count() > 1) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Semua transaksi BKU yang digabungkan harus berasal dari tahun anggaran yang sama.',
+                    ], 422);
+                }
+
+                $conflictingBkuIds = $this->bastBkuService->existingBastBkuIds($this->variant, $bkuIds, (int) $bast->id);
+                if ($conflictingBkuIds !== []) {
+                    return response()->json([
+                        'success' => false,
+                        'message' => 'Salah satu atau lebih transaksi BKU sudah terdaftar pada BAST lain.',
+                    ], 422);
+                }
+
+                $primaryBku = $bkuModels->get($bkuIds[0]);
+            }
+
             if (array_key_exists('custom_variables', $validated)) {
                 $validated['custom_variables'] = $this->sanitizeCustomVariables($validated['custom_variables']);
             }
 
-            $bast->update($validated);
+            unset($validated['bku_ids']);
+
+            DB::transaction(function () use ($bast, $validated, $bkuIds, $primaryBku, $bkuFk, $penganggaranFk) {
+                if ($bkuIds !== null && $primaryBku) {
+                    $validated[$bkuFk] = $primaryBku->id;
+                    $validated[$penganggaranFk] = $primaryBku->$penganggaranFk;
+                }
+
+                $bast->update($validated);
+
+                if ($bkuIds !== null) {
+                    $bast->syncBukuKasUmums($bkuIds);
+                }
+            });
 
             return response()->json(['success' => true, 'message' => 'BAST berhasil diubah!']);
+        } catch (ValidationException $e) {
+            return response()->json([
+                'success' => false,
+                'message' => $e->validator->errors()->first() ?: 'Validasi gagal',
+                'errors' => $e->errors(),
+            ], 422);
         } catch (\Exception $e) {
             Log::error('Error updating bast: '.$e->getMessage());
 
             return response()->json(['success' => false, 'message' => 'Gagal mengubah BAST'], 500);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<int, int>
+     */
+    private function resolveValidatedBkuIds(array $validated, string $bkuFk): array
+    {
+        if (! empty($validated['bku_ids']) && is_array($validated['bku_ids'])) {
+            return collect($validated['bku_ids'])
+                ->map(static fn ($id) => (int) $id)
+                ->filter(static fn (int $id) => $id > 0)
+                ->unique()
+                ->values()
+                ->all();
+        }
+
+        if (! empty($validated[$bkuFk])) {
+            return [(int) $validated[$bkuFk]];
+        }
+
+        return [];
     }
 
     public function updateKondisi(Request $request, $id)
@@ -319,38 +472,50 @@ class BastController extends Controller
     {
         try {
             $tahun = $request->input('tahun');
-            $bkuFk = VariantConfig::bkuFk($this->variant);
+            $excludeBastId = $request->filled('bast_id') ? (int) $request->input('bast_id') : null;
             $penganggaranFk = VariantConfig::penganggaranFk($this->variant);
 
             $query = ($this->BukuKasUmum)::with('penganggaran.sekolah')
-                ->whereDoesntHave('bast');
+                ->withoutBast($excludeBastId)
+                ->where(function ($q) {
+                    $q->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+                });
 
-            if ($tahun) {
-                if (is_numeric($tahun) && strlen($tahun) < 4) {
-                    $query->where($penganggaranFk, $tahun);
+            if ($tahun !== null && trim((string) $tahun) !== '') {
+                $tahunStr = trim((string) $tahun);
+                if (is_numeric($tahunStr) && strlen($tahunStr) < 4) {
+                    $query->where($penganggaranFk, (int) $tahunStr);
                 } else {
-                    $p = ($this->Penganggaran)::where('tahun_anggaran', $tahun)->first();
+                    $p = ($this->Penganggaran)::where('tahun_anggaran', $tahunStr)->first();
                     if ($p) {
                         $query->where($penganggaranFk, $p->id);
+                    } else {
+                        $query->whereRaw('1 = 0');
                     }
                 }
             }
 
-            $tahap = $request->input('tahap');
-            if ($tahap === 'Tahap 1') {
+            $tahap = strtolower(trim((string) $request->input('tahap', '')));
+            if (in_array($tahap, ['tahap 1', '1'], true)) {
                 $query->whereMonth('tanggal_transaksi', '>=', 1)->whereMonth('tanggal_transaksi', '<=', 6);
-            } elseif ($tahap === 'Tahap 2') {
+            } elseif (in_array($tahap, ['tahap 2', '2'], true)) {
                 $query->whereMonth('tanggal_transaksi', '>=', 7)->whereMonth('tanggal_transaksi', '<=', 12);
             }
 
             $bkuItems = $query->orderBy('tanggal_transaksi', 'desc')->get();
 
-            $formatted = $bkuItems->map(function ($bku) {
+            $formatted = $bkuItems->map(function ($bku) use ($penganggaranFk) {
+                $tanggalCarbon = $bku->tanggal_transaksi ? Carbon::parse($bku->tanggal_transaksi) : null;
+
                 return [
                     'id' => $bku->id,
-                    'uraian' => $bku->uraian_opsional ?? $bku->uraian,
-                    'tanggal' => Carbon::parse($bku->tanggal_transaksi)->format('Y-m-d'),
-                    'nominal' => $bku->total_transaksi_kotor ?? $bku->dibelanjakan ?? 0,
+                    'nomor_nota' => $this->bastBkuService->resolveNomorNota($bku),
+                    'uraian' => $this->bastBkuService->resolveUraian($bku),
+                    'tanggal' => $tanggalCarbon ? $tanggalCarbon->format('Y-m-d') : '',
+                    'tahap' => $tanggalCarbon ? ($tanggalCarbon->month <= 6 ? 'Tahap 1' : 'Tahap 2') : '',
+                    'nominal' => $this->bastBkuService->resolveBkuNominal($bku),
+                    'penganggaran_id' => $bku->$penganggaranFk,
+                    'tahun_anggaran' => $bku->penganggaran?->tahun_anggaran ? (string) $bku->penganggaran->tahun_anggaran : '',
                     'pihak_pertama_nama' => $bku->nama_toko ?? $bku->nama_penerima_pembayaran ?? '',
                     'pihak_pertama_alamat' => $bku->alamat_toko ?? '',
                     'pihak_pertama_instansi' => $bku->nama_toko ?? '',
@@ -401,19 +566,16 @@ class BastController extends Controller
         try {
             $bast = ($this->Bast)::with([
                 'bukuKasUmum.uraianDetails',
-                'penganggaran',
+                'bukuKasUmums.uraianDetails',
+                'penganggaran.sekolah',
                 'sekolah',
             ])->findOrFail($id);
 
-            $uraianDetails = $bast->bukuKasUmum->uraianDetails ?? collect([]);
-            if ($uraianDetails->isEmpty()) {
-                $totalKeseluruhan = $bast->bukuKasUmum->total_transaksi_kotor ?? 0;
-            } else {
-                $totalKeseluruhan = 0;
-                foreach ($uraianDetails as $detail) {
-                    $totalKeseluruhan += ($detail->volume * $detail->harga_satuan);
-                }
-            }
+            $combined = $this->bastBkuService->collectCombinedData($bast);
+            $uraianDetails = $combined['uraian_details'];
+            $combinedItems = $combined['items'];
+            $totalKeseluruhan = $combined['total'];
+            $primaryBku = $bast->bukuKasUmum ?? $combined['bkus']->first();
 
             $terbilangText = ucwords($this->convertToText($totalKeseluruhan).' Rupiah');
 
@@ -422,7 +584,7 @@ class BastController extends Controller
             $orientation = PdfPaperHelper::resolveOrientation($request->query('orientation'), 'portrait');
             $paperConfig = PdfPaperHelper::resolvePaper($paperSize, 'A4');
 
-            $tanggalRaw = $bast->tanggal_bast ?: $bast->bukuKasUmum?->tanggal_transaksi;
+            $tanggalRaw = $bast->tanggal_bast ?: $primaryBku?->tanggal_transaksi;
             $tanggalBastObj = $tanggalRaw ? Carbon::parse($tanggalRaw) : null;
 
             $kosongkanParam = $request->query('kosongkanTanggal');
@@ -460,10 +622,11 @@ class BastController extends Controller
 
             $data = [
                 'bast' => $bast,
-                'bku' => $bast->bukuKasUmum,
+                'bku' => $primaryBku,
                 'uraianDetails' => $uraianDetails,
-                'tanggalBku' => $bast->bukuKasUmum?->tanggal_transaksi
-                    ? Carbon::parse($bast->bukuKasUmum->tanggal_transaksi)->locale('id')
+                'combinedItems' => $combinedItems,
+                'tanggalBku' => $primaryBku?->tanggal_transaksi
+                    ? Carbon::parse($primaryBku->tanggal_transaksi)->locale('id')
                     : null,
                 'tanggalBast' => $tanggalBastObj ? $tanggalBastObj->copy()->locale('id') : null,
                 'kosongkanTanggal' => $kosongkanTanggal,
@@ -597,6 +760,9 @@ class BastController extends Controller
             'sekolah',
             'penganggaran.sekolah',
             'bukuKasUmum' => function ($q) {
+                $q->with(['uraianDetails']);
+            },
+            'bukuKasUmums' => function ($q) {
                 $q->with(['uraianDetails']);
             },
         ])->findOrFail($id);

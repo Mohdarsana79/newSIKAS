@@ -491,6 +491,10 @@ class RaporPendidikanExcelParser
             return PbdRaporIndicator::CAPAIAN_TIDAK_TERSEDIA;
         }
 
+        if (str_contains($normalized, 'belum memadai')) {
+            return PbdRaporIndicator::CAPAIAN_BELUM_MEMADAI;
+        }
+
         if (preg_match('/^kurang\b/i', $normalized)) {
             return PbdRaporIndicator::CAPAIAN_KURANG;
         }

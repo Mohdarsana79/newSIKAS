@@ -26,6 +26,7 @@ import KasBankTransferModal from './Partials/KasBankTransferModal';
 import DetailPembelanjaanModal from './Partials/DetailPembelanjaanModal';
 import TutupBkuModal from './Partials/TutupBkuModal';
 import LaporPajakModal, { LaporPajakInitialData } from './Partials/LaporPajakModal';
+import LaporPajakDaerahModal, { LaporPajakDaerahInitialData } from './Partials/LaporPajakDaerahModal';
 import BkuKegiatanCardEditor from './Partials/BkuKegiatanCardEditor';
 import BkuStep3TaxSummary from './Partials/BkuStep3TaxSummary';
 import {
@@ -140,6 +141,7 @@ export default function Bku({
     const [isSetorTunaiOpen, setIsSetorTunaiOpen] = useState(false);
     const [isTutupBkuOpen, setIsTutupBkuOpen] = useState(false);
     const [laporPajakTarget, setLaporPajakTarget] = useState<(LaporPajakInitialData & { id: number }) | null>(null);
+    const [laporPajakDaerahTarget, setLaporPajakDaerahTarget] = useState<(LaporPajakDaerahInitialData & { id: number }) | null>(null);
     const [alamatTokoError, setAlamatTokoError] = useState('');
     const [tanggalTransaksiError, setTanggalTransaksiError] = useState('');
     const [jenisTransaksiError, setJenisTransaksiError] = useState('');
@@ -1190,6 +1192,7 @@ export default function Bku({
             ...data,
             nama_penerima_pembayaran: penerima.nama_penerima_pembayaran || '',
             alamat_toko: penerima.alamat_toko || '',
+            nomor_telepon: penerima.nomor_telepon || '',
             npwp: penerima.npwp || '',
             no_npwp: !penerima.npwp || penerima.npwp === '-' || String(penerima.npwp).trim() === ''
         });
@@ -1596,6 +1599,19 @@ export default function Bku({
             tanggal_lapor: currentData.tanggal_lapor || '',
             kode_masa_pajak: currentData.kode_masa_pajak || '',
             ntpn: currentData.ntpn || '',
+        });
+    };
+
+    const openLaporPajakDaerahModal = (id: number, currentData: any) => {
+        if (!canWrite) return;
+        setLaporPajakDaerahTarget({
+            id,
+            tanggal_lapor_pajak_daerah: currentData.tanggal_lapor_pajak_daerah || '',
+            nomor_bukti_lapor_pajak_daerah: currentData.nomor_bukti_lapor_pajak_daerah || '',
+            pajak_daerah: currentData.pajak_daerah || 'PB1',
+            persen_pajak_daerah: currentData.persen_pajak_daerah || '',
+            total_pajak_daerah: currentData.total_pajak_daerah || 0,
+            uraian: getDisplayBkuUraian(currentData),
         });
     };
 
@@ -2265,6 +2281,21 @@ export default function Bku({
                 </div>
 
                 <div>
+                    <InputLabel value={data.no_entity ? 'Nomor Telepon / HP (Opsional)' : 'Nomor Telepon / HP'} />
+                    <TextInput
+                        className="mt-1 text-sikas-num"
+                        value={data.nomor_telepon}
+                        onChange={(e) => {
+                            const value = e.target.value.replace(/[^0-9+\-\s()]/g, '').slice(0, 25);
+                            setData('nomor_telepon', value);
+                        }}
+                        placeholder="Contoh: 081234567890"
+                        id="nomor_telepon"
+                        maxLength={25}
+                    />
+                </div>
+
+                <div>
                     <InputLabel value="NPWP Toko/Badan Usaha" />
                     <TextInput
                         className={`mt-1 text-sikas-num disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-white/[0.03] dark:disabled:text-slate-500 ${npwpError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-200/60' : ''}`}
@@ -2530,7 +2561,7 @@ export default function Bku({
     const totalPajakWajibLapor = useMemo(() => {
         return (bkuData || []).reduce((acc: number, item: any) => {
             if (item.is_bunga_record) return acc;
-            return acc + (Number(item.total_pajak) || 0);
+            return acc + (Number(item.total_pajak) || 0) + (Number(item.total_pajak_daerah) || 0);
         }, 0);
     }, [bkuData]);
 
@@ -2709,6 +2740,7 @@ export default function Bku({
                     onDetail={openDetailModal}
                     onEdit={handleEditClick}
                     onLaporPajak={openLaporPajakModal}
+                    onLaporPajakDaerah={openLaporPajakDaerahModal}
                     onDelete={handleDeleteClick}
                 />
 
@@ -3028,18 +3060,52 @@ export default function Bku({
                                                         {(() => {
                                                             const isSiplahTx = Boolean(item.is_siplah || item.ntpn === '-');
                                                             const hasTax = Number(item.total_pajak || 0) > 0;
+                                                            const hasLocalTax = Number(item.total_pajak_daerah || 0) > 0;
+                                                            const isCentralReported = Boolean(item.ntpn && String(item.ntpn).trim() !== '');
+                                                            const isLocalReported = Boolean(
+                                                                item.nomor_bukti_lapor_pajak_daerah &&
+                                                                    String(item.nomor_bukti_lapor_pajak_daerah).trim() !== '',
+                                                            );
 
-                                                            if (!hasTax && !isSiplahTx) {
+                                                            if (!hasTax && !hasLocalTax && !isSiplahTx) {
                                                                 return '0';
                                                             }
 
                                                             return (
-                                                                <div className="flex flex-wrap items-center gap-1.5">
-                                                                    {hasTax ? (
-                                                                        <span className={`inline-flex items-center rounded-lg px-2 py-1 text-[10pt] font-bold text-sikas-num ${item.ntpn ? 'bg-pastel-mint text-mint dark:bg-mint/10 dark:text-mint' : 'bg-pastel-rose text-rose-600 dark:bg-rose-500/10 dark:text-rose-300'}`}>
-                                                                            {formatCurrency(item.total_pajak)}
+                                                                <div className="flex flex-col items-start gap-1">
+                                                                    {hasTax && (
+                                                                        <span
+                                                                            title={
+                                                                                isCentralReported
+                                                                                    ? `${item.pajak || 'Pajak Pusat'} sudah dilaporkan (NTPN: ${item.ntpn})`
+                                                                                    : `${item.pajak || 'Pajak Pusat'} belum dilaporkan`
+                                                                            }
+                                                                            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10pt] font-bold text-sikas-num ${isCentralReported ? 'bg-pastel-mint text-mint dark:bg-mint/10 dark:text-mint' : 'bg-pastel-rose text-rose-600 dark:bg-rose-500/10 dark:text-rose-300'}`}
+                                                                        >
+                                                                            {hasLocalTax && (
+                                                                                <span className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">
+                                                                                    {item.pajak || 'Pusat'}
+                                                                                </span>
+                                                                            )}
+                                                                            <span>{formatCurrency(item.total_pajak)}</span>
                                                                         </span>
-                                                                    ) : (
+                                                                    )}
+                                                                    {hasLocalTax && (
+                                                                        <span
+                                                                            title={
+                                                                                isLocalReported
+                                                                                    ? `${item.pajak_daerah || 'PB1'} sudah dilaporkan (No. Bukti: ${item.nomor_bukti_lapor_pajak_daerah})`
+                                                                                    : `${item.pajak_daerah || 'PB1'} belum dilaporkan (PB1 / SSPD)`
+                                                                            }
+                                                                            className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10pt] font-bold text-sikas-num ${isLocalReported ? 'bg-pastel-mint text-mint dark:bg-mint/10 dark:text-mint' : 'bg-pastel-rose text-rose-600 dark:bg-rose-500/10 dark:text-rose-300'}`}
+                                                                        >
+                                                                            <span className="text-[9px] font-extrabold uppercase tracking-wider opacity-80">
+                                                                                {item.pajak_daerah || 'PB1'}
+                                                                            </span>
+                                                                            <span>{formatCurrency(item.total_pajak_daerah)}</span>
+                                                                        </span>
+                                                                    )}
+                                                                    {!hasTax && !hasLocalTax && (
                                                                         <span className="text-sikas-num">0</span>
                                                                     )}
                                                                     {isSiplahTx && (
@@ -3065,7 +3131,7 @@ export default function Bku({
                                                             </Dropdown.Trigger>
                                                             <Dropdown.Content align="right" width="48" contentClasses="py-1 bg-white dark:bg-[#15131F] border border-slate-200 dark:border-white/10">
 
-                                                                {canWrite && item.total_pajak > 0 && (
+                                                                {canWrite && Number(item.total_pajak || 0) > 0 && (
                                                                     <button
                                                                         className="w-full text-left px-4 py-2 text-[10pt] text-sky-600 dark:text-sky-300 hover:bg-sky/10 dark:hover:bg-sky/10 flex items-center"
                                                                         onClick={() => openLaporPajakModal(item.id, item)}
@@ -3074,6 +3140,17 @@ export default function Bku({
                                                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                                                                         </svg>
                                                                         Lapor Pajak
+                                                                    </button>
+                                                                )}
+                                                                {canWrite && Number(item.total_pajak_daerah || 0) > 0 && (
+                                                                    <button
+                                                                        className="w-full text-left px-4 py-2 text-[10pt] text-amber-600 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-500/10 flex items-center"
+                                                                        onClick={() => openLaporPajakDaerahModal(item.id, item)}
+                                                                    >
+                                                                        <svg className="w-4 h-4 mr-2 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                                                                        </svg>
+                                                                        Lapor Pajak Daerah (PB1 / SSPD)
                                                                     </button>
                                                                 )}
                                                                 {canWrite && !is_closed && (
@@ -3574,6 +3651,14 @@ export default function Bku({
                 onClose={() => setLaporPajakTarget(null)}
                 bkuId={laporPajakTarget?.id ?? null}
                 initialData={laporPajakTarget}
+                startOfActiveMonth={startOfActiveMonth}
+            />
+            {/* Modal Lapor Pajak Daerah (PB1 / SSPD) */}
+            <LaporPajakDaerahModal
+                show={laporPajakDaerahTarget !== null}
+                onClose={() => setLaporPajakDaerahTarget(null)}
+                bkuId={laporPajakDaerahTarget?.id ?? null}
+                initialData={laporPajakDaerahTarget}
                 startOfActiveMonth={startOfActiveMonth}
             />
             {/* Modal Detail Pembelanjaan */}

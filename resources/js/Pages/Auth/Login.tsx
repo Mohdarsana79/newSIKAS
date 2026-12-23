@@ -10,16 +10,32 @@ import {
     CheckCircle2,
     KeyRound,
     LockKeyhole,
+    ShieldAlert,
     ShieldCheck,
     UserRound,
 } from 'lucide-react';
 
+const DEFAULT_LOCKOUT_MESSAGE =
+    'Batas kesalahan login maksimal 3 kali, tunggu selama 1 menit setelah itu coba lagi.';
+
+function formatCountdown(totalSeconds: number): string {
+    const clamped = Math.max(0, Math.floor(totalSeconds));
+    const minutes = Math.floor(clamped / 60);
+    const seconds = clamped % 60;
+
+    return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
 export default function Login({
     status,
     canResetPassword: _canResetPassword,
+    lockoutSeconds = 0,
+    lockoutMessage = null,
 }: {
     status?: string;
     canResetPassword: boolean;
+    lockoutSeconds?: number;
+    lockoutMessage?: string | null;
 }) {
     const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
         username: '',
@@ -30,7 +46,38 @@ export default function Login({
 
     const [showPassword, setShowPassword] = useState(false);
     const [showSecurityModal, setShowSecurityModal] = useState(false);
+    const [remainingSeconds, setRemainingSeconds] = useState<number>(Math.max(0, lockoutSeconds));
     const securityCodeInput = useRef<HTMLInputElement>(null);
+    const wasLockedOutRef = useRef<boolean>(lockoutSeconds > 0);
+    const isLockedOut = remainingSeconds > 0;
+    const displayLockoutMessage =
+        lockoutMessage ?? (isLockedOut ? errors.username || DEFAULT_LOCKOUT_MESSAGE : null);
+
+    useEffect(() => {
+        if (lockoutSeconds > 0) {
+            setRemainingSeconds(lockoutSeconds);
+            wasLockedOutRef.current = true;
+        }
+    }, [lockoutSeconds]);
+
+    useEffect(() => {
+        if (remainingSeconds <= 0) {
+            if (wasLockedOutRef.current) {
+                wasLockedOutRef.current = false;
+                if (errors.username === (lockoutMessage ?? DEFAULT_LOCKOUT_MESSAGE)) {
+                    clearErrors('username');
+                }
+            }
+            return;
+        }
+
+        wasLockedOutRef.current = true;
+        const timer = window.setInterval(() => {
+            setRemainingSeconds((prev) => (prev > 1 ? prev - 1 : 0));
+        }, 1000);
+
+        return () => window.clearInterval(timer);
+    }, [remainingSeconds, errors.username, lockoutMessage, clearErrors]);
 
     useEffect(() => {
         // Clear pajak reminder flag so it will show again after a fresh login
@@ -51,6 +98,9 @@ export default function Login({
 
     const submit: FormEventHandler = (e) => {
         e.preventDefault();
+        if (isLockedOut) {
+            return;
+        }
 
         post(route('login'), {
             onError: (errors) => {
@@ -108,6 +158,23 @@ export default function Login({
                 </div>
             )}
 
+            {isLockedOut && displayLockoutMessage && (
+                <div
+                    role="alert"
+                    aria-live="assertive"
+                    className="auth-rise mt-5 flex items-start gap-2.5 rounded-2xl border border-[#E8B4A6] bg-[#FFF5F2] px-3.5 py-3 text-[12.5px] font-medium leading-relaxed text-[#9A3120]"
+                    style={{ animationDelay: '80ms' }}
+                >
+                    <ShieldAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-[#C44536]" />
+                    <div className="space-y-1">
+                        <p>{displayLockoutMessage}</p>
+                        <p className="text-[11.5px] font-semibold tabular-nums text-[#B83E2B]">
+                            Coba lagi dalam {formatCountdown(remainingSeconds)}
+                        </p>
+                    </div>
+                </div>
+            )}
+
             <form onSubmit={submit} className="mt-6 space-y-[18px]">
                 <div className="auth-rise" style={{ animationDelay: '110ms' }}>
                     <AuthField
@@ -121,7 +188,7 @@ export default function Login({
                         autoFocus
                         onChange={(e) => setData('username', e.target.value)}
                         placeholder="Masukkan username"
-                        error={errors.username}
+                        error={isLockedOut ? undefined : errors.username}
                     />
                 </div>
 
@@ -166,7 +233,9 @@ export default function Login({
                 </div>
 
                 <div className="auth-rise pt-1" style={{ animationDelay: '290ms' }}>
-                    <AuthButton processing={processing}>Masuk</AuthButton>
+                    <AuthButton processing={processing} disabled={isLockedOut}>
+                        {isLockedOut ? `Tunggu ${formatCountdown(remainingSeconds)}` : 'Masuk'}
+                    </AuthButton>
                 </div>
             </form>
 

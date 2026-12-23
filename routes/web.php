@@ -13,10 +13,13 @@ use App\Http\Controllers\KwitansiTemplateController;
 use App\Http\Controllers\NetworkSettingController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PbdArkasController;
+use App\Http\Controllers\PbdReportController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicTransparansiController;
 use App\Http\Controllers\RekeningKoranController;
 use App\Http\Controllers\RoleManagementController;
+use App\Http\Controllers\SarprasController;
+use App\Http\Controllers\SarprasExportController;
 use App\Http\Controllers\SekolahProfileController;
 use App\Http\Controllers\SpjTemplateController;
 use App\Http\Controllers\SystemUpdateController;
@@ -69,6 +72,14 @@ Route::get('/', function (WelcomeSummaryService $welcomeSummary) {
 // Portal Transparansi BOSP Publik (dapat diakses masyarakat tanpa login)
 Route::get('/transparansi', [PublicTransparansiController::class, 'index'])
     ->name('transparansi.index');
+
+// Label QR Code Inventaris Sarpras Publik-Aman (hanya menampilkan info non-sensitif)
+Route::get('/sarpras/label/{token}', [SarprasController::class, 'showPublicLabel'])
+    ->where('token', '[A-Za-z0-9_-]+')
+    ->name('sarpras.label.show');
+Route::get('/sarpras/label/{token}/foto', [SarprasController::class, 'showBarangFoto'])
+    ->where('token', '[A-Za-z0-9_-]+')
+    ->name('sarpras.label.foto');
 
 Route::middleware('throttle:60,1')
     ->prefix('api/public/transparansi')
@@ -274,6 +285,58 @@ Route::middleware('auth')->group(function () {
         Route::get('/plans/{plan}/export/rkjp-pdf', [PbdArkasController::class, 'exportRkjpPdf'])->whereNumber('plan')->name('export.rkjp-pdf');
         Route::get('/plans/{plan}/export/arkas-pdf', [PbdArkasController::class, 'exportArkasPdf'])->whereNumber('plan')->name('export.arkas-pdf');
         Route::get('/plans/{plan}/export/excel', [PbdArkasController::class, 'exportExcel'])->whereNumber('plan')->name('export.excel');
+
+        Route::post('/plans/{plan}/dapodik/upload', [PbdReportController::class, 'uploadDapodik'])->whereNumber('plan')->name('dapodik.upload');
+        Route::delete('/plans/{plan}/dapodik', [PbdReportController::class, 'destroyDapodik'])->whereNumber('plan')->name('dapodik.destroy');
+        Route::post('/plans/{plan}/report/generate-template', [PbdReportController::class, 'generateTemplate'])->whereNumber('plan')->name('report.generate-template');
+        Route::post('/plans/{plan}/report/generate-ai-section', [PbdReportController::class, 'generateAiSection'])->whereNumber('plan')->name('report.generate-ai-section');
+        Route::post('/plans/{plan}/report/cover-image/{docType}', [PbdReportController::class, 'uploadCoverImage'])->whereNumber('plan')->name('report.cover-image');
+        Route::post('/plans/{plan}/report/cover-photo', [PbdReportController::class, 'uploadCoverPhoto'])->whereNumber('plan')->name('report.cover-photo.upload');
+        Route::delete('/plans/{plan}/report/cover-photo', [PbdReportController::class, 'deleteCoverPhoto'])->whereNumber('plan')->name('report.cover-photo.delete');
+        Route::patch('/plans/{plan}/report', [PbdReportController::class, 'updateReport'])->whereNumber('plan')->name('report.update');
+        Route::get('/plans/{plan}/report/export/{docType}/{format}', [PbdReportController::class, 'export'])->whereNumber('plan')->name('report.export');
+    });
+
+    Route::prefix('sarpras')->name('sarpras.')->group(function () {
+        Route::get('/', [SarprasController::class, 'index'])->name('index');
+        Route::get('/ssh-search', [SarprasController::class, 'searchSsh'])->name('ssh-search');
+        Route::put('/pengurus-barang', [SarprasController::class, 'updatePengurusBarang'])->name('pengurus-barang.update');
+
+        // Master Ruangan
+        Route::post('/ruangan', [SarprasController::class, 'storeRuangan'])->name('ruangan.store');
+        Route::put('/ruangan/{ruangan}', [SarprasController::class, 'updateRuangan'])->whereNumber('ruangan')->name('ruangan.update');
+        Route::delete('/ruangan/{ruangan}', [SarprasController::class, 'destroyRuangan'])->whereNumber('ruangan')->name('ruangan.destroy');
+
+        // Inventaris Barang
+        Route::post('/barang', [SarprasController::class, 'storeBarang'])->name('barang.store');
+        Route::post('/barang/{barang}', [SarprasController::class, 'updateBarang'])->whereNumber('barang')->name('barang.update');
+        Route::put('/barang/{barang}', [SarprasController::class, 'updateBarang'])->whereNumber('barang')->name('barang.update.put');
+        Route::delete('/barang/{barang}', [SarprasController::class, 'destroyBarang'])->whereNumber('barang')->name('barang.destroy');
+
+        // Mutasi & Kondisi
+        Route::post('/barang/{barang}/mutasi', [SarprasController::class, 'storeMutasi'])->whereNumber('barang')->name('barang.mutasi');
+        Route::get('/mutasi', [SarprasController::class, 'indexMutasi'])->name('mutasi.index');
+
+        // Impor Dapodik & Tarik BKU
+        Route::post('/import/dapodik/preview', [SarprasController::class, 'previewDapodik'])->name('import.dapodik.preview');
+        Route::post('/import/dapodik/commit', [SarprasController::class, 'commitDapodik'])->name('import.dapodik.commit');
+        Route::get('/import/bku/candidates', [SarprasController::class, 'bkuCandidates'])->name('import.bku.candidates');
+        Route::post('/import/bku/commit', [SarprasController::class, 'commitBku'])->name('import.bku.commit');
+
+        // Usulan Kebutuhan Sarpras & Push ke PBD ARKAS
+        Route::get('/kebutuhan/suggestions', [SarprasController::class, 'kebutuhanSuggestions'])->name('kebutuhan.suggestions');
+        Route::get('/kebutuhan/{kebutuhan}/foto', [SarprasController::class, 'showKebutuhanFoto'])->whereNumber('kebutuhan')->name('kebutuhan.foto');
+        Route::post('/kebutuhan', [SarprasController::class, 'storeKebutuhan'])->name('kebutuhan.store');
+        Route::post('/kebutuhan/{kebutuhan}', [SarprasController::class, 'updateKebutuhan'])->whereNumber('kebutuhan')->name('kebutuhan.update');
+        Route::put('/kebutuhan/{kebutuhan}', [SarprasController::class, 'updateKebutuhan'])->whereNumber('kebutuhan')->name('kebutuhan.update.put');
+        Route::delete('/kebutuhan/{kebutuhan}', [SarprasController::class, 'destroyKebutuhan'])->whereNumber('kebutuhan')->name('kebutuhan.destroy');
+        Route::post('/kebutuhan/{kebutuhan}/push-pbd', [SarprasController::class, 'pushKebutuhanToPbd'])->whereNumber('kebutuhan')->name('kebutuhan.push-pbd');
+
+        // Ekspor Resmi (read-only)
+        Route::get('/export/kir/{ruangan}', [SarprasExportController::class, 'exportKir'])->whereNumber('ruangan')->name('export.kir');
+        Route::get('/export/inventaris', [SarprasExportController::class, 'exportInventaris'])->name('export.inventaris');
+        Route::get('/export/kebutuhan', [SarprasExportController::class, 'exportKebutuhan'])->name('export.kebutuhan');
+        Route::get('/export/qr-labels', [SarprasExportController::class, 'exportQrLabels'])->name('export.qr-labels');
     });
 
     Route::prefix('api/spj-templates/{type}')

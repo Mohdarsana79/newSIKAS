@@ -5,10 +5,11 @@ import useVariantRoute from '@/Hooks/useVariantRoute';
 import usePermission from '@/Hooks/usePermission';
 import axios from 'axios';
 import ModalFormBap, { BapEditData } from './ModalFormBap';
+import ModalNomorNotaBast, { type BastNotaModalData } from '../Bast/ModalNomorNotaBast';
 import ModalPreview from './ModalPreview';
 import ModalPrintSettings from './ModalPrintSettings';
 import ModalConfirmDelete from './ModalConfirmDelete';
-import { CalendarDays, Camera, Edit, Eye, FileCheck2, Files, FileText, Trash2 } from 'lucide-react';
+import { CalendarDays, Camera, Edit, Eye, FileCheck2, Files, FileText, Receipt, Trash2 } from 'lucide-react';
 import PageHeader from '@/Components/ui/PageHeader';
 import Surface from '@/Components/ui/Surface';
 import DataTable from '@/Components/ui/DataTable';
@@ -27,6 +28,18 @@ import { resolveCanManageSpjTemplates, useSpjCustomTemplates } from '@/Component
 const showToast = (message: string, type: 'success' | 'error' = 'success') => {
     window.dispatchEvent(new CustomEvent('toast-notification', { detail: { message, type } }));
 };
+
+function getBapNotaMeta(bap: any): { notaCount: number; hasNota: boolean } {
+    const notaCount = Array.isArray(bap?.nomor_nota_list)
+        ? bap.nomor_nota_list.filter((n: unknown) => {
+              const trimmed = n != null ? String(n).trim() : '';
+              return trimmed !== '' && trimmed !== '-';
+          }).length
+        : 0;
+    const hasBku = Array.isArray(bap?.bku_items) && bap.bku_items.length > 0;
+    const hasDisplay = Boolean(bap?.nomor_nota_display && bap.nomor_nota_display !== '-');
+    return { notaCount, hasNota: notaCount > 0 || hasBku || hasDisplay };
+}
 
 const SELECT_CLASS =
     'w-full rounded-xl border border-slate-200/90 bg-white px-3.5 py-2.5 text-[12px] font-semibold text-slate-800 shadow-sm transition focus:border-lime-400 focus:outline-none focus:ring-4 focus:ring-lime-200/60 dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-lime-400/70 dark:focus:ring-lime-400/10';
@@ -69,6 +82,7 @@ export default function BapIndex() {
     const [showDeleteModal, setShowDeleteModal] = useState(false);
     const [deleteId, setDeleteId] = useState<number | null>(null);
     const [editData, setEditData] = useState<BapEditData | null>(null);
+    const [notaModalBap, setNotaModalBap] = useState<BastNotaModalData | null>(null);
     const [previewData, setPreviewData] = useState<{ title: string; url: string; docxUrl?: string | null } | null>(null);
 
     useEffect(() => {
@@ -345,7 +359,7 @@ export default function BapIndex() {
                                     <InputLabel>Pencarian</InputLabel>
                                     <TextInput
                                         type="text"
-                                        placeholder="Cari Nomor BAP, uraian pekerjaan, penyedia..."
+                                        placeholder="Cari No. Nota, Nomor BAP, uraian pekerjaan, penyedia..."
                                         value={search}
                                         onChange={(e) => setSearch(e.target.value)}
                                     />
@@ -399,7 +413,9 @@ export default function BapIndex() {
                             <MobileCardSkeleton count={4} />
                         ) : baps.length > 0 ? (
                             <MobileCardList>
-                                {baps.map((bap, idx) => (
+                                {baps.map((bap, idx) => {
+                                    const { notaCount, hasNota } = getBapNotaMeta(bap);
+                                    return (
                                     <MobileListItem
                                         key={bap.id}
                                         index={idx}
@@ -408,6 +424,31 @@ export default function BapIndex() {
                                         title={bap.uraian}
                                         subtitle={`No. BAP: ${bap.nomor_bap || '-'} • ${bap.foto_count || 0} Foto`}
                                         meta={bap.tanggal}
+                                        badge={
+                                            hasNota || (bap.bku_count ?? 0) > 1 ? (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {hasNota && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setNotaModalBap(bap);
+                                                            }}
+                                                            className="inline-flex items-center gap-1 rounded-full border border-brand-200/80 bg-brand-50/80 px-2 py-0.5 text-[10px] font-extrabold text-brand-700 transition hover:bg-brand-100 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-200"
+                                                            title="Lihat daftar nomor nota"
+                                                        >
+                                                            <Receipt className="h-3 w-3" />
+                                                            <span>{notaCount > 0 ? `${notaCount} Nota` : 'Nota'}</span>
+                                                        </button>
+                                                    )}
+                                                    {bap.bku_count > 1 && (
+                                                        <StatusBadge tone="violet" dot={false}>
+                                                            {bap.bku_count} BKU
+                                                        </StatusBadge>
+                                                    )}
+                                                </div>
+                                            ) : undefined
+                                        }
                                         footer={
                                             <div className="flex flex-wrap items-center gap-1.5">
                                                 <button
@@ -442,7 +483,8 @@ export default function BapIndex() {
                                             </div>
                                         }
                                     />
-                                ))}
+                                    );
+                                })}
                             </MobileCardList>
                         ) : (
                             <EmptyState title="Belum ada data BAP" />
@@ -454,6 +496,7 @@ export default function BapIndex() {
                             <tr>
                                 <th className="text-left">No</th>
                                 <th className="text-left">No. BAP &amp; Tanggal</th>
+                                <th className="text-left">No. Nota</th>
                                 <th className="text-left">Pekerjaan &amp; Pihak Kedua</th>
                                 <th className="text-right">Nominal</th>
                                 <th className="text-center">Dokumentasi</th>
@@ -463,12 +506,14 @@ export default function BapIndex() {
                         <tbody>
                             {loading ? (
                                 <tr>
-                                    <td colSpan={6} className="px-6 py-8 text-center !text-[11.5px] font-semibold text-slate-400 dark:text-slate-500">
+                                    <td colSpan={7} className="px-6 py-8 text-center !text-[11.5px] font-semibold text-slate-400 dark:text-slate-500">
                                         Memuat data...
                                     </td>
                                 </tr>
                             ) : baps.length > 0 ? (
-                                baps.map((bap) => (
+                                baps.map((bap) => {
+                                    const { notaCount, hasNota } = getBapNotaMeta(bap);
+                                    return (
                                     <tr key={bap.id}>
                                         <td className="text-sikas-num">{bap.number}</td>
                                         <td className="whitespace-nowrap">
@@ -479,9 +524,33 @@ export default function BapIndex() {
                                                 {bap.tanggal}
                                             </div>
                                         </td>
+                                        <td className="whitespace-nowrap">
+                                            {!hasNota ? (
+                                                <span className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                                                    -
+                                                </span>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setNotaModalBap(bap)}
+                                                    title={bap.nomor_nota_display || 'Lihat daftar nomor nota'}
+                                                    className="inline-flex items-center gap-1.5 rounded-full border border-brand-200/80 bg-brand-50/75 px-2.5 py-1 text-[11px] font-extrabold text-brand-700 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:bg-brand-100/80 dark:border-brand-400/25 dark:bg-brand-500/15 dark:text-brand-200 dark:hover:bg-brand-500/25"
+                                                >
+                                                    <Receipt className="h-3 w-3 shrink-0" />
+                                                    <span>{notaCount > 0 ? `${notaCount} Nota` : 'Lihat Nota'}</span>
+                                                </button>
+                                            )}
+                                        </td>
                                         <td className="max-w-xs">
-                                            <div className="truncate font-semibold text-slate-800 dark:text-slate-200" title={bap.uraian}>
-                                                {bap.uraian}
+                                            <div className="flex items-center gap-2">
+                                                <span className="truncate font-semibold text-slate-800 dark:text-slate-200" title={bap.uraian}>
+                                                    {bap.uraian}
+                                                </span>
+                                                {bap.bku_count > 1 && (
+                                                    <StatusBadge tone="violet" dot={false}>
+                                                        {bap.bku_count} BKU
+                                                    </StatusBadge>
+                                                )}
                                             </div>
                                             <div className="truncate text-[10.5px] text-slate-400 dark:text-slate-500">
                                                 {bap.pihak_kedua_instansi || bap.pihak_kedua_nama || '-'}
@@ -556,10 +625,11 @@ export default function BapIndex() {
                                             </div>
                                         </td>
                                     </tr>
-                                ))
+                                    );
+                                })
                             ) : (
                                 <tr>
-                                    <td colSpan={6} className="px-6 py-4">
+                                    <td colSpan={7} className="px-6 py-4">
                                         <EmptyState
                                             title="Belum ada data Berita Acara Pembayaran (BAP)"
                                             description="Klik tombol Buat BAP Baru untuk membuat BAP dari transaksi BKU dan mengunggah foto dokumentasi."
@@ -585,6 +655,13 @@ export default function BapIndex() {
                     activeCustomTemplate={activeCustomTemplate}
                 />
             )}
+
+            <ModalNomorNotaBast
+                show={Boolean(notaModalBap)}
+                onClose={() => setNotaModalBap(null)}
+                bast={notaModalBap}
+                docNumberLabel="No. BAP"
+            />
 
             <ModalPreview
                 show={showPreviewModal}

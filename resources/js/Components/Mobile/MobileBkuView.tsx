@@ -75,6 +75,7 @@ interface MobileBkuViewProps {
     onDetail: (item: any) => void;
     onEdit: (item: any) => void;
     onLaporPajak: (id: number, item: any) => void;
+    onLaporPajakDaerah: (id: number, item: any) => void;
     onDelete: (id: number, type: 'penerimaan' | 'penarikan' | 'setor' | 'bku') => void;
 }
 
@@ -141,6 +142,7 @@ export default function MobileBkuView({
     onDetail,
     onEdit,
     onLaporPajak,
+    onLaporPajakDaerah,
     onDelete,
 }: MobileBkuViewProps) {
     const [filterTab, setFilterTab] = useState<BkuFilterTab>('all');
@@ -178,7 +180,9 @@ export default function MobileBkuView({
         return allList.filter((item) => {
             if (filterTab === 'belanja') return !['saldo_awal', 'penerimaan', 'penarikan', 'setor'].includes(item.type);
             if (filterTab === 'kas') return ['saldo_awal', 'penerimaan', 'penarikan', 'setor'].includes(item.type);
-            if (filterTab === 'pajak') return Number(item.total_pajak || 0) > 0;
+            if (filterTab === 'pajak') {
+                return Number(item.total_pajak || 0) > 0 || Number(item.total_pajak_daerah || 0) > 0;
+            }
             return true;
         });
     }, [allList, filterTab]);
@@ -235,6 +239,18 @@ export default function MobileBkuView({
             });
         }
 
+        if (canWrite && Number(selectedItem.total_pajak_daerah || 0) > 0) {
+            list.push({
+                id: 'pajak-daerah',
+                label: selectedItem.nomor_bukti_lapor_pajak_daerah
+                    ? 'Lihat / Ubah Lapor Pajak Daerah'
+                    : 'Lapor Pajak Daerah (PB1 / SSPD)',
+                icon: <Receipt className="h-4 w-4" />,
+                tone: 'amber',
+                onClick: () => onLaporPajakDaerah(selectedItem.id, selectedItem),
+            });
+        }
+
         if (canWrite && !isClosed) {
             list.push({
                 id: 'edit',
@@ -253,7 +269,7 @@ export default function MobileBkuView({
         }
 
         return list;
-    }, [canWrite, isClosed, onDelete, onDetail, onEdit, onLaporPajak, selectedItem]);
+    }, [canWrite, isClosed, onDelete, onDetail, onEdit, onLaporPajak, onLaporPajakDaerah, selectedItem]);
 
     const formattedClosingDate = useMemo(() => {
         if (!closingDate) return null;
@@ -755,15 +771,24 @@ export default function MobileBkuView({
                                 }
 
                                 const hasTax = Number(item.total_pajak || 0) > 0;
+                                const hasLocalTax = Number(item.total_pajak_daerah || 0) > 0;
+                                const isCentralReported = Boolean(item.ntpn && String(item.ntpn).trim() !== '');
+                                const isLocalReported = Boolean(
+                                    item.nomor_bukti_lapor_pajak_daerah &&
+                                        String(item.nomor_bukti_lapor_pajak_daerah).trim() !== '',
+                                );
+                                const isAllReported =
+                                    (!hasTax || isCentralReported) && (!hasLocalTax || isLocalReported);
                                 const isSiplahTx = Boolean(item.is_siplah || item.ntpn === '-');
                                 const isTunai = String(item.jenis_transaksi || '').toLowerCase() === 'tunai';
-                                const tone: IconTileTone = hasTax
-                                    ? item.ntpn
-                                        ? 'mint'
-                                        : 'rose'
-                                    : isTunai
-                                      ? 'amber'
-                                      : 'violet';
+                                const tone: IconTileTone =
+                                    hasTax || hasLocalTax
+                                        ? isAllReported
+                                            ? 'mint'
+                                            : 'rose'
+                                        : isTunai
+                                          ? 'amber'
+                                          : 'violet';
 
                                 return (
                                     <MobileListItem
@@ -777,16 +802,26 @@ export default function MobileBkuView({
                                         amountTone="negative"
                                         meta={`${getDisplayBkuIdTransaksi(item)} • ${isTunai ? 'Tunai' : 'Bank'}`}
                                         badge={
-                                            hasTax || isSiplahTx ? (
+                                            hasTax || hasLocalTax || isSiplahTx ? (
                                                 <div className="flex flex-wrap items-center gap-1">
                                                     {hasTax && (
-                                                        <StatusBadge tone={item.ntpn ? 'success' : 'danger'} dot={false}>
-                                                            {item.ntpn ? (
+                                                        <StatusBadge tone={isCentralReported ? 'success' : 'danger'} dot={false}>
+                                                            {isCentralReported ? (
                                                                 <CheckCircle2 className="h-3 w-3" />
                                                             ) : (
                                                                 <Receipt className="h-3 w-3" />
                                                             )}
                                                             Pajak {formatCurrency(item.total_pajak)}
+                                                        </StatusBadge>
+                                                    )}
+                                                    {hasLocalTax && (
+                                                        <StatusBadge tone={isLocalReported ? 'success' : 'danger'} dot={false}>
+                                                            {isLocalReported ? (
+                                                                <CheckCircle2 className="h-3 w-3" />
+                                                            ) : (
+                                                                <Receipt className="h-3 w-3" />
+                                                            )}
+                                                            {item.pajak_daerah || 'PB1'} {formatCurrency(item.total_pajak_daerah)}
                                                         </StatusBadge>
                                                     )}
                                                     {isSiplahTx && (
@@ -919,10 +954,28 @@ export default function MobileBkuView({
                               { label: 'ID Bukti', value: getDisplayBkuIdTransaksi(selectedItem) },
                               {
                                   label: 'Pajak Wajib Lapor',
-                                  value:
-                                      Number(selectedItem.total_pajak || 0) > 0
-                                          ? `${formatCurrency(selectedItem.total_pajak)} (${selectedItem.ntpn ? 'Sudah Lapor' : 'Belum Lapor'})`
-                                          : 'Tidak ada pajak',
+                                  value: (() => {
+                                      const pusat = Number(selectedItem.total_pajak || 0);
+                                      const daerah = Number(selectedItem.total_pajak_daerah || 0);
+                                      const total = pusat + daerah;
+                                      if (total <= 0) {
+                                          return 'Tidak ada pajak';
+                                      }
+                                      const pusatOk = pusat <= 0 || Boolean(selectedItem.ntpn && String(selectedItem.ntpn).trim() !== '');
+                                      const daerahOk =
+                                          daerah <= 0 ||
+                                          Boolean(
+                                              selectedItem.nomor_bukti_lapor_pajak_daerah &&
+                                                  String(selectedItem.nomor_bukti_lapor_pajak_daerah).trim() !== '',
+                                          );
+                                      const statusLabel =
+                                          pusatOk && daerahOk
+                                              ? 'Sudah Lapor'
+                                              : pusat > 0 && daerah > 0 && (pusatOk || daerahOk)
+                                                ? 'Lapor Sebagian'
+                                                : 'Belum Lapor';
+                                      return `${formatCurrency(total)} (${statusLabel})`;
+                                  })(),
                               },
                               {
                                   label: 'Kegiatan',

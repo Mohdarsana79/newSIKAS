@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 
 class ArkasStateStore
@@ -151,16 +152,29 @@ class ArkasStateStore
 
     /**
      * Generate a fresh 64-character hex token specifically for the ARKAS Auto-Fill Helper,
-     * keeping the Agent Sync (.bat) token independent.
+     * storing both its SHA-256 hash (for constant-time verification) and an encrypted copy
+     * (so authorized users can reveal/copy it later), keeping the Agent Sync (.bat) token independent.
      */
     public function rotateHelperToken(): string
     {
-        return $this->rotateTokenSlot('helper_token_hash', 'helper_token_created_at');
+        $plainToken = bin2hex(random_bytes(32));
+        $state = $this->read();
+        $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
+
+        $agent['helper_token_hash'] = hash('sha256', $plainToken);
+        $agent['helper_token_encrypted'] = Crypt::encryptString($plainToken);
+        $agent['helper_token_preview'] = $this->maskTokenPreview($plainToken);
+        $agent['helper_token_created_at'] = Carbon::now()->toIso8601String();
+        $state['agent'] = $agent;
+
+        $this->writeAtomically($state);
+
+        return $plainToken;
     }
 
     /**
      * Immediately revoke the active Auto-Fill Helper token without affecting the Agent Sync (.bat) token,
-     * and clear any pending 6-digit pairing code.
+     * and clear any pending 6-digit pairing code and encrypted token copy.
      */
     public function revokeHelperToken(): void
     {
@@ -168,12 +182,50 @@ class ArkasStateStore
         $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
 
         $agent['helper_token_hash'] = null;
+        $agent['helper_token_encrypted'] = null;
+        $agent['helper_token_preview'] = null;
         $agent['helper_token_created_at'] = null;
         $agent['pairing_code_hash'] = null;
         $agent['pairing_expires_at'] = null;
         $state['agent'] = $agent;
 
         $this->writeAtomically($state);
+    }
+
+    /**
+     * Decrypt the stored Helper token if available and verified against its SHA-256 hash.
+     */
+    public function getDecryptedHelperToken(): ?string
+    {
+        $state = $this->read();
+        $storedHash = $state['agent']['helper_token_hash'] ?? null;
+        $encrypted = $state['agent']['helper_token_encrypted'] ?? null;
+
+        if (
+            ! is_string($storedHash)
+            || strlen($storedHash) !== 64
+            || ! is_string($encrypted)
+            || $encrypted === ''
+        ) {
+            return null;
+        }
+
+        try {
+            $decrypted = Crypt::decryptString($encrypted);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if ($decrypted === '' || ! hash_equals($storedHash, hash('sha256', $decrypted))) {
+            return null;
+        }
+
+        return $decrypted;
+    }
+
+    private function maskTokenPreview(string $plainToken): string
+    {
+        return substr($plainToken, 0, 8).'••••••••'.substr($plainToken, -6);
     }
 
     /**
@@ -251,6 +303,8 @@ class ArkasStateStore
         $agent['pairing_code_hash'] = null;
         $agent['pairing_expires_at'] = null;
         $agent['helper_token_hash'] = hash('sha256', $plainToken);
+        $agent['helper_token_encrypted'] = Crypt::encryptString($plainToken);
+        $agent['helper_token_preview'] = $this->maskTokenPreview($plainToken);
         $agent['helper_token_created_at'] = Carbon::now()->toIso8601String();
         $state['agent'] = $agent;
 
@@ -314,16 +368,21 @@ class ArkasStateStore
     /**
      * Safe metadata summary for UI (never exposes hashes or secrets).
      *
-     * @return array{has_token: bool, has_helper_token: bool, has_pin: bool, token_created_at: string|null, helper_token_created_at: string|null, pin_updated_at: string|null}
+     * @return array{has_token: bool, has_helper_token: bool, can_copy_helper_token: bool, helper_token_preview: string|null, has_pin: bool, token_created_at: string|null, helper_token_created_at: string|null, pin_updated_at: string|null}
      */
     public function getAgentSummary(): array
     {
         $state = $this->read();
         $agent = is_array($state['agent'] ?? null) ? $state['agent'] : [];
 
+        $encrypted = $agent['helper_token_encrypted'] ?? null;
+        $preview = $agent['helper_token_preview'] ?? null;
+
         return [
             'has_token' => $this->hasAgentToken(),
             'has_helper_token' => $this->hasHelperToken(),
+            'can_copy_helper_token' => is_string($encrypted) && $encrypted !== '',
+            'helper_token_preview' => is_string($preview) && $preview !== '' ? $preview : null,
             'has_pin' => $this->hasAgentPin(),
             'token_created_at' => $this->formatIsoDate($agent['token_created_at'] ?? null),
             'helper_token_created_at' => $this->formatIsoDate($agent['helper_token_created_at'] ?? null),

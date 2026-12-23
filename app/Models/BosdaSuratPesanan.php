@@ -2,43 +2,31 @@
 
 namespace App\Models;
 
+use App\Config\VariantConfig;
+use App\Models\Traits\HasSuratPesananBehavior;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class BosdaSuratPesanan extends Model
 {
-    use HasFactory;
+    use HasFactory, HasSuratPesananBehavior;
 
     protected $table = 'bosda_surat_pesanans';
 
     protected $guarded = ['id'];
 
-    protected $casts = [
-        'custom_variables' => 'array',
-    ];
-
-    public function sekolah()
+    protected function suratPesananVariantKey(): string
     {
-        return $this->belongsTo(SekolahProfile::class, 'sekolah_id');
+        return VariantConfig::BOSDA;
     }
 
     public function bosdaPenganggaran()
     {
-        return $this->belongsTo(BosdaPenganggaran::class, 'bosda_penganggaran_id');
+        return $this->penganggaran();
     }
 
     public function bosdaBukuKasUmum()
     {
-        return $this->belongsTo(BosdaBukuKasUmum::class, 'bosda_buku_kas_umum_id');
-    }
-
-    public function penganggaran()
-    {
-        return $this->bosdaPenganggaran();
-    }
-
-    public function bukuKasUmum()
-    {
-        return $this->bosdaBukuKasUmum();
+        return $this->bukuKasUmum();
     }
 }

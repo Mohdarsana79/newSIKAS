@@ -824,4 +824,73 @@ class ArkasRkasAutofillTest extends TestCase
         ])->assertStatus(401);
         $this->assertTrue($stateStore->verifyAgentCredentials($agentToken, '246810'));
     }
+
+    public function test_generate_and_reveal_helper_token_stores_hash_and_encrypted_copy_safely(): void
+    {
+        $readOnlyRole = Role::create([
+            'name' => 'Read Only Token Tester',
+            'slug' => 'read_only_token_tester',
+            'permissions' => ['path_arkas' => PermissionCatalog::LEVEL_READ],
+        ]);
+        $readOnlyUser = User::factory()->create(['role' => $readOnlyRole->slug]);
+        $bendahara = User::factory()->create(['role' => 'bendahara']);
+
+        // 1. User tanpa izin tulis path_arkas ditolak 403
+        $this->actingAs($readOnlyUser)->postJson('/arkas-tools/helper/token')->assertStatus(403);
+        $this->actingAs($readOnlyUser)->postJson('/arkas-tools/helper/token/reveal')->assertStatus(403);
+
+        // 2. Sebelum PIN diatur -> 422
+        $this->actingAs($bendahara)->postJson('/arkas-tools/helper/token')->assertStatus(422);
+
+        // 3. Set PIN & token .bat Agent Sync
+        $stateStore = app(ArkasStateStore::class);
+        $stateStore->setAgentPin('246810');
+        $agentToken = $stateStore->rotateAgentToken();
+
+        // 4. Buat Token Helper baru
+        $gen = $this->actingAs($bendahara)
+            ->postJson('/arkas-tools/helper/token')
+            ->assertOk()
+            ->assertJsonPath('status', 'ok')
+            ->assertJsonPath('agent.has_helper_token', true)
+            ->assertJsonPath('agent.can_copy_helper_token', true)
+            ->assertJsonPath('agent.has_token', true);
+
+        $token = (string) $gen->json('token');
+        $this->assertSame(64, strlen($token));
+
+        // 5. Pastikan plaintext TIDAK tersimpan mentah di state.json, hanya hash + encrypted
+        $rawState = (string) file_get_contents($stateStore->getStatePath());
+        $this->assertStringNotContainsString($token, $rawState);
+        $decodedState = json_decode($rawState, true);
+        $this->assertSame(hash('sha256', $token), $decodedState['agent']['helper_token_hash'] ?? null);
+        $this->assertNotEmpty($decodedState['agent']['helper_token_encrypted'] ?? null);
+
+        // 6. Kredensial Helper & .bat Agent Sync sama-sama aktif
+        $this->assertTrue($stateStore->verifyAgentCredentials($token, '246810'));
+        $this->assertTrue($stateStore->verifyAgentCredentials($agentToken, '246810'));
+
+        // 7. Reveal mengembalikan token identik
+        $this->actingAs($bendahara)
+            ->postJson('/arkas-tools/helper/token/reveal')
+            ->assertOk()
+            ->assertJsonPath('token', $token);
+
+        // 8. Summary /arkas-tools/path tidak pernah membocorkan hash/encrypted/token
+        $pathRes = $this->actingAs($bendahara)->getJson('/arkas-tools/path')->assertOk();
+        $this->assertArrayNotHasKey('helper_token_hash', (array) $pathRes->json('agent'));
+        $this->assertArrayNotHasKey('helper_token_encrypted', (array) $pathRes->json('agent'));
+        $this->assertTrue((bool) $pathRes->json('agent.can_copy_helper_token'));
+
+        // 9. Revoke menghapus hash & salinan terenkripsi -> reveal 404
+        $this->actingAs($bendahara)
+            ->deleteJson('/arkas-tools/helper/token')
+            ->assertOk()
+            ->assertJsonPath('agent.has_helper_token', false)
+            ->assertJsonPath('agent.can_copy_helper_token', false);
+
+        $this->actingAs($bendahara)->postJson('/arkas-tools/helper/token/reveal')->assertStatus(404);
+        $this->assertFalse($stateStore->verifyAgentCredentials($token, '246810'));
+        $this->assertTrue($stateStore->verifyAgentCredentials($agentToken, '246810'));
+    }
 }

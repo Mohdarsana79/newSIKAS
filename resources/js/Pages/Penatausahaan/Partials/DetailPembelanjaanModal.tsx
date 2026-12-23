@@ -41,6 +41,7 @@ export interface BkuDetailItem {
     nama_penerima?: string | null;
     npwp?: string | null;
     alamat_toko?: string | null;
+    nomor_telepon?: string | null;
     alamat?: string | null;
     uraian?: string | null;
     uraian_opsional?: string | null;
@@ -52,6 +53,9 @@ export interface BkuDetailItem {
     total_pajak_daerah?: number | string | null;
     pajak_daerah?: string | null;
     ntpn?: string | null;
+    tanggal_lapor?: string | null;
+    tanggal_lapor_pajak_daerah?: string | null;
+    nomor_bukti_lapor_pajak_daerah?: string | null;
     kode_kegiatan?: {
         kode?: string | null;
         uraian?: string | null;
@@ -131,7 +135,7 @@ export default function DetailPembelanjaanModal({
     const totalKotor = Number(item.total_transaksi_kotor) || 0;
     const totalPajak = Number(item.total_pajak) || 0;
     const totalPajakDaerah = Number(item.total_pajak_daerah) || 0;
-    const totalBersih = totalKotor - totalPajak;
+    const totalBersih = Math.max(0, totalKotor - totalPajak - totalPajakDaerah);
 
     const jenisMeta = getJenisTransaksiMeta(item.jenis_transaksi);
     const tanggalLabel = formatDetailDate(item.tanggal_transaksi);
@@ -164,20 +168,47 @@ export default function DetailPembelanjaanModal({
         .filter(Boolean)
         .join(' · ');
 
-    const taxStatusBadge =
-        totalPajak > 0 ? (
-            item.ntpn ? (
+    const hasCentralTax = totalPajak > 0;
+    const hasLocalTax = totalPajakDaerah > 0;
+    const isCentralReported = Boolean(item.ntpn && String(item.ntpn).trim() !== '');
+    const isLocalReported = Boolean(
+        item.nomor_bukti_lapor_pajak_daerah && String(item.nomor_bukti_lapor_pajak_daerah).trim() !== '',
+    );
+
+    const taxStatusBadge = (() => {
+        if (!hasCentralTax && !hasLocalTax) {
+            return <StatusBadge tone="neutral">Tanpa Pajak</StatusBadge>;
+        }
+        const allReported = (!hasCentralTax || isCentralReported) && (!hasLocalTax || isLocalReported);
+        if (allReported) {
+            return (
                 <StatusBadge tone="success" dot>
-                    Lapor · NTPN
+                    Sudah Lapor
                 </StatusBadge>
-            ) : (
+            );
+        }
+        if ((hasCentralTax && isCentralReported) || (hasLocalTax && isLocalReported)) {
+            return (
                 <StatusBadge tone="warning" dot>
-                    Belum Lapor
+                    Lapor Sebagian
                 </StatusBadge>
-            )
-        ) : (
-            <StatusBadge tone="neutral">Tanpa Pajak</StatusBadge>
+            );
+        }
+        return (
+            <StatusBadge tone="warning" dot>
+                Belum Lapor
+            </StatusBadge>
         );
+    })();
+
+    const taxProofSummary = [
+        hasCentralTax && isCentralReported ? `NTPN: ${item.ntpn}` : null,
+        hasLocalTax && isLocalReported
+            ? `${item.pajak_daerah || 'PB1'}/SSPD: ${item.nomor_bukti_lapor_pajak_daerah}`
+            : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 
     return (
         <Modal show={show} onClose={onClose} maxWidth="4xl">
@@ -258,12 +289,12 @@ export default function DetailPembelanjaanModal({
                                 {taxStatusBadge}
                             </div>
                             <p className="mt-2 text-lg font-extrabold tracking-tight text-slate-900 text-sikas-num dark:text-white">
-                                {formatCurrency(totalPajak)}
+                                {formatCurrency(totalPajak + totalPajakDaerah)}
                             </p>
                             <p className="mt-1 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                                {item.ntpn
-                                    ? `NTPN: ${item.ntpn}`
-                                    : taxTypeNotes || (totalPajak > 0 ? 'Pajak dipungut/dipotong' : 'Tidak ada potongan pajak')}
+                                {taxProofSummary ||
+                                    taxTypeNotes ||
+                                    (totalPajak + totalPajakDaerah > 0 ? 'Pajak dipungut/dipotong' : 'Tidak ada potongan pajak')}
                             </p>
                         </div>
 
@@ -346,6 +377,14 @@ export default function DetailPembelanjaanModal({
                                     </dt>
                                     <dd className="text-right text-xs font-semibold text-slate-900 dark:text-white">
                                         {penyediaName}
+                                    </dd>
+                                </div>
+                                <div className="flex items-start justify-between gap-3">
+                                    <dt className="shrink-0 text-xs font-medium text-slate-500 dark:text-slate-400">
+                                        Nomor Telepon
+                                    </dt>
+                                    <dd className="text-right font-mono text-xs font-semibold text-slate-900 dark:text-white">
+                                        {item.nomor_telepon || '-'}
                                     </dd>
                                 </div>
                                 <div className="flex items-start justify-between gap-3">

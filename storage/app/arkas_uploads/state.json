@@ -1,9 +1,15 @@
 {
     "agent": {
-        "pin_hash": "$2y$12$PiZRphnLYmHTZOpjPPTMueulL4/U6TWRYennlukE1h4XjqqsowfOK",
-        "pin_updated_at": "2026-11-23T03:42:31+00:00",
+        "pin_hash": "$2y$12$B1Z4w84F/pzQ1GNFY6gYdOCIKSsqB3SEXqcSklU/3SXYQhJC5Wu8K",
+        "pin_updated_at": "2026-12-21T17:48:08+00:00",
         "token_hash": null,
-        "token_created_at": null
+        "token_created_at": null,
+        "helper_token_hash": null,
+        "helper_token_created_at": null,
+        "pairing_code_hash": null,
+        "pairing_expires_at": null,
+        "helper_token_encrypted": null,
+        "helper_token_preview": null
     },
     "active_mode": "local"
 }

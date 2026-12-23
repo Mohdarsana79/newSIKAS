@@ -7,6 +7,7 @@ export type SpjDocumentType =
     | 'tanda_terima'
     | 'bast'
     | 'surat_pesanan'
+    | 'shp'
     | 'bap'
     | 'spk'
     | 'rekening_koran'
@@ -47,6 +48,7 @@ export const SPJ_REKAPITULASI_DOC_TYPES: SpjDocumentType[] = [
 export const SPJ_CUSTOM_FORM_DOC_TYPES: SpjDocumentType[] = [
     'bast',
     'surat_pesanan',
+    'shp',
     'bap',
     'spk',
     'rekening_koran',
@@ -108,6 +110,7 @@ export const SPJ_DOCUMENT_LABELS: Record<SpjDocumentType, string> = {
     tanda_terima: 'Tanda Terima',
     bast: 'BAST',
     surat_pesanan: 'Surat Pesanan',
+    shp: 'SHP (Surat Hasil Pemeriksaan)',
     bap: 'BAP (Berita Acara Pembayaran)',
     spk: 'SPK (Surat Perintah Kerja)',
     rekening_koran: 'Rekening Koran',
@@ -155,6 +158,7 @@ const CUSTOM_VAR_ABBREVIATIONS: Record<string, string> = {
     spk: 'SPK',
     bast: 'BAST',
     sp: 'SP',
+    shp: 'SHP',
     bap: 'BAP',
     bosp: 'BOSP',
     bos: 'BOS',

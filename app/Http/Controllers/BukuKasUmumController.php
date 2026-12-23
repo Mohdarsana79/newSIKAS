@@ -28,6 +28,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -488,7 +489,7 @@ class BukuKasUmumController extends Controller
                 'nama_toko' => 'nullable|string|max:255',
                 'nama_penerima_pembayaran' => 'nullable|string|max:255',
                 'alamat_toko' => 'nullable|string',
-                'nomor_telepon' => 'nullable|string|max:20',
+                'nomor_telepon' => 'nullable|string|max:25',
                 'npwp' => 'nullable|string|max:25',
                 'uraian_opsional' => 'nullable|string',
                 'uraian_items' => 'required_without:kegiatan_entries|array',
@@ -687,6 +688,7 @@ class BukuKasUmumController extends Controller
                     'nama_toko' => $validated['nama_toko'] ?? null,
                     'nama_penerima_pembayaran' => $validated['nama_penerima_pembayaran'] ?? null,
                     'alamat_toko' => $validated['alamat_toko'] ?? null,
+                    'nomor_telepon' => $validated['nomor_telepon'] ?? null,
                     'npwp' => $validated['npwp'] ?? null,
                     'uraian' => $uraianText,
                     'uraian_opsional' => $entry['uraian_opsional'],
@@ -758,7 +760,7 @@ class BukuKasUmumController extends Controller
                 'nama_toko' => 'nullable|string|max:255',
                 'nama_penerima_pembayaran' => 'nullable|string|max:255',
                 'alamat_toko' => 'nullable|string',
-                'nomor_telepon' => 'nullable|string|max:20',
+                'nomor_telepon' => 'nullable|string|max:25',
                 'npwp' => 'nullable|string|max:25',
                 'uraian_opsional' => 'nullable|string',
                 'uraian_items' => 'required_without:kegiatan_entries|array',
@@ -936,6 +938,7 @@ class BukuKasUmumController extends Controller
                         'nama_toko' => $validated['nama_toko'] ?? null,
                         'nama_penerima_pembayaran' => $validated['nama_penerima_pembayaran'] ?? null,
                         'alamat_toko' => $validated['alamat_toko'] ?? null,
+                        'nomor_telepon' => $validated['nomor_telepon'] ?? null,
                         'npwp' => $validated['npwp'] ?? null,
                         'uraian' => $uraianText,
                         'uraian_opsional' => trim((string) ($entry['uraian_opsional'] ?? '')) ?: null,
@@ -962,12 +965,21 @@ class BukuKasUmumController extends Controller
                         $targetBku = $existingSiblings->get($entryBkuId);
                         $rowPayload['uraian_arkas'] = $this->resolveFirstNonEmptyString([$rekeningBelanja?->rincian_objek, $targetBku->uraian_arkas]);
 
-                        if ($isSiplah && $totalPajakUpdate > 0 && empty($targetBku->ntpn)) {
+                        if ($totalPajakUpdate <= 0) {
+                            $rowPayload['ntpn'] = null;
+                            $rowPayload['tanggal_lapor'] = null;
+                            $rowPayload['kode_masa_pajak'] = null;
+                        } elseif ($isSiplah && empty($targetBku->ntpn)) {
                             $rowPayload['ntpn'] = '-';
                             $rowPayload['tanggal_lapor'] = $validated['tanggal_nota'];
                         } elseif (array_key_exists('is_siplah', $validated) && ! $isSiplah && $targetBku->ntpn === '-') {
                             $rowPayload['ntpn'] = null;
                             $rowPayload['tanggal_lapor'] = null;
+                        }
+
+                        if ($totalPajakDaerahUpdate <= 0) {
+                            $rowPayload['tanggal_lapor_pajak_daerah'] = null;
+                            $rowPayload['nomor_bukti_lapor_pajak_daerah'] = null;
                         }
 
                         $targetBku->update($rowPayload);
@@ -1080,6 +1092,7 @@ class BukuKasUmumController extends Controller
             }
 
             $totalPajakUpdate = (float) ($validated['total_pajak'] ?? 0);
+            $totalPajakDaerahUpdate = (float) ($validated['total_pajak_daerah'] ?? 0);
 
             $updateData = [
                 $penganggaranFk => $penganggaranId,
@@ -1091,6 +1104,7 @@ class BukuKasUmumController extends Controller
                 'nama_toko' => $validated['nama_toko'] ?? null,
                 'nama_penerima_pembayaran' => $validated['nama_penerima_pembayaran'] ?? null,
                 'alamat_toko' => $validated['alamat_toko'] ?? null,
+                'nomor_telepon' => $validated['nomor_telepon'] ?? null,
                 'npwp' => $validated['npwp'] ?? null,
                 'uraian' => $uraianText,
                 'uraian_opsional' => trim((string) ($validated['uraian_opsional'] ?? '')) ?: null,
@@ -1103,7 +1117,7 @@ class BukuKasUmumController extends Controller
                 'total_pajak' => $totalPajakUpdate,
                 'pajak_daerah' => $validated['pajak_daerah'] ?? null,
                 'persen_pajak_daerah' => $validated['persen_pajak_daerah'] ?? null,
-                'total_pajak_daerah' => $validated['total_pajak_daerah'] ?? 0,
+                'total_pajak_daerah' => $totalPajakDaerahUpdate,
                 'is_siplah' => $isSiplah,
             ];
 
@@ -1114,13 +1128,22 @@ class BukuKasUmumController extends Controller
                 $updateData['nomor_nota_arkas'] = trim((string) $validated['nomor_nota_arkas']);
             }
 
-            // Auto-setor pajak SIPLah jika dicentang dan belum ada NTPN; jika dilepas centangnya pada marker '-', kembalikan ke belum setor
-            if ($isSiplah && $totalPajakUpdate > 0 && empty($bku->ntpn)) {
+            // Auto-setor pajak SIPLah jika dicentang dan belum ada NTPN; bersihkan bukti lapor jika pajak dihapus/dikosongkan
+            if ($totalPajakUpdate <= 0) {
+                $updateData['ntpn'] = null;
+                $updateData['tanggal_lapor'] = null;
+                $updateData['kode_masa_pajak'] = null;
+            } elseif ($isSiplah && empty($bku->ntpn)) {
                 $updateData['ntpn'] = '-';
                 $updateData['tanggal_lapor'] = $validated['tanggal_nota'];
             } elseif (array_key_exists('is_siplah', $validated) && ! $isSiplah && $bku->ntpn === '-') {
                 $updateData['ntpn'] = null;
                 $updateData['tanggal_lapor'] = null;
+            }
+
+            if ($totalPajakDaerahUpdate <= 0) {
+                $updateData['tanggal_lapor_pajak_daerah'] = null;
+                $updateData['nomor_bukti_lapor_pajak_daerah'] = null;
             }
 
             // Update header BKU
@@ -1341,6 +1364,44 @@ class BukuKasUmumController extends Controller
             return redirect()->back()->with('success', 'Data Pajak berhasil dilaporkan.');
         } catch (\Exception $e) {
             return redirect()->back()->with('error', 'Gagal melaporkan pajak: '.$e->getMessage());
+        }
+    }
+
+    public function laporPajakDaerah(Request $request, int|string $id)
+    {
+        $validated = $request->validate([
+            'tanggal_lapor_pajak_daerah' => 'required|date',
+            'nomor_bukti_lapor_pajak_daerah' => 'required|string|max:100',
+        ], [
+            'tanggal_lapor_pajak_daerah.required' => 'Tanggal lapor pajak daerah wajib diisi.',
+            'tanggal_lapor_pajak_daerah.date' => 'Format tanggal lapor pajak daerah tidak valid.',
+            'nomor_bukti_lapor_pajak_daerah.required' => 'Nomor bukti lapor (PB1 / SSPD) wajib diisi.',
+            'nomor_bukti_lapor_pajak_daerah.max' => 'Nomor bukti lapor maksimal 100 karakter.',
+        ]);
+
+        $nomorBukti = trim((string) ($validated['nomor_bukti_lapor_pajak_daerah'] ?? ''));
+        if ($nomorBukti === '') {
+            throw ValidationException::withMessages([
+                'nomor_bukti_lapor_pajak_daerah' => ['Nomor bukti lapor (PB1 / SSPD) wajib diisi.'],
+            ]);
+        }
+
+        $bku = ($this->BukuKasUmum)::findOrFail($id);
+        if ((float) ($bku->total_pajak_daerah ?? 0) <= 0) {
+            throw ValidationException::withMessages([
+                'nomor_bukti_lapor_pajak_daerah' => ['Transaksi ini tidak memiliki potongan pajak daerah.'],
+            ]);
+        }
+
+        try {
+            $bku->update([
+                'tanggal_lapor_pajak_daerah' => $validated['tanggal_lapor_pajak_daerah'],
+                'nomor_bukti_lapor_pajak_daerah' => $nomorBukti,
+            ]);
+
+            return redirect()->back()->with('success', 'Data Pajak Daerah (PB1 / SSPD) berhasil dilaporkan.');
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Gagal melaporkan pajak daerah: '.$e->getMessage());
         }
     }
 
@@ -2027,17 +2088,7 @@ class BukuKasUmumController extends Controller
                 ->orderBy('id', 'asc')
                 ->get();
 
-            $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
-            $bkuPajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                ->with(['rekeningBelanja'])
-                ->whereMonth($setorDateCol, $bulanAngka)
-                ->whereYear($setorDateCol, $tahun)
-                ->whereNotNull('ntpn')
-                ->where(function ($query) {
-                    $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
-                })
-                ->orderBy($setorDateCol, 'asc')
-                ->get();
+            [$bkuPajakDisetor, $bkuPajakDaerahDisetor] = $this->getBkuSetorPajakSplits($penganggaran->id, $bulanAngka, $tahun);
 
             $bungaRecord = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
                 ->whereMonth('tanggal_transaksi', $bulanAngka)
@@ -2099,7 +2150,8 @@ class BukuKasUmumController extends Controller
                 $trkSaldoAwal,
                 $bkuPajakDisetor,
                 app(BkuArkasDisplayService::class)->isArkasMode(),
-                $penerbitanCeks
+                $penerbitanCeks,
+                $bkuPajakDaerahDisetor
             );
 
             // Sort rows to ensure order matches Frontend (Tanggal first, then Group, then Sort Order)
@@ -2204,7 +2256,48 @@ class BukuKasUmumController extends Controller
         ];
     }
 
-    private function siapkanDataRowsBkpUmum(int $penganggaran_id, int|string $tahun, string $bulan, int $bulanAngka, float $saldoAwal, float $saldoAwalTunai, mixed $penerimaanDanas, mixed $penarikanTunais, mixed $terimaTunais, mixed $setorTunais, mixed $bkuData, mixed $bungaRecord, mixed $stsRecords = [], mixed $trkSaldoAwal = null, mixed $bkuPajakDisetor = [], bool $isArkasMode = false, mixed $penerbitanCeks = []): array
+    /**
+     * Ambil koleksi transaksi pajak yang disetor secara terpisah (Pajak Pusat NTPN & Pajak Daerah SSPD/PB1).
+     *
+     * @return array{0: Collection<int, mixed>, 1: Collection<int, mixed>}
+     */
+    private function getBkuSetorPajakSplits(int|string $penganggaranId, int $bulanAngka, int|string $tahun): array
+    {
+        $pajakSetting = app(RekapPajakSettingService::class);
+        $setorDateCol = $pajakSetting->setorPajakDateColumn();
+        $setorDateColDaerah = $pajakSetting->setorPajakDaerahDateColumn();
+        $fk = VariantConfig::penganggaranFk($this->variant);
+
+        $pusat = ($this->BukuKasUmum)::query()->where($fk, $penganggaranId)
+            ->with(['rekeningBelanja'])
+            ->whereMonth($setorDateCol, $bulanAngka)
+            ->whereYear($setorDateCol, $tahun)
+            ->where('total_pajak', '>', 0)
+            ->whereNotNull('ntpn')
+            ->whereRaw("TRIM(COALESCE(ntpn, '')) != ''")
+            ->where(function ($query) {
+                $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+            })
+            ->orderBy($setorDateCol, 'asc')
+            ->get();
+
+        $daerah = ($this->BukuKasUmum)::query()->where($fk, $penganggaranId)
+            ->with(['rekeningBelanja'])
+            ->whereMonth($setorDateColDaerah, $bulanAngka)
+            ->whereYear($setorDateColDaerah, $tahun)
+            ->where('total_pajak_daerah', '>', 0)
+            ->whereNotNull('nomor_bukti_lapor_pajak_daerah')
+            ->whereRaw("TRIM(COALESCE(nomor_bukti_lapor_pajak_daerah, '')) != ''")
+            ->where(function ($query) {
+                $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
+            })
+            ->orderBy($setorDateColDaerah, 'asc')
+            ->get();
+
+        return [$pusat, $daerah];
+    }
+
+    private function siapkanDataRowsBkpUmum(int $penganggaran_id, int|string $tahun, string $bulan, int $bulanAngka, float $saldoAwal, float $saldoAwalTunai, mixed $penerimaanDanas, mixed $penarikanTunais, mixed $terimaTunais, mixed $setorTunais, mixed $bkuData, mixed $bungaRecord, mixed $stsRecords = [], mixed $trkSaldoAwal = null, mixed $bkuPajakDisetor = [], bool $isArkasMode = false, mixed $penerbitanCeks = [], mixed $bkuPajakDaerahDisetor = []): array
     {
         $displayService = app(BkuArkasDisplayService::class);
         $rkasMaps = $isArkasMode ? $displayService->loadRkasArkasMaps($this->variant, $penganggaran_id) : null;
@@ -2424,9 +2517,15 @@ class BukuKasUmumController extends Controller
             }
         }
 
-        // DATA PAJAK DISETOR (Setor Pajak Saja)
-        $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
+        // DATA PAJAK DISETOR (Setor Pajak Saja — Pajak Pusat & Pajak Daerah Independen)
+        $pajakSetting = app(RekapPajakSettingService::class);
+        $setorDateCol = $pajakSetting->setorPajakDateColumn();
+        $setorDateColDaerah = $pajakSetting->setorPajakDaerahDateColumn();
+
         foreach ($bkuPajakDisetor as $transaksi) {
+            if ($transaksi->total_pajak <= 0) {
+                continue;
+            }
             $currentGroupId = $groupMap[$transaksi->id] ?? null;
             if (! $currentGroupId) {
                 $blockCounter++;
@@ -2436,38 +2535,47 @@ class BukuKasUmumController extends Controller
             $headerUraian = $displayService->resolveHeaderUraian($transaksi, $isArkasMode);
 
             // Baris Pajak Pusat (Setor Pajak Saja)
-            if ($transaksi->total_pajak > 0) {
-                $pct = $transaksi->persen_pajak ? (float) $transaksi->persen_pajak : '';
-                $uraianPajak = 'Setor Pajak '.($transaksi->pajak ?? '').' '.$pct.'%';
+            $pct = $transaksi->persen_pajak ? (float) $transaksi->persen_pajak : '';
+            $uraianPajak = 'Setor Pajak '.($transaksi->pajak ?? '').' '.$pct.'%';
 
-                $rowsData[] = [
-                    'tanggal' => $transaksi->{$setorDateCol},
-                    'kode_rekening' => '-',
-                    'no_bukti' => $transaksi->ntpn ?? '-',
-                    'uraian' => $uraianPajak.' '.$headerUraian,
-                    'penerimaan' => 0,
-                    'pengeluaran' => $transaksi->total_pajak,
-                    'sort_order' => 12,
-                    'group_id' => $currentGroupId,
-                ];
+            $rowsData[] = [
+                'tanggal' => $transaksi->{$setorDateCol},
+                'kode_rekening' => '-',
+                'no_bukti' => $transaksi->ntpn ?? '-',
+                'uraian' => $uraianPajak.' '.$headerUraian,
+                'penerimaan' => 0,
+                'pengeluaran' => $transaksi->total_pajak,
+                'sort_order' => 12,
+                'group_id' => $currentGroupId,
+            ];
+        }
+
+        foreach ($bkuPajakDaerahDisetor as $transaksi) {
+            if ($transaksi->total_pajak_daerah <= 0) {
+                continue;
             }
+            $currentGroupId = $groupMap[$transaksi->id] ?? null;
+            if (! $currentGroupId) {
+                $blockCounter++;
+                $currentGroupId = $blockCounter;
+                $groupMap[$transaksi->id] = $currentGroupId;
+            }
+            $headerUraian = $displayService->resolveHeaderUraian($transaksi, $isArkasMode);
 
             // Baris Pajak Daerah (Setor Pajak Saja)
-            if ($transaksi->total_pajak_daerah > 0) {
-                $pct = $transaksi->persen_pajak_daerah ? (float) $transaksi->persen_pajak_daerah : '';
-                $uraianPajak = 'Setor Pajak Daerah '.($transaksi->pajak_daerah ?? '').' '.$pct.'%';
+            $pct = $transaksi->persen_pajak_daerah ? (float) $transaksi->persen_pajak_daerah : '';
+            $uraianPajak = 'Setor Pajak Daerah '.($transaksi->pajak_daerah ?? '').' '.$pct.'%';
 
-                $rowsData[] = [
-                    'tanggal' => $transaksi->{$setorDateCol},
-                    'kode_rekening' => '-',
-                    'no_bukti' => '-',
-                    'uraian' => $uraianPajak.' '.$headerUraian,
-                    'penerimaan' => 0,
-                    'pengeluaran' => $transaksi->total_pajak_daerah,
-                    'sort_order' => 12,
-                    'group_id' => $currentGroupId,
-                ];
-            }
+            $rowsData[] = [
+                'tanggal' => $transaksi->{$setorDateColDaerah},
+                'kode_rekening' => '-',
+                'no_bukti' => trim((string) ($transaksi->nomor_bukti_lapor_pajak_daerah ?? '')) ?: '-',
+                'uraian' => $uraianPajak.' '.$headerUraian,
+                'penerimaan' => 0,
+                'pengeluaran' => $transaksi->total_pajak_daerah,
+                'sort_order' => 12,
+                'group_id' => $currentGroupId,
+            ];
         }
 
         // BUNGA BANK
@@ -2589,17 +2697,7 @@ class BukuKasUmumController extends Controller
                 ->orderBy('id', 'asc')
                 ->get();
 
-            $setorDateCol = app(RekapPajakSettingService::class)->setorPajakDateColumn();
-            $bkuPajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-                ->with(['rekeningBelanja'])
-                ->whereMonth($setorDateCol, $bulanAngka)
-                ->whereYear($setorDateCol, $tahun)
-                ->whereNotNull('ntpn')
-                ->where(function ($query) {
-                    $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
-                })
-                ->orderBy($setorDateCol, 'asc')
-                ->get();
+            [$bkuPajakDisetor, $bkuPajakDaerahDisetor] = $this->getBkuSetorPajakSplits($penganggaran->id, $bulanAngka, $tahun);
 
             Log::info('Counts Found:', [
                 'penerimaanDanas' => $penerimaanDanas->count(),
@@ -2607,6 +2705,7 @@ class BukuKasUmumController extends Controller
                 'setorTunais' => $setorTunais->count(),
                 'bkuData' => $bkuData->count(),
                 'bkuPajakDisetor' => $bkuPajakDisetor->count(),
+                'bkuPajakDaerahDisetor' => $bkuPajakDaerahDisetor->count(),
             ]);
 
             $bungaRecord = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
@@ -2636,7 +2735,7 @@ class BukuKasUmumController extends Controller
                 $penganggaran->id, $tahun, $bulan, $bulanAngka,
                 $saldoAwal, $saldoAwalTunai, $penerimaanDanas, $penarikanTunais,
                 $terimaTunais, $setorTunais, $bkuData, $bungaRecord,
-                $stsRecords, $trkSaldoAwal, $bkuPajakDisetor, $isArkasMode, $penerbitanCeks
+                $stsRecords, $trkSaldoAwal, $bkuPajakDisetor, $isArkasMode, $penerbitanCeks, $bkuPajakDaerahDisetor
             );
 
             Log::info('Items generated from siapkanDataRowsBkpUmum:', ['count' => count($items)]);
@@ -2961,16 +3060,7 @@ class BukuKasUmumController extends Controller
             ->orderBy('id_transaksi', 'asc')
             ->get();
 
-        $setorDateColPdf = app(RekapPajakSettingService::class)->setorPajakDateColumn();
-        $bkuPajakDisetor = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
-            ->with(['rekeningBelanja'])
-            ->whereMonth($setorDateColPdf, $bulanAngka)->whereYear($setorDateColPdf, $tahun)
-            ->whereNotNull('ntpn')
-            ->where(function ($query) {
-                $query->where('is_bunga_record', false)->orWhereNull('is_bunga_record');
-            })
-            ->orderBy($setorDateColPdf, 'asc')
-            ->get();
+        [$bkuPajakDisetor, $bkuPajakDaerahDisetor] = $this->getBkuSetorPajakSplits($penganggaran->id, $bulanAngka, $tahun);
         $bungaRecord = ($this->BukuKasUmum)::query()->where(VariantConfig::penganggaranFk($this->variant), $penganggaran->id)
             ->whereMonth('tanggal_transaksi', $bulanAngka)->whereYear('tanggal_transaksi', $tahun)
             ->where('is_bunga_record', true)
@@ -2996,7 +3086,7 @@ class BukuKasUmumController extends Controller
             $penganggaran->id, $tahun, $bulan, $bulanAngka,
             $saldoAwal, $saldoAwalTunai, $penerimaanDanas, $penarikanTunais,
             $terimaTunais, $setorTunais, $bkuData, $bungaRecord,
-            $stsRecords, $trkSaldoAwal, $bkuPajakDisetor, $isArkasMode, $penerbitanCeks
+            $stsRecords, $trkSaldoAwal, $bkuPajakDisetor, $isArkasMode, $penerbitanCeks, $bkuPajakDaerahDisetor
         );
 
         // Sort
@@ -3564,7 +3654,7 @@ class BukuKasUmumController extends Controller
 
         $results = DB::table((new $this->BukuKasUmum)->getTable())
             ->where([['nama_toko', 'ILIKE', '%'.$query.'%']])
-            ->select('nama_toko', 'alamat_toko', 'npwp')
+            ->select('nama_toko', 'alamat_toko', 'nomor_telepon', 'npwp')
             ->distinct()
             ->limit(10)
             ->get();
@@ -3587,7 +3677,7 @@ class BukuKasUmumController extends Controller
             ->whereNotNull('nama_penerima_pembayaran')
             ->where('nama_penerima_pembayaran', '!=', '')
             ->where([['nama_penerima_pembayaran', 'ILIKE', '%'.$query.'%']])
-            ->select('nama_penerima_pembayaran', 'alamat_toko', 'npwp')
+            ->select('nama_penerima_pembayaran', 'alamat_toko', 'nomor_telepon', 'npwp')
             ->distinct()
             ->limit(10)
             ->get();

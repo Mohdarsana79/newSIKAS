@@ -62,6 +62,11 @@ class BukuKasUmum extends Model
         return Bap::class;
     }
 
+    protected function shpModelClass(): string
+    {
+        return Shp::class;
+    }
+
     protected function spkModelClass(): string
     {
         return Spk::class;

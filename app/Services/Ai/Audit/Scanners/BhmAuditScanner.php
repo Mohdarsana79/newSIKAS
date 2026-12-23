@@ -5,6 +5,7 @@ namespace App\Services\Ai\Audit\Scanners;
 use App\Config\VariantConfig;
 use App\Models\User;
 use App\Services\Ai\Audit\BaseTabAuditScanner;
+use App\Services\BastBkuService;
 
 class BhmAuditScanner extends BaseTabAuditScanner
 {
@@ -41,9 +42,7 @@ class BhmAuditScanner extends BaseTabAuditScanner
         // Kumpulkan transaksi belanja modal
         $modalTransactions = [];
         $bkuIds = $transactions->pluck('id')->all();
-        $existingBastBkuIds = $bastClass::whereIn(VariantConfig::bkuFk($variant), $bkuIds)
-            ->pluck(VariantConfig::bkuFk($variant))
-            ->all();
+        $existingBastBkuIds = app(BastBkuService::class)->existingBastBkuIds($variant, $bkuIds);
 
         $belanjaModalTanpaBast = [];
         $belanjaModalNilaiKecil = []; // Potensi di bawah nilai kapitalisasi
