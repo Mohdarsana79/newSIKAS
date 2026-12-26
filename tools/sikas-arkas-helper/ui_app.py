@@ -5,12 +5,14 @@ from __future__ import annotations
 import logging
 import re
 import threading
+import time
 from typing import Any
 
 import customtkinter as ctk
 
 from api_client import ApiError, SikasApiClient, exchange_pairing_code
 from arkas_uia import ArkasUiaEngine, FillReport
+from uia_base import _is_escape_pressed
 from bku_panel import BkuPanel
 from config_loader import (
     APP_VERSION,
@@ -36,15 +38,19 @@ from table_widget import ColumnSpec, QueueTableWidget
 from uia_inspector import save_snapshot_to_file
 
 RKAS_TABLE_COLUMNS: list[ColumnSpec] = [
-    ("no", "No", 38, "center", False),
+    ("no", "No", 42, "center", False),
     ("aksi", "Aksi", 68, "center", False),
-    ("kegiatan", "Kegiatan", 190, "w", True),
-    ("rekening", "Rekening", 120, "w", False),
-    ("uraian", "Uraian", 240, "w", True),
-    ("bulan", "Bulan", 125, "w", False),
-    ("total", "Total", 105, "e", False),
-    ("status", "Status", 82, "center", False),
+    ("kegiatan", "Kegiatan", 200, "w", True),
+    ("rekening", "Rekening", 136, "w", False),
+    ("uraian", "Uraian", 280, "w", True),
+    ("bulan", "Bulan", 112, "w", False),
+    ("total", "Total", 114, "e", False),
+    ("status", "Status", 78, "center", False),
 ]
+
+RKAS_COMPACT_COLUMNS = ["no", "uraian", "total", "status"]
+RKAS_WIDE_COLUMNS = ["no", "uraian", "kegiatan", "rekening", "bulan", "total", "aksi", "status"]
+RKAS_COMPACT_WIDTHS = {"no": 34, "total": 96, "status": 64}
 
 logger = logging.getLogger("sikas_arkas_helper")
 
@@ -78,6 +84,39 @@ BULAN_OPTIONS = [
     "November",
     "Desember",
 ]
+
+
+def _format_rkas_tooltip(item: dict[str, Any]) -> str:
+    uraian = str(item.get("uraian_arkas") or item.get("uraian") or "-")
+    keg_kode = str(item.get("kode_kegiatan") or "-")
+    keg_nama = str(item.get("nama_kegiatan") or "").strip()
+    keg_text = f"{keg_kode} {keg_nama}".strip() if keg_nama else keg_kode
+    rek_kode = str(item.get("kode_rekening") or "-")
+
+    alokasi = item.get("alokasi_bulanan") or []
+    bulan_parts = []
+    for entry in alokasi:
+        b_name = str(entry.get("bulan") or "").strip()
+        if not b_name:
+            continue
+        jumlah = entry.get("jumlah")
+        if jumlah not in (None, ""):
+            bulan_parts.append(f"{b_name} ({jumlah})")
+        else:
+            bulan_parts.append(b_name)
+    bulan_text = ", ".join(bulan_parts) if bulan_parts else "-"
+
+    a_label, _a_color = ACTION_BADGE.get(str(item.get("action_type") or "add"), ("TAMBAH", "#2563eb"))
+    p_label, _p_color = STATUS_BADGE.get(str(item.get("progress_status") or "pending"), ("BELUM", "#64748b"))
+    total_text = format_rupiah(item.get("total_anggaran"))
+
+    return (
+        f"Uraian: {uraian}\n"
+        f"Kegiatan: {keg_text}\n"
+        f"Rekening: {rek_kode}\n"
+        f"Bulan: {bulan_text}\n"
+        f"Total: {total_text}  |  {a_label}  |  {p_label}"
+    )
 
 
 def _format_months_badge(alokasi: list[dict[str, Any]]) -> str:
@@ -134,11 +173,16 @@ class HelperApp(ctk.CTk):
 
         self.stop_event = threading.Event()
         self.is_filling = False
+        self.is_batch_running = False
+        self._stop_overlay: ctk.CTkToplevel | None = None
+        self._stop_overlay_lbl: ctk.CTkLabel | None = None
+        self._stop_overlay_btn: ctk.CTkButton | None = None
         self._connect_countdown_id: str | None = None
         self._main_countdown_id: str | None = None
         self._failed_progress_status: str | None = None
         self.auto_advance_var = ctk.BooleanVar(value=bool(self.settings.get("auto_advance_next", True)))
         self._pending_auto_advance = False
+        self._preserve_banner_on_next_load = False
         self.active_tab = "RKAS"
         self._bku_loaded = False
 
@@ -186,6 +230,7 @@ class HelperApp(ctk.CTk):
 
     def _on_close(self) -> None:
         self.stop_event.set()
+        self._hide_stop_overlay()
         save_settings(
             {
                 "always_on_top": bool(self.topmost_var.get()),
@@ -219,7 +264,7 @@ class HelperApp(ctk.CTk):
 
         ctk.CTkLabel(
             frame,
-            text="Auto-Fill RKAS & BKU via Frontend UI Automation\n(Tidak menyentuh arkas.db • Tanpa Auto-Simpan)",
+            text="Auto-Fill RKAS & BKU via Frontend UI Automation\n(Tidak menyentuh arkas.db • RKAS Auto-Simpan & Input Sekaligus)",
             justify="left",
             text_color="#64748b",
             font=ctk.CTkFont(size=11),
@@ -739,6 +784,10 @@ class HelperApp(ctk.CTk):
             columns=RKAS_TABLE_COLUMNS,
             on_select=self._on_table_select,
             style_prefix="Rkas",
+            compact_columns=RKAS_COMPACT_COLUMNS,
+            wide_columns=RKAS_WIDE_COLUMNS,
+            compact_widths=RKAS_COMPACT_WIDTHS,
+            tooltip_formatter=_format_rkas_tooltip,
         )
         self.queue_table.grid(row=2, column=0, sticky="nsew", pady=(0, 4))
         self.list_frame = self.queue_table
@@ -832,43 +881,56 @@ class HelperApp(ctk.CTk):
             command=self._on_retry_progress_click,
         )
 
-        # Bar aksi 1: Isi Form + kecepatan + toggle Per Field
+        # Bar aksi 1: Isi & Simpan + Input Sekaligus + kecepatan + toggle Per Field
         action_top = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
         action_top.grid(row=5, column=0, sticky="ew", padx=8, pady=(0, 3))
         action_top.grid_columnconfigure(0, weight=1)
+        action_top.grid_columnconfigure(1, weight=1)
 
         self.fill_btn = ctk.CTkButton(
             action_top,
-            text="Isi Form ARKAS",
+            text="Isi & Simpan",
             height=30,
             font=ctk.CTkFont(size=11, weight="bold"),
             state="disabled",
             command=self._on_fill_click,
         )
-        self.fill_btn.grid(row=0, column=0, sticky="ew")
+        self.fill_btn.grid(row=0, column=0, padx=(0, 2), sticky="ew")
+
+        self.batch_btn = ctk.CTkButton(
+            action_top,
+            text="Input Sekaligus",
+            height=30,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            fg_color="#059669",
+            hover_color="#047857",
+            state="disabled",
+            command=self._on_batch_click,
+        )
+        self.batch_btn.grid(row=0, column=1, padx=2, sticky="ew")
 
         self.speed_var = ctk.StringVar(value=str(self.settings.get("typing_speed") or "normal"))
         self.speed_menu = ctk.CTkOptionMenu(
             action_top,
             variable=self.speed_var,
             values=["normal", "slow"],
-            width=74,
+            width=70,
             height=30,
             font=ctk.CTkFont(size=10),
         )
-        self.speed_menu.grid(row=0, column=1, padx=(4, 0))
+        self.speed_menu.grid(row=0, column=2, padx=(2, 0))
 
         self.per_field_toggle_btn = ctk.CTkButton(
             action_top,
             text="Per Field ▾",
-            width=78,
+            width=72,
             height=30,
             fg_color="#475569",
             hover_color="#334155",
             font=ctk.CTkFont(size=10),
             command=self._toggle_per_field_bar,
         )
-        self.per_field_toggle_btn.grid(row=0, column=2, padx=(4, 0))
+        self.per_field_toggle_btn.grid(row=0, column=3, padx=(4, 0))
 
         # Bar Isi Per Field (tersembunyi secara default supaya hemat tinggi)
         self.field_bar = ctk.CTkFrame(self.detail_frame, fg_color="transparent")
@@ -1070,6 +1132,8 @@ class HelperApp(ctk.CTk):
 
     def _disconnect(self) -> None:
         self.stop_event.set()
+        self._hide_stop_overlay()
+        self.is_batch_running = False
         self.api_client = None
         self._bku_loaded = False
         self.queue_items = []
@@ -1299,7 +1363,9 @@ class HelperApp(ctk.CTk):
     def _on_queue_loaded(self, data: dict[str, Any]) -> None:
         prev_key = self.selected_item.get("item_key") if self.selected_item else None
         should_advance = self._pending_auto_advance
+        preserve_banner = self._preserve_banner_on_next_load
         self._pending_auto_advance = False
+        self._preserve_banner_on_next_load = False
         self.is_loading_queue = False
         self.queue_error = None
         self.queue_items = list(data.get("items") or [])
@@ -1309,15 +1375,18 @@ class HelperApp(ctk.CTk):
         self._apply_local_filter(
             keep_key=prev_key,
             auto_advance_from_key=prev_key if should_advance else None,
+            preserve_banner=preserve_banner,
         )
 
         total = int(self.queue_summary.get("total") or 0)
-        self._set_footer_log("info", f"Siap: {total} item RKAS dimuat dari SIKAS.")
+        if not preserve_banner:
+            self._set_footer_log("info", f"Siap: {total} item RKAS dimuat dari SIKAS.")
 
     def _apply_local_filter(
         self,
         keep_key: str | None = None,
         auto_advance_from_key: str | None = None,
+        preserve_banner: bool = False,
     ) -> None:
         if self.queue_error or self.is_loading_queue:
             self._render_queue_cards()
@@ -1369,20 +1438,21 @@ class HelperApp(ctk.CTk):
         if auto_advance_from_key and filtered:
             next_item = pick_next_auto_advance_item(filtered, auto_advance_from_key)
             if next_item is not None:
-                self._select_item(next_item, rerender=True)
+                self._select_item(next_item, rerender=True, preserve_banner=preserve_banner)
                 return
 
         if keep_key:
             reselected = next((it for it in filtered if it.get("item_key") == keep_key), None)
             if reselected:
-                self._select_item(reselected, rerender=True)
+                self._select_item(reselected, rerender=True, preserve_banner=preserve_banner)
                 return
 
         if filtered:
-            self._select_item(filtered[0], rerender=True)
+            self._select_item(filtered[0], rerender=True, preserve_banner=preserve_banner)
         else:
-            self._select_item(None)
+            self._select_item(None, preserve_banner=preserve_banner)
             self._render_queue_cards()
+        self._refresh_batch_button()
 
     def _on_table_select(self, item: dict[str, Any]) -> None:
         self._select_item(item, rerender=False)
@@ -1459,12 +1529,13 @@ class HelperApp(ctk.CTk):
             self.months_frame.grid(row=3, column=0, sticky="ew", padx=8, pady=(0, 4))
             if not preserve_banner:
                 self._clear_action_banner()
-            self.fill_btn.configure(state="disabled", text="Isi Form ARKAS")
+            self.fill_btn.configure(state="disabled", text="Isi & Simpan")
             for btn in self.field_btns:
                 btn.configure(state="disabled")
             self.done_btn.configure(state="disabled")
             self.skip_btn.configure(state="disabled")
             self.reset_btn.configure(state="disabled")
+            self._refresh_batch_button()
             return
 
         uraian = str(item.get("uraian_arkas") or item.get("uraian") or "-")
@@ -1526,7 +1597,7 @@ class HelperApp(ctk.CTk):
 
             self.fill_btn.configure(
                 state="normal",
-                text="Isi Perubahan" if action_type == "update" else "Isi Form ARKAS",
+                text="Isi Perubahan" if action_type == "update" else "Isi & Simpan",
             )
             for btn in self.field_btns:
                 btn.configure(state="normal")
@@ -1534,6 +1605,7 @@ class HelperApp(ctk.CTk):
         self.done_btn.configure(state="normal")
         self.skip_btn.configure(state="normal")
         self.reset_btn.configure(state="normal")
+        self._refresh_batch_button()
 
         if rerender:
             self._render_queue_cards()
@@ -1543,6 +1615,124 @@ class HelperApp(ctk.CTk):
     def _selected_months(self) -> list[dict[str, Any]]:
         return [m for m, var in self.month_vars if var.get()]
 
+    def _get_batch_targets(self) -> list[dict[str, Any]]:
+        """Mengembalikan seluruh item TAMBAH berstatus BELUM pada daftar yang sedang tampil."""
+        return [
+            item
+            for item in self.filtered_items
+            if str(item.get("action_type") or "add") == "add"
+            and str(item.get("progress_status") or "pending") == "pending"
+        ]
+
+    def _refresh_batch_button(self) -> None:
+        if self.is_filling:
+            self.batch_btn.configure(
+                state="normal",
+                text="■ STOP (ESC)",
+                fg_color="#dc2626",
+                hover_color="#b91c1c",
+            )
+            return
+        targets = self._get_batch_targets()
+        count = len(targets)
+        if count > 0:
+            self.batch_btn.configure(
+                state="normal",
+                text=f"Input Sekaligus ({count})",
+                fg_color="#059669",
+                hover_color="#047857",
+            )
+        else:
+            self.batch_btn.configure(
+                state="disabled",
+                text="Input Sekaligus",
+                fg_color="#059669",
+                hover_color="#047857",
+            )
+
+    def _request_stop(self) -> None:
+        self.stop_event.set()
+        if self._stop_overlay_lbl is not None:
+            try:
+                self._stop_overlay_lbl.configure(text="Menghentikan proses...")
+            except Exception:
+                pass
+        if self._stop_overlay_btn is not None:
+            try:
+                self._stop_overlay_btn.configure(state="disabled", text="Stop...")
+            except Exception:
+                pass
+        self._set_footer_log("warning", "Menghentikan auto-fill setelah langkah saat ini...")
+
+    def _show_stop_overlay(self, text: str) -> None:
+        self._hide_stop_overlay()
+        try:
+            overlay = ctk.CTkToplevel(self)
+            overlay.overrideredirect(True)
+            overlay.attributes("-topmost", True)
+            overlay.configure(fg_color=("#1e293b", "#0f172a"))
+
+            screen_w = int(self.winfo_screenwidth())
+            w, h = 308, 46
+            x = max(0, screen_w - w - 16)
+            y = 12
+            overlay.geometry(f"{w}x{h}+{x}+{y}")
+
+            inner = ctk.CTkFrame(overlay, fg_color=("#1e293b", "#0f172a"), border_width=1, border_color="#475569", corner_radius=8)
+            inner.pack(fill="both", expand=True)
+            inner.grid_columnconfigure(0, weight=1)
+
+            lbl = ctk.CTkLabel(
+                inner,
+                text=text,
+                font=ctk.CTkFont(size=11, weight="bold"),
+                text_color="#f8fafc",
+                anchor="w",
+                justify="left",
+            )
+            lbl.grid(row=0, column=0, padx=(10, 6), pady=8, sticky="ew")
+
+            stop_btn = ctk.CTkButton(
+                inner,
+                text="■ STOP",
+                width=74,
+                height=28,
+                font=ctk.CTkFont(size=11, weight="bold"),
+                fg_color="#dc2626",
+                hover_color="#b91c1c",
+                command=self._request_stop,
+            )
+            stop_btn.grid(row=0, column=1, padx=(0, 8), pady=8)
+
+            self._stop_overlay = overlay
+            self._stop_overlay_lbl = lbl
+            self._stop_overlay_btn = stop_btn
+            overlay.lift()
+            overlay.update_idletasks()
+        except Exception:
+            self._stop_overlay = None
+            self._stop_overlay_lbl = None
+            self._stop_overlay_btn = None
+
+    def _update_stop_overlay(self, text: str) -> None:
+        if self._stop_overlay_lbl is None:
+            return
+        try:
+            self._stop_overlay_lbl.configure(text=text)
+        except Exception:
+            pass
+
+    def _hide_stop_overlay(self) -> None:
+        overlay = self._stop_overlay
+        self._stop_overlay = None
+        self._stop_overlay_lbl = None
+        self._stop_overlay_btn = None
+        if overlay is not None:
+            try:
+                overlay.destroy()
+            except Exception:
+                pass
+
     # ─────────────────────────── EKSEKUSI AUTO-FILL ───────────────────────────
 
     def _set_filling_state(self, filling: bool) -> None:
@@ -1551,6 +1741,12 @@ class HelperApp(ctk.CTk):
             self.fill_btn.configure(
                 state="normal",
                 text="Batalkan (ESC)",
+                fg_color="#dc2626",
+                hover_color="#b91c1c",
+            )
+            self.batch_btn.configure(
+                state="normal",
+                text="■ STOP (ESC)",
                 fg_color="#dc2626",
                 hover_color="#b91c1c",
             )
@@ -1564,6 +1760,7 @@ class HelperApp(ctk.CTk):
             except Exception:
                 pass
         else:
+            self._hide_stop_overlay()
             try:
                 self.attributes("-topmost", bool(self.topmost_var.get()))
                 self.lift()
@@ -1577,18 +1774,22 @@ class HelperApp(ctk.CTk):
 
     def _on_fill_click(self) -> None:
         if self.is_filling:
-            self.stop_event.set()
+            self._request_stop()
             return
         if not self.selected_item:
             return
         item = self.selected_item
         months = self._selected_months()
         speed = self.speed_var.get()
+        sel = self._current_selection()
+        client = self.api_client
 
         self.stop_event.clear()
         self._set_filling_state(True)
-        self._set_action_banner("info", "Mengisi form ARKAS 4... Tekan ESC untuk membatalkan.")
-        self._set_footer_log("info", "Mengisi form ARKAS 4... Tekan ESC untuk membatalkan.")
+        uraian_short = _truncate(str(item.get("uraian_arkas") or item.get("uraian") or "-"), 24)
+        self._show_stop_overlay(f"Isi & Simpan: {uraian_short}")
+        self._set_action_banner("info", "Mengisi & menyimpan form ARKAS 4... Tekan STOP / ESC untuk membatalkan.")
+        self._set_footer_log("info", "Mengisi & menyimpan form ARKAS 4... Tekan STOP / ESC untuk membatalkan.")
 
         def worker() -> None:
             engine = ArkasUiaEngine(
@@ -1597,10 +1798,252 @@ class HelperApp(ctk.CTk):
                 on_log=lambda lvl, msg: self.after(0, lambda l=lvl, m=msg: self._set_footer_log(l, m)),
                 stop_event=self.stop_event,
             )
-            report = engine.fill_item(item, selected_months=months)
-            self.after(0, lambda: self._on_fill_done(report))
+            report = engine.fill_item(
+                item,
+                selected_months=months,
+                auto_open_modal=True,
+                auto_submit=True,
+            )
+            if report.status == "saved" and client is not None and sel is not None:
+                variant, penganggaran_id, mode, pergeseran_id = sel
+                try:
+                    client.save_progress(
+                        variant=variant,
+                        penganggaran_id=penganggaran_id,
+                        mode=mode,
+                        item_key=str(item.get("item_key")),
+                        item_fingerprint=str(item.get("item_fingerprint")),
+                        status="done",
+                        pergeseran_id=pergeseran_id,
+                    )
+                except ApiError as exc:
+                    self.after(0, lambda r=report, e=exc: self._on_single_saved_progress_error(r, e))
+                    return
+                self.after(0, lambda r=report: self._on_single_auto_saved(r))
+                return
+            self.after(0, lambda r=report: self._on_fill_done(r))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def _on_single_auto_saved(self, report: FillReport) -> None:
+        self._set_filling_state(False)
+        self._cancel_countdown("_main_countdown_id")
+        level = "warning" if report.warnings else "success"
+        msg = (
+            f"✓ Tersimpan di ARKAS & ditandai Selesai. {' '.join(report.warnings)}"
+            if report.warnings
+            else "✓ Tersimpan otomatis di ARKAS & status ditandai Selesai."
+        )
+        self._set_action_banner(level, msg)
+        self._set_footer_log(level, msg)
+        self._preserve_banner_on_next_load = True
+        if bool(self.auto_advance_var.get()):
+            self._pending_auto_advance = True
+        self._load_queue()
+
+    def _on_single_saved_progress_error(self, report: FillReport, exc: ApiError) -> None:
+        self._set_filling_state(False)
+        self._handle_progress_error(exc, "done")
+        self._set_footer_log(
+            "warning",
+            f"Data sudah tersimpan di ARKAS, tetapi gagal memperbarui status di SIKAS: {exc.message}",
+        )
+
+    def _sleep_between_items(self, speed: str) -> bool:
+        """Jeda antar item batch; mengembalikan True bila dihentikan pengguna."""
+        timings = (self.profile.get("timings_ms") or {}).get(speed) or {}
+        ms = int(timings.get("between_items", 1000 if speed == "slow" else 600))
+        deadline = time.monotonic() + max(0.1, ms / 1000.0)
+        while time.monotonic() < deadline:
+            if self.stop_event.is_set() or _is_escape_pressed():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def _on_batch_click(self) -> None:
+        if self.is_filling:
+            self._request_stop()
+            return
+        if not self.api_client:
+            return
+        sel = self._current_selection()
+        if sel is None:
+            return
+        targets = self._get_batch_targets()
+        if not targets:
+            self._set_action_banner(
+                "warning",
+                "Tidak ada item TAMBAH berstatus BELUM pada daftar yang sedang tampil.",
+            )
+            return
+
+        total = len(targets)
+        speed = self.speed_var.get()
+        client = self.api_client
+        variant, penganggaran_id, mode, pergeseran_id = sel
+
+        self.is_batch_running = True
+        self.stop_event.clear()
+        self._set_filling_state(True)
+        self._show_stop_overlay(f"Input Sekaligus 0/{total}...")
+        self._set_action_banner(
+            "info",
+            f"Menjalankan Input Sekaligus ({total} item)... Tekan STOP / ESC untuk berhenti.",
+        )
+        self._set_footer_log("info", f"Memulai Input Sekaligus untuk {total} item...")
+
+        def worker() -> None:
+            saved_count = 0
+            closest_warnings: list[str] = []
+            stopped_by_user = False
+            abort_msg = ""
+            failed_item: dict[str, Any] | None = None
+            failed_reason = ""
+            progress_error: ApiError | None = None
+
+            engine = ArkasUiaEngine(
+                profile=self.profile,
+                speed=speed,
+                on_log=lambda lvl, msg: self.after(0, lambda l=lvl, m=msg: self._set_footer_log(l, m)),
+                stop_event=self.stop_event,
+            )
+
+            try:
+                for idx, item in enumerate(targets, start=1):
+                    if self.stop_event.is_set() or _is_escape_pressed():
+                        stopped_by_user = True
+                        break
+
+                    uraian_label = _truncate(str(item.get("uraian_arkas") or item.get("uraian") or "-"), 24)
+                    self.after(
+                        0,
+                        lambda i=idx, t=total, u=uraian_label, it=item: (
+                            self._update_stop_overlay(f"Input {i}/{t}: {u}"),
+                            self._select_item(it, rerender=False, preserve_banner=True),
+                        ),
+                    )
+
+                    months = list(item.get("alokasi_bulanan") or [])
+                    report = engine.fill_item(
+                        item,
+                        selected_months=months,
+                        auto_open_modal=True,
+                        auto_submit=True,
+                    )
+
+                    if report.status == "saved":
+                        try:
+                            client.save_progress(
+                                variant=variant,
+                                penganggaran_id=penganggaran_id,
+                                mode=mode,
+                                item_key=str(item.get("item_key")),
+                                item_fingerprint=str(item.get("item_fingerprint")),
+                                status="done",
+                                pergeseran_id=pergeseran_id,
+                            )
+                        except ApiError as exc:
+                            progress_error = exc
+                            failed_item = item
+                            break
+
+                        saved_count += 1
+                        if report.warnings:
+                            closest_warnings.append(f"{uraian_label}: {' '.join(report.warnings)}")
+
+                        def _mark_local_done(it: dict[str, Any] = item, s: int = saved_count, t: int = total) -> None:
+                            it["progress_status"] = "done"
+                            self._render_queue_cards()
+                            self._set_footer_log("success", f"[{s}/{t}] Tersimpan & Selesai: {uraian_label}")
+
+                        self.after(0, _mark_local_done)
+
+                        if idx < total and self._sleep_between_items(speed):
+                            stopped_by_user = True
+                            break
+                    elif report.status == "aborted":
+                        stopped_by_user = True
+                        abort_msg = report.message
+                        break
+                    else:
+                        failed_item = item
+                        failed_reason = report.message
+                        break
+            finally:
+                self.after(
+                    0,
+                    lambda: self._on_batch_done(
+                        total=total,
+                        saved_count=saved_count,
+                        stopped_by_user=stopped_by_user,
+                        abort_msg=abort_msg,
+                        failed_item=failed_item,
+                        failed_reason=failed_reason,
+                        progress_error=progress_error,
+                        closest_warnings=closest_warnings,
+                    ),
+                )
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_batch_done(
+        self,
+        *,
+        total: int,
+        saved_count: int,
+        stopped_by_user: bool,
+        abort_msg: str,
+        failed_item: dict[str, Any] | None,
+        failed_reason: str,
+        progress_error: ApiError | None,
+        closest_warnings: list[str],
+    ) -> None:
+        self.is_batch_running = False
+        self._set_filling_state(False)
+
+        if progress_error is not None:
+            if failed_item is not None:
+                self._select_item(failed_item, rerender=False, preserve_banner=True)
+            self._handle_progress_error(progress_error, "done")
+            self._set_footer_log(
+                "warning",
+                f"Batch berhenti setelah {saved_count}/{total} item: tersimpan di ARKAS tetapi gagal update status SIKAS.",
+            )
+            return
+
+        if failed_item is not None:
+            failed_key = str(failed_item.get("item_key") or "")
+            failed_name = _truncate(str(failed_item.get("uraian_arkas") or failed_item.get("uraian") or "-"), 36)
+            msg = (
+                f"Berhenti di '{failed_name}' ({saved_count}/{total} berhasil disimpan): {failed_reason}"
+            )
+            self._select_item(failed_item, rerender=False, preserve_banner=True)
+            self._set_action_banner("warning", msg)
+            self._set_footer_log("warning", msg)
+            if failed_key:
+                self._preserve_banner_on_next_load = True
+                self._load_queue()
+            return
+
+        if stopped_by_user:
+            msg = f"⏸ Input Sekaligus dihentikan: {saved_count}/{total} item tersimpan & ditandai Selesai."
+            if abort_msg and "Fokus" in abort_msg:
+                msg = f"⏸ {abort_msg} ({saved_count}/{total} item tersimpan & ditandai Selesai)."
+            self._set_action_banner("warning", msg)
+            self._set_footer_log("warning", msg)
+            self._preserve_banner_on_next_load = True
+            self._load_queue()
+            return
+
+        msg = f"✓ Input Sekaligus selesai: {saved_count}/{total} item tersimpan & ditandai Selesai."
+        level = "success"
+        if closest_warnings:
+            level = "warning"
+            msg += f" ({len(closest_warnings)} item memakai satuan terdekat — silakan cek di ARKAS.)"
+        self._set_action_banner(level, msg)
+        self._set_footer_log(level, msg)
+        self._preserve_banner_on_next_load = True
+        self._load_queue()
 
     def _on_fill_single_field(self, field_key: str) -> None:
         if self.is_filling or not self.selected_item:

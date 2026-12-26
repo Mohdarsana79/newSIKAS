@@ -304,3 +304,169 @@ def test_connect_screen_pairing_and_saved_dpapi_modes() -> None:
             assert bool(app.pairing_entry.winfo_manager()) is False
         finally:
             app.destroy()
+
+
+def test_batch_button_targets_only_pending_add_and_stop_event() -> None:
+    app = HelperApp()
+    try:
+        app.withdraw()
+        it_add_pending = {
+            "item_key": "1" * 64,
+            "item_fingerprint": "a" * 64,
+            "action_type": "add",
+            "progress_status": "pending",
+            "uraian": "Kertas HVS",
+            "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}],
+        }
+        it_add_done = {
+            "item_key": "2" * 64,
+            "item_fingerprint": "b" * 64,
+            "action_type": "add",
+            "progress_status": "done",
+            "uraian": "Pulpen",
+            "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}],
+        }
+        it_update_pending = {
+            "item_key": "3" * 64,
+            "item_fingerprint": "c" * 64,
+            "action_type": "update",
+            "progress_status": "pending",
+            "uraian": "Spidol Ubah",
+            "alokasi_bulanan": [{"bulan": "Februari", "jumlah": 2}],
+        }
+        it_delete_pending = {
+            "item_key": "4" * 64,
+            "item_fingerprint": "d" * 64,
+            "action_type": "delete",
+            "progress_status": "pending",
+            "uraian": "Item Hapus",
+            "alokasi_bulanan": [{"bulan": "Maret", "jumlah": 1}],
+        }
+        it_add_skipped = {
+            "item_key": "5" * 64,
+            "item_fingerprint": "e" * 64,
+            "action_type": "add",
+            "progress_status": "skipped",
+            "uraian": "Tinta Dilewati",
+            "alokasi_bulanan": [{"bulan": "April", "jumlah": 1}],
+        }
+
+        app.queue_items = [it_add_pending, it_add_done, it_update_pending, it_delete_pending, it_add_skipped]
+        app._apply_local_filter()
+
+        targets = app._get_batch_targets()
+        assert targets == [it_add_pending]
+        assert str(app.batch_btn.cget("state")) == "normal"
+        assert "Input Sekaligus (1)" in app.batch_btn.cget("text")
+
+        app.stop_event.clear()
+        app._request_stop()
+        assert app.stop_event.is_set() is True
+
+        # Bila tidak ada item TAMBAH berstatus BELUM, tombol Input Sekaligus nonaktif
+        app.queue_items = [it_add_done, it_update_pending, it_delete_pending]
+        app._apply_local_filter()
+        assert app._get_batch_targets() == []
+        assert str(app.batch_btn.cget("state")) == "disabled"
+    finally:
+        app.destroy()
+
+
+def test_responsive_table_layout_and_tooltips() -> None:
+    from bku_panel import _format_bku_tooltip
+    from ui_app import _format_rkas_tooltip
+
+    app = HelperApp()
+    try:
+        app.withdraw()
+        rkas_item = {
+            "item_key": "r" * 64,
+            "item_fingerprint": "1" * 64,
+            "action_type": "add",
+            "progress_status": "pending",
+            "kode_kegiatan": "05.02.03",
+            "nama_kegiatan": "Pengadaan Buku Teks",
+            "kode_rekening": "5.2.05.01.01.0005",
+            "uraian": "Koding dan Kecerdasan Artifisial untuk SMP/MTs Kelas VII",
+            "total_anggaran": 1500000,
+            "alokasi_bulanan": [{"bulan": "September", "jumlah": 10}],
+        }
+        bku_item = {
+            "item_key": "b" * 64,
+            "item_fingerprint": "2" * 64,
+            "entry_type": "belanja",
+            "can_autofill": True,
+            "progress_status": "pending",
+            "tanggal": "2026-10-13",
+            "tanggal_label": "13 Oktober 2026",
+            "jenis_transaksi": "non-tunai",
+            "nama_toko": "CV Pustaka Jaya",
+            "uraian": "Pembelian Buku Paket Semester Ganjil",
+            "nominal": 1500000,
+            "items": [],
+            "pajak": {"has_pajak": False},
+        }
+
+        app.queue_items = [rkas_item]
+        app._apply_local_filter()
+        app.bku_panel.queue_items = [bku_item]
+        app.bku_panel._apply_local_filter()
+
+        # RKAS compact mode
+        app.queue_table.apply_responsive_layout(420)
+        assert tuple(app.queue_table.tree.cget("displaycolumns")) == ("no", "uraian", "total", "status")
+        assert int(app.queue_table.tree.column("uraian", "width")) >= 140
+        assert bool(app.queue_table.h_scroll.winfo_manager()) is False
+
+        # RKAS wide mode
+        app.queue_table.apply_responsive_layout(1080)
+        assert tuple(app.queue_table.tree.cget("displaycolumns")) == (
+            "no",
+            "uraian",
+            "kegiatan",
+            "rekening",
+            "bulan",
+            "total",
+            "aksi",
+            "status",
+        )
+        assert int(app.queue_table.tree.column("rekening", "minwidth")) >= 130
+        assert int(app.queue_table.tree.column("total", "minwidth")) >= 110
+
+        # BKU compact & wide modes
+        app.bku_panel.queue_table.apply_responsive_layout(420)
+        assert tuple(app.bku_panel.queue_table.tree.cget("displaycolumns")) == ("no", "uraian", "nominal", "status")
+        app.bku_panel.queue_table.apply_responsive_layout(1080)
+        assert tuple(app.bku_panel.queue_table.tree.cget("displaycolumns")) == (
+            "no",
+            "uraian",
+            "pihak",
+            "tanggal",
+            "jenis",
+            "metode",
+            "nominal",
+            "status",
+        )
+
+        # Tooltip formatters
+        rkas_tip = _format_rkas_tooltip(rkas_item)
+        assert "Koding dan Kecerdasan Artifisial untuk SMP/MTs Kelas VII" in rkas_tip
+        assert "05.02.03 Pengadaan Buku Teks" in rkas_tip
+        assert "5.2.05.01.01.0005" in rkas_tip
+        assert "September" in rkas_tip
+        assert "Rp 1.500.000" in rkas_tip
+
+        bku_tip = _format_bku_tooltip(bku_item)
+        assert "Pembelian Buku Paket Semester Ganjil" in bku_tip
+        assert "CV Pustaka Jaya" in bku_tip
+        assert "13 Oktober 2026" in bku_tip
+        assert "Rp 1.500.000" in bku_tip
+
+        # Tooltip lifecycle (show & hide)
+        app.queue_table._tooltip_iid = "0"
+        app.queue_table._show_tooltip_for_iid("0", 100, 100)
+        assert app.queue_table._tooltip_win is not None
+        app.queue_table._hide_tooltip()
+        assert app.queue_table._tooltip_win is None
+    finally:
+        app.destroy()

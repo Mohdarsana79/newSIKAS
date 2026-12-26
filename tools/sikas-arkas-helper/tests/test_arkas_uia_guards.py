@@ -547,4 +547,264 @@ def test_fill_months_picks_closest_satuan_and_records_warning() -> None:
     assert any("otomatis dipilih satuan terdekat: 'jam'" in w for w in engine._last_warnings)
 
 
+def _auto_profile() -> dict:
+    return {
+        **_sample_profile(),
+        "selectors": {
+            "kegiatan_input": {"control_type": "EditControl", "name_contains": ["Apa kegiatan"]},
+            "rekening_input": {"control_type": "EditControl", "name_contains": ["Apa jenis rekening"]},
+            "uraian_input": {"control_type": "EditControl", "automation_id": "uraian"},
+            "harga_satuan_input": {"control_type": "EditControl", "automation_id": "harga_satuan"},
+            "bulan_select": {"control_type": "ButtonControl", "automation_id_prefix": "headlessui-listbox-button-"},
+            "jumlah_input": {"control_type": "EditControl", "automation_id_template": "anggaran_bulan.{index}.jumlah"},
+            "satuan_input": {"control_type": "EditControl", "automation_id_template": "anggaran_bulan.{index}.satuan"},
+            "tambah_kegiatan_button": {"control_type": "ButtonControl", "name_contains": ["Tambah Kegiatan"]},
+            "rkas_submit_button": {
+                "control_type": "ButtonControl",
+                "name_contains": ["button-submit", "Masukkan ke Anggaran", "Simpan"],
+            },
+        },
+        "timings_ms": {
+            "normal": {
+                "after_focus": 10,
+                "after_type": 10,
+                "after_select": 10,
+                "dropdown_wait": 80,
+                "wait_enabled": 120,
+                "poll_interval": 20,
+                "modal_open_wait": 250,
+                "modal_close_wait": 250,
+                "between_items": 50,
+            },
+        },
+    }
+
+
+def test_auto_open_tambah_kegiatan_when_modal_closed() -> None:
+    profile = _auto_profile()
+    engine = ArkasUiaEngine(profile)
+    tambah_btn = _FakeNode("ButtonControl", name="Tambah Kegiatan")
+    fake_dialog = _FakeNode("GroupControl", automation_id="dialog-content")
+    fake_window = _FakeNode("WindowControl", name="ARKAS 4.3.3", children=[tambah_btn])
+    state = {"calls": 0, "clicked": []}
+
+    def fake_find_dialog(_win):
+        state["calls"] += 1
+        return None if state["calls"] == 1 else fake_dialog
+
+    fake_auto = MagicMock()
+    fake_auto.UIAutomationInitializerInThread.return_value.__enter__ = lambda _s: None
+    fake_auto.UIAutomationInitializerInThread.return_value.__exit__ = lambda *_a: False
+
+    with (
+        patch.dict("sys.modules", {"uiautomation": fake_auto}),
+        patch.object(engine, "find_arkas_window", return_value=fake_window),
+        patch.object(engine, "_bring_to_front", return_value=123),
+        patch.object(engine, "_find_open_dialog", side_effect=fake_find_dialog),
+        patch.object(engine, "_safe_click", side_effect=lambda ctrl, _h: state["clicked"].append(ctrl.Name)),
+        patch.object(engine, "_fill_kegiatan"),
+        patch.object(engine, "_fill_rekening"),
+        patch.object(engine, "_fill_uraian"),
+        patch.object(engine, "_fill_harga_satuan"),
+        patch.object(engine, "_fill_months"),
+        patch.object(engine, "assert_arkas_focused"),
+    ):
+        report = engine.fill_item(
+            {"action_type": "add", "uraian": "Kertas HVS", "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}]},
+            auto_open_modal=True,
+            auto_submit=False,
+        )
+
+    assert state["clicked"] == ["Tambah Kegiatan"]
+    assert report.success is True
+    assert report.status == "filled"
+
+
+def test_auto_submit_clicks_button_submit_and_confirms_modal_closed() -> None:
+    profile = _auto_profile()
+    engine = ArkasUiaEngine(profile)
+    submit_btn = _FakeNode("ButtonControl", name="button-submit", is_enabled=True)
+    fake_dialog = _FakeNode("GroupControl", automation_id="dialog-content", children=[submit_btn])
+    fake_window = _FakeNode("WindowControl", name="ARKAS 4.3.3", children=[fake_dialog])
+    state = {"dialog_checks": 0, "submitted": []}
+
+    def fake_find_dialog(_win):
+        state["dialog_checks"] += 1
+        # Panggilan 1: cek modal awal (terbuka). Panggilan 2+: setelah submit (tertutup).
+        return fake_dialog if state["dialog_checks"] == 1 else None
+
+    fake_auto = MagicMock()
+    fake_auto.UIAutomationInitializerInThread.return_value.__enter__ = lambda _s: None
+    fake_auto.UIAutomationInitializerInThread.return_value.__exit__ = lambda *_a: False
+
+    with (
+        patch.dict("sys.modules", {"uiautomation": fake_auto}),
+        patch.object(engine, "find_arkas_window", return_value=fake_window),
+        patch.object(engine, "_bring_to_front", return_value=123),
+        patch.object(engine, "_find_open_dialog", side_effect=fake_find_dialog),
+        patch.object(engine, "_ensure_in_view"),
+        patch.object(engine, "_click_explicit_submit", side_effect=lambda ctrl, _h: state["submitted"].append(ctrl.Name)),
+        patch.object(engine, "_fill_kegiatan"),
+        patch.object(engine, "_fill_rekening"),
+        patch.object(engine, "_fill_uraian"),
+        patch.object(engine, "_fill_harga_satuan"),
+        patch.object(engine, "_fill_months"),
+        patch.object(engine, "assert_arkas_focused"),
+    ):
+        report = engine.fill_item(
+            {"action_type": "add", "uraian": "Kertas HVS", "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}]},
+            auto_open_modal=True,
+            auto_submit=True,
+        )
+
+    assert state["submitted"] == ["button-submit"]
+    assert report.success is True
+    assert report.status == "saved"
+    assert "submit" in report.filled_fields
+
+
+def test_auto_submit_blocks_destructive_buttons() -> None:
+    engine = ArkasUiaEngine(_auto_profile())
+    with patch.object(engine, "assert_arkas_focused"):
+        for bad in ("Hapus", "Ya, Hapus", "button-cancel", "Batal", "Tutup"):
+            with pytest.raises(ForbiddenActionError):
+                engine._click_explicit_submit(SimpleNamespace(Name=bad, AutomationId=""), 123)
+
+
+def test_auto_submit_stops_when_modal_does_not_close() -> None:
+    profile = _auto_profile()
+    engine = ArkasUiaEngine(profile)
+    submit_btn = _FakeNode("ButtonControl", name="button-submit", is_enabled=True)
+    fake_dialog = _FakeNode("GroupControl", automation_id="dialog-content", children=[submit_btn])
+    fake_window = _FakeNode("WindowControl", name="ARKAS 4.3.3", children=[fake_dialog])
+
+    fake_auto = MagicMock()
+    fake_auto.UIAutomationInitializerInThread.return_value.__enter__ = lambda _s: None
+    fake_auto.UIAutomationInitializerInThread.return_value.__exit__ = lambda *_a: False
+
+    with (
+        patch.dict("sys.modules", {"uiautomation": fake_auto}),
+        patch.object(engine, "find_arkas_window", return_value=fake_window),
+        patch.object(engine, "_bring_to_front", return_value=123),
+        patch.object(engine, "_find_open_dialog", return_value=fake_dialog),
+        patch.object(engine, "_ensure_in_view"),
+        patch.object(engine, "_click_explicit_submit"),
+        patch.object(engine, "_fill_kegiatan"),
+        patch.object(engine, "_fill_rekening"),
+        patch.object(engine, "_fill_uraian"),
+        patch.object(engine, "_fill_harga_satuan"),
+        patch.object(engine, "_fill_months"),
+        patch.object(engine, "assert_arkas_focused"),
+    ):
+        report = engine.fill_item(
+            {"action_type": "add", "uraian": "Kertas HVS", "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}]},
+            auto_open_modal=True,
+            auto_submit=True,
+        )
+
+    assert report.success is False
+    assert report.status == "error"
+    assert report.stopped_at_field == "submit"
+
+
+def test_auto_submit_proceeds_on_closest_satuan_but_stops_on_not_found() -> None:
+    profile = _auto_profile()
+    engine = ArkasUiaEngine(profile)
+    submit_btn = _FakeNode("ButtonControl", name="button-submit", is_enabled=True)
+    fake_dialog = _FakeNode("GroupControl", automation_id="dialog-content", children=[submit_btn])
+    fake_window = _FakeNode("WindowControl", name="ARKAS 4.3.3", children=[fake_dialog])
+
+    fake_auto = MagicMock()
+    fake_auto.UIAutomationInitializerInThread.return_value.__enter__ = lambda _s: None
+    fake_auto.UIAutomationInitializerInThread.return_value.__exit__ = lambda *_a: False
+
+    # 1) closest satuan -> tetap simpan (status="saved") dengan warnings
+    def fake_fill_months_closest(*_a, **_kw):
+        engine._last_warnings.append("Satuan 'X' tidak ada — dipilih terdekat: 'Y'.")
+
+    with (
+        patch.dict("sys.modules", {"uiautomation": fake_auto}),
+        patch.object(engine, "find_arkas_window", return_value=fake_window),
+        patch.object(engine, "_bring_to_front", return_value=123),
+        patch.object(engine, "_find_open_dialog", return_value=fake_dialog),
+        patch.object(engine, "_submit_and_confirm_close") as mock_submit,
+        patch.object(engine, "_fill_kegiatan"),
+        patch.object(engine, "_fill_rekening"),
+        patch.object(engine, "_fill_uraian"),
+        patch.object(engine, "_fill_harga_satuan"),
+        patch.object(engine, "_fill_months", side_effect=fake_fill_months_closest),
+        patch.object(engine, "assert_arkas_focused"),
+    ):
+        rep_ok = engine.fill_item(
+            {"action_type": "add", "satuan": "X", "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}]},
+            auto_open_modal=True,
+            auto_submit=True,
+        )
+
+    assert rep_ok.success is True
+    assert rep_ok.status == "saved"
+    assert len(rep_ok.warnings) == 1
+    mock_submit.assert_called_once()
+
+    # 2) not_found satuan -> berhenti manual_required & TIDAK klik Simpan
+    def fake_fill_months_missing(*_a, **_kw):
+        engine._satuan_not_found = True
+        engine._satuan_not_found_label = "SatuanAneh"
+
+    with (
+        patch.dict("sys.modules", {"uiautomation": fake_auto}),
+        patch.object(engine, "find_arkas_window", return_value=fake_window),
+        patch.object(engine, "_bring_to_front", return_value=123),
+        patch.object(engine, "_find_open_dialog", return_value=fake_dialog),
+        patch.object(engine, "_submit_and_confirm_close") as mock_submit_blocked,
+        patch.object(engine, "_fill_kegiatan"),
+        patch.object(engine, "_fill_rekening"),
+        patch.object(engine, "_fill_uraian"),
+        patch.object(engine, "_fill_harga_satuan"),
+        patch.object(engine, "_fill_months", side_effect=fake_fill_months_missing),
+        patch.object(engine, "assert_arkas_focused"),
+    ):
+        rep_stop = engine.fill_item(
+            {"action_type": "add", "satuan": "SatuanAneh", "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}]},
+            auto_open_modal=True,
+            auto_submit=True,
+        )
+
+    assert rep_stop.success is False
+    assert rep_stop.status == "manual_required"
+    mock_submit_blocked.assert_not_called()
+
+
+def test_fill_single_field_never_auto_opens_or_submits() -> None:
+    profile = _auto_profile()
+    engine = ArkasUiaEngine(profile)
+    fake_dialog = _FakeNode("GroupControl", automation_id="dialog-content")
+    fake_window = _FakeNode("WindowControl", name="ARKAS 4.3.3", children=[fake_dialog])
+
+    fake_auto = MagicMock()
+    fake_auto.UIAutomationInitializerInThread.return_value.__enter__ = lambda _s: None
+    fake_auto.UIAutomationInitializerInThread.return_value.__exit__ = lambda *_a: False
+
+    with (
+        patch.dict("sys.modules", {"uiautomation": fake_auto}),
+        patch.object(engine, "find_arkas_window", return_value=fake_window),
+        patch.object(engine, "_bring_to_front", return_value=123),
+        patch.object(engine, "_resolve_form_root", return_value=fake_dialog),
+        patch.object(engine, "assert_form_ready"),
+        patch.object(engine, "_ensure_rkas_modal_open") as mock_open,
+        patch.object(engine, "_submit_and_confirm_close") as mock_submit,
+        patch.object(engine, "_fill_harga_satuan"),
+        patch.object(engine, "assert_arkas_focused"),
+    ):
+        report = engine.fill_single_field(
+            "harga_satuan",
+            {"action_type": "add", "harga_satuan": 50000, "alokasi_bulanan": [{"bulan": "Januari", "jumlah": 1}]},
+        )
+
+    assert report.success is True
+    assert report.status == "filled"
+    mock_open.assert_not_called()
+    mock_submit.assert_not_called()
+
+
 

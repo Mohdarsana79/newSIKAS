@@ -27,6 +27,7 @@ interface BkuKegiatanCardEditorProps {
     onToggleItem: (cardUid: string, rkasItem: any, isChecked: boolean) => void;
     onToggleSelectAll: (cardUid: string, isChecked: boolean) => void;
     onUpdateItemVolume: (cardUid: string, rkasId: number, volume: number) => void;
+    onUpdateItemHargaSatuan: (cardUid: string, rkasId: number, hargaSatuan: number) => void;
     onRemoveCard: (cardUid: string) => void;
     duplicateErrorMessage?: string | null;
 }
@@ -53,6 +54,7 @@ export default function BkuKegiatanCardEditor({
     onToggleItem,
     onToggleSelectAll,
     onUpdateItemVolume,
+    onUpdateItemHargaSatuan,
     onRemoveCard,
     duplicateErrorMessage = null,
 }: BkuKegiatanCardEditorProps) {
@@ -286,6 +288,11 @@ export default function BkuKegiatanCardEditor({
                                     const currentSelectedItem = getSelectedItem(item.id);
                                     const selectedVol = Number(currentSelectedItem?.volume || 0);
                                     const origVol = originalVolumes[Number(item.id)] || 0;
+                                    const rkasHarga = Number(item.harga_satuan) || 0;
+                                    const currentHarga = Number(currentSelectedItem?.harga_satuan ?? rkasHarga) || 0;
+                                    const hargaDiff = currentHarga - rkasHarga;
+                                    const isHargaChanged = Math.abs(hargaDiff) >= 1;
+                                    const subtotalItem = selectedVol * currentHarga;
 
                                     return (
                                         <div
@@ -358,7 +365,25 @@ export default function BkuKegiatanCardEditor({
                                                     </div>
 
                                                     <div>
-                                                        <InputLabel value="Harga Satuan" />
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <InputLabel value="Harga Satuan" />
+                                                            {isHargaChanged && (
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        onUpdateItemHargaSatuan(
+                                                                            card.uid,
+                                                                            Number(item.id),
+                                                                            rkasHarga,
+                                                                        )
+                                                                    }
+                                                                    className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 transition hover:bg-slate-200 dark:bg-white/10 dark:text-slate-300 dark:hover:bg-white/15"
+                                                                    title={`Kembalikan ke harga RKAS (${formatCurrency(rkasHarga)})`}
+                                                                >
+                                                                    Reset RKAS
+                                                                </button>
+                                                            )}
+                                                        </div>
                                                         <div className="relative mt-1">
                                                             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5">
                                                                 <span className="text-[12px] font-bold text-slate-400 dark:text-slate-500">
@@ -366,14 +391,56 @@ export default function BkuKegiatanCardEditor({
                                                                 </span>
                                                             </div>
                                                             <TextInput
-                                                                className="!pl-10 bg-slate-100/80 text-sikas-num font-bold dark:bg-white/[0.04]"
-                                                                value={formatCurrency(item.harga_satuan).replace('Rp', '').trim()}
-                                                                readOnly
+                                                                inputMode="numeric"
+                                                                className={`!pl-10 text-sikas-num font-bold ${
+                                                                    currentHarga <= 0
+                                                                        ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-200/60 dark:border-rose-500/60'
+                                                                        : ''
+                                                                }`}
+                                                                value={
+                                                                    currentHarga > 0
+                                                                        ? new Intl.NumberFormat('id-ID', {
+                                                                              maximumFractionDigits: 2,
+                                                                          }).format(currentHarga)
+                                                                        : ''
+                                                                }
+                                                                onChange={(e) => {
+                                                                    const digits = e.target.value.replace(/[^0-9]/g, '');
+                                                                    const parsed = digits ? parseInt(digits, 10) : 0;
+                                                                    onUpdateItemHargaSatuan(
+                                                                        card.uid,
+                                                                        Number(item.id),
+                                                                        parsed,
+                                                                    );
+                                                                }}
+                                                                placeholder="0"
                                                             />
                                                         </div>
-                                                        <p className="mt-1.5 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
-                                                            Harga tetap sesuai RKAS
-                                                        </p>
+                                                        {currentHarga <= 0 ? (
+                                                            <p className="mt-1.5 text-[10.5px] font-semibold text-rose-500">
+                                                                Harga satuan harus lebih dari Rp 0
+                                                            </p>
+                                                        ) : isHargaChanged ? (
+                                                            <p
+                                                                className={`mt-1.5 text-[10.5px] font-semibold ${
+                                                                    hargaDiff < 0
+                                                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                                                        : 'text-amber-600 dark:text-amber-400'
+                                                                }`}
+                                                            >
+                                                                {hargaDiff < 0
+                                                                    ? `Lebih rendah ${formatCurrency(Math.abs(hargaDiff))} dari RKAS (${formatCurrency(rkasHarga)})`
+                                                                    : `Lebih tinggi ${formatCurrency(hargaDiff)} dari RKAS (${formatCurrency(rkasHarga)})`}{' '}
+                                                                • Subtotal: {formatCurrency(subtotalItem)}
+                                                            </p>
+                                                        ) : (
+                                                            <p className="mt-1.5 text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                                                Harga RKAS: {formatCurrency(rkasHarga)} • Subtotal:{' '}
+                                                                <span className="font-bold text-slate-700 dark:text-slate-200">
+                                                                    {formatCurrency(subtotalItem)}
+                                                                </span>
+                                                            </p>
+                                                        )}
                                                     </div>
                                                 </div>
                                             )}

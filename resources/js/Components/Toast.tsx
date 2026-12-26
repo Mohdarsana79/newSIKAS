@@ -1,44 +1,114 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Transition } from '@headlessui/react';
 import { usePage } from '@inertiajs/react';
+
+type ToastType = 'success' | 'info' | 'warning' | 'error';
+
+const TOAST_STYLES: Record<
+    ToastType,
+    { title: string; badgeClass: string; icon: JSX.Element }
+> = {
+    success: {
+        title: 'Berhasil',
+        badgeClass: 'bg-lime-400 text-slate-950',
+        icon: (
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 6 9 17l-5-5" />
+            </svg>
+        ),
+    },
+    info: {
+        title: 'Informasi',
+        badgeClass: 'bg-indigo-500 text-white',
+        icon: (
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 16v-4M12 8h.01" />
+            </svg>
+        ),
+    },
+    warning: {
+        title: 'Peringatan',
+        badgeClass: 'bg-amber-400 text-slate-950',
+        icon: (
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 9v4M12 17h.01" />
+                <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+            </svg>
+        ),
+    },
+    error: {
+        title: 'Terjadi kesalahan',
+        badgeClass: 'bg-rose-500 text-white',
+        icon: (
+            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 9v4M12 17h.01" />
+                <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+            </svg>
+        ),
+    },
+};
+
+function normalizeToastType(value: unknown): ToastType {
+    if (value === 'success' || value === 'info' || value === 'warning' || value === 'error') {
+        return value;
+    }
+    return 'success';
+}
 
 export default function Toast() {
     const { flash } = usePage().props as any;
     const [show, setShow] = useState(false);
     const [message, setMessage] = useState('');
-    const [type, setType] = useState<'success' | 'error'>('success');
+    const [type, setType] = useState<ToastType>('success');
+    const timeoutRef = useRef<number | null>(null);
+
+    const triggerToast = (nextMessage: string, nextType: ToastType) => {
+        if (timeoutRef.current !== null) {
+            window.clearTimeout(timeoutRef.current);
+        }
+        setMessage(nextMessage);
+        setType(nextType);
+        setShow(true);
+        timeoutRef.current = window.setTimeout(() => {
+            setShow(false);
+            timeoutRef.current = null;
+        }, 3000);
+    };
 
     useEffect(() => {
         if (flash?.success) {
-            setMessage(flash.success);
-            setType('success');
-            setShow(true);
-            setTimeout(() => setShow(false), 3000);
+            triggerToast(String(flash.success), 'success');
+        } else if (flash?.info) {
+            triggerToast(String(flash.info), 'info');
+        } else if (flash?.warning) {
+            triggerToast(String(flash.warning), 'warning');
         } else if (flash?.error) {
-            setMessage(flash.error);
-            setType('error');
-            setShow(true);
-            setTimeout(() => setShow(false), 3000);
+            triggerToast(String(flash.error), 'error');
         }
 
         const handleExposeToast = (event: CustomEvent) => {
-            setMessage(event.detail.message);
-            setType(event.detail.type || 'success');
-            setShow(true);
-            setTimeout(() => setShow(false), 3000);
+            triggerToast(
+                String(event.detail?.message ?? ''),
+                normalizeToastType(event.detail?.type),
+            );
         };
 
         window.addEventListener('toast-notification' as any, handleExposeToast);
 
         return () => {
             window.removeEventListener('toast-notification' as any, handleExposeToast);
+            if (timeoutRef.current !== null) {
+                window.clearTimeout(timeoutRef.current);
+                timeoutRef.current = null;
+            }
         };
     }, [flash]);
 
-    const isSuccess = type === 'success';
+    const style = TOAST_STYLES[type];
 
     return (
-        <div className="pointer-events-none fixed right-4 top-4 z-[60]">
+        <div className="pointer-events-none fixed right-4 top-4 z-[60] print:hidden">
             <Transition
                 show={show}
                 enter="transition ease-out duration-300"
@@ -53,27 +123,14 @@ export default function Toast() {
                     role="alert"
                 >
                     <span
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                            isSuccess
-                                ? 'bg-lime-400 text-slate-950'
-                                : 'bg-rose-500 text-white'
-                        }`}
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${style.badgeClass}`}
                     >
-                        {isSuccess ? (
-                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M20 6 9 17l-5-5" />
-                            </svg>
-                        ) : (
-                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M12 9v4M12 17h.01" />
-                                <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-                            </svg>
-                        )}
+                        {style.icon}
                     </span>
 
                     <div className="min-w-0 flex-1">
                         <p className="text-[11px] font-extrabold text-slate-900 dark:text-white">
-                            {isSuccess ? 'Berhasil' : 'Terjadi kesalahan'}
+                            {style.title}
                         </p>
                         <p className="mt-0.5 text-[10px] font-medium leading-relaxed text-slate-500 dark:text-slate-400">
                             {message}

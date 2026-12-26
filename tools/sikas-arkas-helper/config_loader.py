@@ -12,7 +12,7 @@ from typing import Any
 
 SENSITIVE_KEYS = frozenset({"pin", "sync_token", "token", "x-arkas-sync-pin", "x-arkas-sync-token"})
 
-APP_VERSION = "2.2.0"
+APP_VERSION = "2.3.1"
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "always_on_top": True,

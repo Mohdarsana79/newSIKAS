@@ -27,6 +27,7 @@ from uia_base import (
     FocusLostError,
     ForbiddenActionError,
     FormNotReadyError,
+    FormSubmitError,
     UraianManualRequiredError,
     VK_ESCAPE,
     _get_foreground_hwnd,
@@ -43,13 +44,142 @@ __all__ = [
     "FocusLostError",
     "ForbiddenActionError",
     "FormNotReadyError",
+    "FormSubmitError",
     "UraianManualRequiredError",
     "VK_ESCAPE",
 ]
 
 
 class ArkasUiaEngine(ArkasUiaBase):
-    """Mengisi form RKAS di frontend ARKAS 4 melalui UIA tanpa pernah menekan Simpan/Hapus/button-submit."""
+    """Mengisi form RKAS di frontend ARKAS 4 melalui UIA dengan opsi auto-open Tambah Kegiatan & auto-simpan."""
+
+    def _find_open_dialog(self, window: Any) -> Any | None:
+        """Mengembalikan root dialog RKAS bila modal sedang terbuka & siap diisi, selain itu None."""
+        dialog_cfg = self.profile.get("dialog_root") or {}
+        candidates = [
+            str(dialog_cfg.get("automation_id") or "").strip(),
+            str(dialog_cfg.get("fallback_automation_id") or "").strip(),
+        ]
+        for aid in candidates:
+            if not aid:
+                continue
+            try:
+                node = window.GroupControl(AutomationId=aid)
+                if not node.Exists(0.25, 0.05):
+                    continue
+                self.assert_form_ready(node)
+                return node
+            except FormNotReadyError:
+                continue
+            except Exception:
+                continue
+        return None
+
+    def _ensure_rkas_modal_open(self, window: Any, hwnd: int, action_type: str) -> Any:
+        """Memastikan modal form RKAS terbuka; untuk aksi 'add', otomatis klik tombol 'Tambah Kegiatan' bila belum terbuka."""
+        dialog = self._find_open_dialog(window)
+        if dialog is not None:
+            return dialog
+
+        if action_type == "update":
+            raise FormNotReadyError(
+                "Untuk item UBAH, buka form Ubah Kegiatan pada baris terkait di ARKAS terlebih dahulu."
+            )
+
+        self.check_abort()
+        self.assert_arkas_focused(hwnd)
+
+        btn: Any | None = None
+        try:
+            btn = self._find_control(window, "tambah_kegiatan_button", include_offscreen=False)
+        except ElementNotFoundError:
+            pass
+
+        if btn is None:
+            for node in self._walk_controls(window, max_nodes=2500, include_offscreen=False):
+                try:
+                    ctype = str(getattr(node, "ControlTypeName", "") or "")
+                    name = str(getattr(node, "Name", "") or "").strip().lower()
+                    if ctype in ("ButtonControl", "HyperlinkControl") and "tambah kegiatan" in name:
+                        btn = node
+                        break
+                except Exception:
+                    continue
+
+        if btn is None:
+            raise FormNotReadyError(
+                "Tombol 'Tambah Kegiatan' tidak ditemukan di jendela ARKAS 4. "
+                "Pastikan ARKAS sedang berada di halaman RKAS (Kertas Kerja)."
+            )
+
+        self._log("info", "Membuka form: klik tombol 'Tambah Kegiatan' di ARKAS...")
+        self._safe_click(btn, hwnd)
+
+        timeout = self._timing_sec("modal_open_wait", 4500)
+        poll = self._timing_sec("poll_interval", 150)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.check_abort()
+            self.assert_arkas_focused(hwnd)
+            dialog = self._find_open_dialog(window)
+            if dialog is not None:
+                self._sleep_guarded(0.3, hwnd)
+                return dialog
+            self._sleep_guarded(poll, hwnd)
+
+        raise FormNotReadyError(
+            "Form Tambah Kegiatan belum muncul setelah klik tombol 'Tambah Kegiatan' di ARKAS. "
+            "Pastikan ARKAS sedang berada di halaman RKAS."
+        )
+
+    def _submit_and_confirm_close(self, form_root: Any, window: Any, hwnd: int) -> None:
+        """Mengklik tombol Simpan di modal RKAS lalu memastikan modal tertutup sebagai bukti tersimpan."""
+        timeout_enabled = max(2.5, self._timing_sec("wait_enabled", 3000))
+        poll = self._timing_sec("poll_interval", 150)
+        deadline = time.monotonic() + timeout_enabled
+        submit_btn: Any | None = None
+        last_found: Any | None = None
+
+        while time.monotonic() < deadline:
+            self.check_abort()
+            self.assert_arkas_focused(hwnd)
+            try:
+                candidate = self._find_control(form_root, "rkas_submit_button", include_offscreen=True)
+                last_found = candidate
+                if bool(getattr(candidate, "IsEnabled", True)):
+                    submit_btn = candidate
+                    break
+            except ElementNotFoundError:
+                pass
+            self._sleep_guarded(poll, hwnd)
+
+        if submit_btn is None:
+            if last_found is not None:
+                raise FormSubmitError(
+                    "Tombol Simpan di ARKAS masih tidak aktif (disabled) — periksa apakah ada field yang belum valid."
+                )
+            raise FormSubmitError(
+                "Tombol Simpan ('button-submit' / 'Masukkan ke Anggaran' / 'Simpan') tidak ditemukan di modal ARKAS."
+            )
+
+        self._ensure_in_view(submit_btn, form_root, hwnd)
+        self._log("info", "Menyimpan data RKAS ke ARKAS...")
+        self._click_explicit_submit(submit_btn, hwnd)
+
+        close_timeout = self._timing_sec("modal_close_wait", 6000)
+        close_deadline = time.monotonic() + close_timeout
+        while time.monotonic() < close_deadline:
+            self.check_abort()
+            self.assert_arkas_focused(hwnd)
+            if self._find_open_dialog(window) is None:
+                self._sleep_guarded(0.25, hwnd)
+                return
+            self._sleep_guarded(poll, hwnd)
+
+        raise FormSubmitError(
+            "Tombol Simpan sudah diklik tetapi modal ARKAS belum tertutup — "
+            "periksa notifikasi/validasi error di ARKAS."
+        )
 
     def _fill_kegiatan(self, form_root: Any, hwnd: int, item: dict[str, Any]) -> None:
         code = str(item.get("kode_kegiatan") or "").strip()
@@ -441,6 +571,8 @@ class ArkasUiaEngine(ArkasUiaBase):
                                 f"Satuan '{satuan}' tidak ada di ARKAS — otomatis dipilih satuan terdekat: '{picked_satuan}'. Silakan cek sebelum Simpan."
                             )
                         elif sat_status == "not_found":
+                            self._satuan_not_found = True
+                            self._satuan_not_found_label = satuan
                             self._last_warnings.append(
                                 f"Satuan '{satuan}' tidak cocok di dropdown ARKAS — silakan pilih Satuan manual sebelum Simpan."
                             )
@@ -514,6 +646,8 @@ class ArkasUiaEngine(ArkasUiaBase):
                             f"Satuan '{satuan}' tidak ada di ARKAS — otomatis dipilih satuan terdekat: '{picked_satuan}'. Silakan cek sebelum Simpan."
                         )
                     elif sat_status == "not_found":
+                        self._satuan_not_found = True
+                        self._satuan_not_found_label = satuan
                         self._last_warnings.append(
                             f"Satuan '{satuan}' tidak cocok di dropdown ARKAS — silakan pilih Satuan manual sebelum Simpan."
                         )
@@ -525,11 +659,17 @@ class ArkasUiaEngine(ArkasUiaBase):
         fields: list[str],
         item: dict[str, Any],
         selected_months: list[dict[str, Any]],
+        *,
+        auto_open_modal: bool = False,
+        auto_submit: bool = False,
     ) -> FillReport:
         self.stop_event.clear()
         self._last_warnings = []
+        self._satuan_not_found = False
+        self._satuan_not_found_label = ""
         filled: list[str] = []
         current_field: str | None = None
+        action_type = str(item.get("action_type") or "add")
 
         try:
             import uiautomation as auto
@@ -538,8 +678,11 @@ class ArkasUiaEngine(ArkasUiaBase):
                 self.check_abort()
                 window = self.find_arkas_window()
                 hwnd = self._bring_to_front(window)
-                form_root = self._resolve_form_root(window)
-                self.assert_form_ready(form_root)
+                if auto_open_modal:
+                    form_root = self._ensure_rkas_modal_open(window, hwnd, action_type)
+                else:
+                    form_root = self._resolve_form_root(window)
+                    self.assert_form_ready(form_root)
 
                 for field_key in fields:
                     current_field = field_key
@@ -558,12 +701,43 @@ class ArkasUiaEngine(ArkasUiaBase):
                         self._fill_months(form_root, window, hwnd, item, selected_months)
                     filled.append(field_key)
 
+                if auto_submit:
+                    if self._satuan_not_found:
+                        lbl = self._satuan_not_found_label or str(item.get("satuan") or "-")
+                        return FillReport(
+                            success=False,
+                            status="manual_required",
+                            message=(
+                                f"Satuan '{lbl}' tidak ditemukan di dropdown ARKAS — "
+                                "silakan pilih Satuan manual di ARKAS lalu klik Simpan."
+                            ),
+                            filled_fields=filled,
+                            stopped_at_field="bulan",
+                            warnings=list(self._last_warnings),
+                        )
+                    current_field = "submit"
+                    self._submit_and_confirm_close(form_root, window, hwnd)
+                    filled.append("submit")
+
+            if auto_submit:
+                msg = "Tersimpan otomatis di ARKAS."
+                if self._last_warnings:
+                    msg = "Tersimpan otomatis (catatan: " + " ".join(self._last_warnings) + ")"
+                return FillReport(
+                    success=True,
+                    status="saved",
+                    message=msg,
+                    filled_fields=filled,
+                    warnings=list(self._last_warnings),
+                )
+
             if self._last_warnings:
                 return FillReport(
                     success=True,
                     status="filled",
                     message="Form terisi (perlu cek manual): " + " ".join(self._last_warnings),
                     filled_fields=filled,
+                    warnings=list(self._last_warnings),
                 )
 
             return FillReport(
@@ -604,6 +778,14 @@ class ArkasUiaEngine(ArkasUiaBase):
                 filled_fields=filled,
                 stopped_at_field=current_field,
             )
+        except FormSubmitError as exc:
+            return FillReport(
+                success=False,
+                status="error",
+                message=str(exc),
+                filled_fields=filled,
+                stopped_at_field="submit",
+            )
         except AutofillError as exc:
             return FillReport(
                 success=False,
@@ -621,8 +803,15 @@ class ArkasUiaEngine(ArkasUiaBase):
                 stopped_at_field=current_field,
             )
 
-    def fill_item(self, item: dict[str, Any], selected_months: list[dict[str, Any]] | None = None) -> FillReport:
-        """Mengisi 1 kartu antrean RKAS ke form ARKAS 4 dan selalu berhenti sebelum Simpan."""
+    def fill_item(
+        self,
+        item: dict[str, Any],
+        selected_months: list[dict[str, Any]] | None = None,
+        *,
+        auto_open_modal: bool = True,
+        auto_submit: bool = True,
+    ) -> FillReport:
+        """Mengisi 1 kartu antrean RKAS ke form ARKAS 4 (opsional auto-open modal & auto-simpan)."""
         action_type = str(item.get("action_type") or "add")
         if action_type == "delete":
             return FillReport(
@@ -640,7 +829,13 @@ class ArkasUiaEngine(ArkasUiaBase):
         else:
             fields = ["kegiatan", "rekening", "uraian", "harga_satuan", "bulan"]
 
-        return self._run_field_sequence(fields, item, months)
+        return self._run_field_sequence(
+            fields,
+            item,
+            months,
+            auto_open_modal=auto_open_modal,
+            auto_submit=auto_submit,
+        )
 
     def fill_single_field(
         self,
@@ -648,7 +843,7 @@ class ArkasUiaEngine(ArkasUiaBase):
         item: dict[str, Any],
         selected_months: list[dict[str, Any]] | None = None,
     ) -> FillReport:
-        """Mengisi satu field spesifik (fallback tombol 'Isi Per Field')."""
+        """Mengisi satu field spesifik (fallback tombol 'Isi Per Field' — selalu tanpa auto-open & tanpa auto-simpan)."""
         if str(item.get("action_type") or "add") == "delete":
             return FillReport(
                 success=False,
@@ -662,4 +857,10 @@ class ArkasUiaEngine(ArkasUiaBase):
                 message=f"Field '{field_key}' tidak dikenal.",
             )
         months = selected_months if selected_months is not None else list(item.get("alokasi_bulanan") or [])
-        return self._run_field_sequence([field_key], item, months)
+        return self._run_field_sequence(
+            [field_key],
+            item,
+            months,
+            auto_open_modal=False,
+            auto_submit=False,
+        )

@@ -33,6 +33,16 @@ const IconPbdArkas = () => (
     </svg>
 );
 
+const IconCanvas = () => (
+    <svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2 3h20" />
+        <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" />
+        <path d="m7 21 5-5 5 5" />
+        <path d="M8 10h2v2H8z" />
+        <path d="M12 7h4v5h-4z" />
+    </svg>
+);
+
 const NavLink = ({ href, active, children, icon, isSidebarOpen = true, badge }: NavLinkProps) => (
     <Link
         href={href}
@@ -125,6 +135,7 @@ export default function Sidebar({
         canModule('dashboard') ||
         canModule('pbd_arkas') ||
         canModule('sarpras') ||
+        canModule('canvas') ||
         canModule('penganggaran') ||
         canModule('penatausahaan') ||
         canModule('sts') ||
@@ -266,6 +277,18 @@ export default function Sidebar({
                                 }
                             >
                                 Sarpras &amp; KIR
+                            </NavLink>
+                        )}
+
+                        {canModule('canvas') && (
+                            <NavLink
+                                href={route('canvas.index')}
+                                active={route().current('canvas.*')}
+                                isSidebarOpen={isOpen}
+                                icon={<IconCanvas />}
+                                badge="LIVE"
+                            >
+                                Canvas
                             </NavLink>
                         )}
 

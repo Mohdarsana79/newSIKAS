@@ -48,13 +48,18 @@ class ElementNotFoundError(AutofillError):
     """Elemen UI target tidak ditemukan di form ARKAS."""
 
 
+class FormSubmitError(AutofillError):
+    """Tombol Simpan gagal diklik, tetap nonaktif, atau modal ARKAS gagal tertutup."""
+
+
 @dataclass
 class FillReport:
     success: bool
-    status: Literal["filled", "manual_required", "aborted", "blocked", "error"]
+    status: Literal["saved", "filled", "manual_required", "aborted", "blocked", "error"]
     message: str
     filled_fields: list[str] = field(default_factory=list)
     stopped_at_field: str | None = None
+    warnings: list[str] = field(default_factory=list)
 
 
 def _is_escape_pressed() -> bool:
@@ -479,6 +484,31 @@ class ArkasUiaBase:
                 control.GetInvokePattern().Invoke()
             except Exception as exc:
                 raise ElementNotFoundError(f"Gagal mengklik elemen '{getattr(control, 'Name', '')}': {exc}") from exc
+
+    def _click_explicit_submit(self, control: Any, hwnd: int) -> None:
+        """
+        Mengklik tombol Simpan RKAS secara eksplisit (khusus alur Auto-Simpan RKAS).
+        Tetap memblokir tombol destruktif/batal agar tidak pernah salah klik Hapus/Batal.
+        """
+        self.check_abort()
+        self.assert_arkas_focused(hwnd)
+
+        destructive_labels = ["hapus", "ya, hapus", "button-cancel", "batal", "tutup"]
+        name = str(getattr(control, "Name", "") or "")
+        auto_id = str(getattr(control, "AutomationId", "") or "")
+        if is_forbidden_button(name, destructive_labels) or is_forbidden_button(auto_id, destructive_labels):
+            label = name or auto_id
+            raise ForbiddenActionError(
+                f"Aksi simpan diblokir oleh safety guardrail: tombol '{label}' termasuk tombol destruktif/batal."
+            )
+
+        try:
+            control.Click(simulateMove=False)
+        except Exception:
+            try:
+                control.GetInvokePattern().Invoke()
+            except Exception as exc:
+                raise FormSubmitError(f"Gagal mengklik tombol Simpan '{name or auto_id}': {exc}") from exc
 
     def _type_or_paste(self, control: Any, text: str, hwnd: int, left_biased: bool = False) -> None:
         import pyperclip

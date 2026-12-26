@@ -714,6 +714,16 @@ export default function Bku({
         );
     }, [kegiatanCards, isEditMode, originalEditVolumesByCard]);
 
+    const hasHargaSatuanError = useMemo(() => {
+        return kegiatanCards.some((card) =>
+            card.items.some(
+                (item) =>
+                    !Number.isFinite(Number(item.harga_satuan)) ||
+                    Number(item.harga_satuan) <= 0,
+            ),
+        );
+    }, [kegiatanCards]);
+
     const totalSelectedItemsCount = useMemo(
         () => kegiatanCards.reduce((sum, card) => sum + card.items.length, 0),
         [kegiatanCards],
@@ -771,15 +781,17 @@ export default function Bku({
                 let newItems = [...c.items];
                 if (isChecked) {
                     if (!newItems.some((i) => Number(i.rkas_id) === Number(rkasItem.id))) {
+                        const rkasHarga = Number(rkasItem.harga_satuan) || 0;
+                        const rkasVol = Number(rkasItem.sisa_volume) || 0;
                         newItems.push({
                             rkas_id: rkasItem.id,
                             uraian: rkasItem.uraian,
                             uraian_arkas: rkasItem.uraian_arkas || '',
-                            volume: rkasItem.sisa_volume || 0,
-                            sisa_volume_limit: rkasItem.sisa_volume || 0,
+                            volume: rkasVol,
+                            sisa_volume_limit: rkasVol,
                             satuan: rkasItem.satuan,
-                            harga_satuan: rkasItem.harga_satuan,
-                            total: (rkasItem.sisa_volume || 0) * rkasItem.harga_satuan,
+                            harga_satuan: rkasHarga,
+                            total: rkasVol * rkasHarga,
                             kegiatan_id: c.kegiatan_id,
                             rekening_id: c.rekening_id,
                         });
@@ -802,15 +814,17 @@ export default function Bku({
                 if (isChecked) {
                     visibleItems.forEach((item) => {
                         if (!newItems.some((i) => Number(i.rkas_id) === Number(item.id))) {
+                            const rkasHarga = Number(item.harga_satuan) || 0;
+                            const rkasVol = Number(item.sisa_volume) || 0;
                             newItems.push({
                                 rkas_id: item.id,
                                 uraian: item.uraian,
                                 uraian_arkas: item.uraian_arkas || '',
-                                volume: item.sisa_volume || 0,
-                                sisa_volume_limit: item.sisa_volume || 0,
+                                volume: rkasVol,
+                                sisa_volume_limit: rkasVol,
                                 satuan: item.satuan,
-                                harga_satuan: item.harga_satuan,
-                                total: (item.sisa_volume || 0) * item.harga_satuan,
+                                harga_satuan: rkasHarga,
+                                total: rkasVol * rkasHarga,
                                 kegiatan_id: c.kegiatan_id,
                                 rekening_id: c.rekening_id,
                             });
@@ -832,7 +846,33 @@ export default function Bku({
                     ...c,
                     items: c.items.map((item) =>
                         Number(item.rkas_id) === Number(rkasId)
-                            ? { ...item, volume, total: volume * item.harga_satuan }
+                            ? { ...item, volume, total: volume * (Number(item.harga_satuan) || 0) }
+                            : item,
+                    ),
+                };
+            }),
+        );
+    };
+
+    const handleUpdateCardItemHargaSatuan = (
+        cardUid: string,
+        rkasId: number,
+        hargaSatuan: number,
+    ) => {
+        const safeHarga = Number.isFinite(hargaSatuan) && hargaSatuan >= 0 ? hargaSatuan : 0;
+        setKegiatanCards((prev) =>
+            prev.map((c) => {
+                if (c.uid !== cardUid) return c;
+                return {
+                    ...c,
+                    siplah_tax_lock: null,
+                    items: c.items.map((item) =>
+                        Number(item.rkas_id) === Number(rkasId)
+                            ? {
+                                  ...item,
+                                  harga_satuan: safeHarga,
+                                  total: Number(item.volume || 0) * safeHarga,
+                              }
                             : item,
                     ),
                 };
@@ -2483,6 +2523,7 @@ export default function Bku({
                             onToggleItem={handleToggleCardItem}
                             onToggleSelectAll={handleToggleCardSelectAll}
                             onUpdateItemVolume={handleUpdateCardItemVolume}
+                            onUpdateItemHargaSatuan={handleUpdateCardItemHargaSatuan}
                             onRemoveCard={handleRemoveKegiatanCard}
                             duplicateErrorMessage={duplicateCardConflicts[card.uid] || null}
                         />
@@ -3338,11 +3379,17 @@ export default function Bku({
                                     onClick={nextStep}
                                     disabled={
                                         currentStep === 2 &&
-                                        (hasVolumeError || totalSelectedItemsCount === 0 || hasEmptyKegiatanCard)
+                                        (hasVolumeError ||
+                                            hasHargaSatuanError ||
+                                            totalSelectedItemsCount === 0 ||
+                                            hasEmptyKegiatanCard)
                                     }
                                     className={
                                         currentStep === 2 &&
-                                        (hasVolumeError || totalSelectedItemsCount === 0 || hasEmptyKegiatanCard)
+                                        (hasVolumeError ||
+                                            hasHargaSatuanError ||
+                                            totalSelectedItemsCount === 0 ||
+                                            hasEmptyKegiatanCard)
                                             ? 'cursor-not-allowed opacity-50'
                                             : ''
                                     }

@@ -78,6 +78,13 @@ class PermissionCatalog
                 'description' => 'Master ruangan, inventaris barang hybrid, Kartu Inventaris Ruangan (KIR), mutasi, stiker QR, dan usulan kebutuhan sarpras.',
                 'supports_write' => true,
             ],
+            [
+                'key' => 'canvas',
+                'label' => 'Canvas Presentasi',
+                'group' => 'Menu Utama',
+                'description' => 'Studio & panggung presentasi interaktif berbasis data live SIKAS lintas 5 varian.',
+                'supports_write' => false,
+            ],
 
             // Data Master
             [
@@ -522,6 +529,7 @@ class PermissionCatalog
             'pbd-arkas' => 'pbd_arkas',
             'api.pbd-arkas' => 'pbd_arkas',
             'sarpras' => 'sarpras',
+            'canvas' => 'canvas',
             'sekolah-profile' => 'sekolah_profile',
             'kode-kegiatan' => 'kode_kegiatan',
             'rekening-belanja' => 'rekening_belanja',

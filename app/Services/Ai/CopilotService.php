@@ -4360,7 +4360,7 @@ PROMPT;
             } else {
                 $totPerubahanT2 += $sub;
             }
-            $kodeRek = $c->rekeningBelanja?->kode_rekening ?? '';
+            $kodeRek = trim((string) ($c->rekeningBelanja?->kode_rekening ?? ''));
             if (str_starts_with($kodeRek, '5.2')) {
                 $perubahanModal += $sub;
             } else {
@@ -4374,8 +4374,7 @@ PROMPT;
             $kegUraian = $kegiatan?->uraian ?? '';
             $itemUraian = $c->uraian ?? '';
 
-            if (str_starts_with($kegKode, '05.02.') || str_starts_with($kegKode, '02.02.') || str_starts_with($kegKode, '03.02.') ||
-                stripos($subProg, 'perpustakaan') !== false || stripos($kegUraian, 'buku') !== false || stripos($kegUraian, 'perpustakaan') !== false) {
+            if (str_starts_with($kodeRek, '5.2.05.01.01.') || $kodeRek === '5.2.05.01.01') {
                 $bukuAnggaran += $sub;
             }
 

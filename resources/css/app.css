@@ -655,6 +655,14 @@ html.landing-active {
   background: rgba(100, 100, 130, 0.28);
 }
 
+.dark .sikas-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.dark .sikas-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.42);
+}
+
 /* --- Tombol ikon lembut --- */
 .sikas-icon-btn {
   display: inline-flex;
@@ -935,5 +943,348 @@ html.landing-active {
   select,
   textarea {
     font-size: max(14px, 1em);
+  }
+}
+
+/* ==========================================================================
+   SIKAS Canvas Studio & Stage (Semantic CSS — kebal stale Tailwind HMR)
+   ========================================================================== */
+
+.sikas-canvas-hero {
+  background: linear-gradient(135deg, #232238 0%, #2b2750 52%, #191829 100%);
+  color: #ffffff;
+  border-radius: 1.75rem;
+  box-shadow: 0 20px 44px -24px rgba(25, 24, 41, 0.55);
+}
+
+.dark .sikas-canvas-hero {
+  background: linear-gradient(135deg, #1b1930 0%, #252046 52%, #141223 100%);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    0 24px 52px -24px rgba(0, 0, 0, 0.85),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.sikas-canvas-cta {
+  background-color: #d8f275;
+  color: #14131f;
+  font-weight: 800;
+  transition: background-color 150ms ease, transform 150ms ease;
+}
+
+.sikas-canvas-hero,
+.sikas-canvas-workspace,
+.sikas-canvas-hud,
+.sikas-canvas-theme-aurora,
+.sikas-canvas-theme-obsidian,
+.sikas-canvas-theme-emerald,
+.sikas-canvas-print-deck,
+.sikas-canvas-font {
+  font-family: Arial, 'Helvetica Neue', Helvetica, ui-sans-serif, system-ui, sans-serif;
+}
+
+.sikas-canvas-cta:hover {
+  background-color: #c5e84e;
+}
+
+.sikas-canvas-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+@media (min-width: 1024px) {
+  .sikas-canvas-workspace {
+    grid-template-columns: 310px minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.sikas-canvas-theme-aurora {
+  background: linear-gradient(135deg, #f8f7fc 0%, #f1f4ff 55%, #f2fbe6 100%);
+  color: #0f172a;
+}
+
+.sikas-canvas-theme-aurora select option,
+.sikas-canvas-theme-aurora select optgroup {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+.sikas-canvas-theme-obsidian {
+  background-color: #0e0f1c;
+  background-image:
+    radial-gradient(48rem 28rem at 8% -6%, rgba(124, 92, 255, 0.16), transparent 62%),
+    radial-gradient(42rem 24rem at 96% 4%, rgba(163, 230, 53, 0.08), transparent 60%),
+    linear-gradient(135deg, #0e0f1c 0%, #171530 55%, #101626 100%);
+  color: #f1f5f9;
+}
+
+.sikas-canvas-theme-obsidian select option,
+.sikas-canvas-theme-obsidian select optgroup {
+  background-color: #161428;
+  color: #f1f5f9;
+}
+
+.sikas-canvas-theme-obsidian .text-emerald-600 {
+  color: #34d399;
+}
+
+.sikas-canvas-theme-obsidian .text-rose-600 {
+  color: #fb7185;
+}
+
+.sikas-canvas-theme-obsidian .text-lime-700 {
+  color: #bef264;
+}
+
+.sikas-canvas-theme-obsidian .text-indigo-500 {
+  color: #818cf8;
+}
+
+.sikas-canvas-theme-emerald {
+  background: linear-gradient(135deg, #f4faf7 0%, #ebf7f1 55%, #fef9ec 100%);
+  color: #022c22;
+}
+
+.sikas-canvas-theme-emerald select option,
+.sikas-canvas-theme-emerald select optgroup {
+  background-color: #ffffff;
+  color: #022c22;
+}
+
+.sikas-canvas-hud {
+  background: rgba(25, 24, 38, 0.92);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* --- Executive Report Table (Kertas Kerja Resmi Summary.tsx) --- */
+.sikas-report-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-family: Arial, 'Helvetica Neue', Helvetica, ui-sans-serif, system-ui, sans-serif;
+}
+
+.sikas-report-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 25;
+}
+
+.sikas-report-table thead th {
+  position: static;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+  padding: 0.55rem 0.6rem;
+  border-bottom: 1px solid rgba(100, 116, 139, 0.28);
+  border-right: 1px solid rgba(100, 116, 139, 0.16);
+}
+
+.sikas-report-table tbody td {
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 0.48rem 0.6rem;
+  border-bottom: 1px solid rgba(100, 116, 139, 0.16);
+  border-right: 1px solid rgba(100, 116, 139, 0.1);
+  vertical-align: middle;
+}
+
+.sikas-report-table .font-mono {
+  font-family: Arial, 'Helvetica Neue', Helvetica, ui-sans-serif, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.sikas-canvas-theme-aurora .sikas-report-table thead,
+.sikas-canvas-theme-aurora .sikas-report-table thead th,
+.sikas-canvas-theme-aurora table thead.sticky,
+.sikas-canvas-theme-aurora table thead.sticky th {
+  background-color: #eef2f7;
+  color: #1e293b;
+}
+
+.sikas-canvas-theme-aurora .sikas-report-table thead {
+  box-shadow: 0 1px 0 rgba(100, 116, 139, 0.25);
+}
+
+.sikas-canvas-theme-aurora .sikas-report-table tfoot td {
+  background-color: #eef2f7;
+  color: #0f172a;
+}
+
+.sikas-canvas-theme-obsidian .sikas-report-table thead,
+.sikas-canvas-theme-obsidian .sikas-report-table thead th,
+.sikas-canvas-theme-obsidian table thead.sticky,
+.sikas-canvas-theme-obsidian table thead.sticky th {
+  background-color: #1c1a33;
+  color: #f1f5f9;
+}
+
+.sikas-canvas-theme-obsidian .sikas-report-table thead {
+  box-shadow: 0 1px 0 rgba(148, 163, 184, 0.22);
+}
+
+.sikas-canvas-theme-emerald .sikas-report-table thead,
+.sikas-canvas-theme-emerald .sikas-report-table thead th,
+.sikas-canvas-theme-emerald table thead.sticky,
+.sikas-canvas-theme-emerald table thead.sticky th {
+  background-color: #e3f2eb;
+  color: #022c22;
+}
+
+.sikas-canvas-theme-emerald .sikas-report-table thead {
+  box-shadow: 0 1px 0 rgba(6, 95, 70, 0.2);
+}
+
+.sikas-canvas-theme-emerald .sikas-report-table tfoot td {
+  background-color: #e3f2eb;
+  color: #022c22;
+}
+
+.sikas-report-row-program {
+  background-color: rgba(251, 146, 60, 0.22);
+}
+
+.sikas-report-row-sub {
+  background-color: rgba(52, 211, 153, 0.18);
+}
+
+.sikas-report-row-uraian {
+  background-color: rgba(45, 212, 191, 0.14);
+}
+
+.sikas-canvas-theme-obsidian .sikas-report-table thead th,
+.sikas-canvas-theme-obsidian .sikas-report-table tbody td,
+.sikas-canvas-theme-obsidian .sikas-report-table tfoot td {
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+.sikas-canvas-theme-obsidian .sikas-report-table tfoot td {
+  background-color: #1c1a33;
+  color: #f8fafc;
+}
+
+.sikas-canvas-theme-obsidian .sikas-report-row-program {
+  background-color: rgba(245, 158, 11, 0.18);
+}
+
+.sikas-canvas-theme-obsidian .sikas-report-row-sub {
+  background-color: rgba(16, 185, 129, 0.15);
+}
+
+.sikas-canvas-theme-obsidian .sikas-report-row-uraian {
+  background-color: rgba(45, 212, 191, 0.12);
+}
+
+.sikas-canvas-theme-emerald .sikas-report-row-program {
+  background-color: rgba(217, 119, 6, 0.18);
+}
+
+.sikas-canvas-theme-emerald .sikas-report-row-sub {
+  background-color: rgba(4, 120, 87, 0.14);
+}
+
+.sikas-canvas-theme-emerald .sikas-report-row-uraian {
+  background-color: rgba(13, 148, 136, 0.11);
+}
+
+/* Staging off-screen agar ApexCharts mengukur dimensi asli 16:9 sebelum dialog cetak dibuka */
+.sikas-canvas-print-deck {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  width: 1280px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.sikas-canvas-print-deck * {
+  animation: none !important;
+  transition: none !important;
+}
+
+.sikas-canvas-print-deck .canvas-print-slide {
+  width: 1280px;
+  height: 720px;
+  box-sizing: border-box;
+}
+
+.sikas-canvas-print-deck .canvas-print-slide.canvas-print-slide-flow {
+  height: auto;
+  min-height: 720px;
+}
+
+@media print {
+  body.sikas-canvas-printing > *:not(.sikas-canvas-print-deck) {
+    display: none !important;
+  }
+
+  body.sikas-canvas-printing {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .sikas-canvas-print-deck {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    opacity: 1 !important;
+    pointer-events: auto !important;
+    z-index: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .canvas-print-slide {
+    width: 13.333in;
+    height: 7.5in;
+    page-break-after: always;
+    break-after: page;
+    overflow: hidden;
+    box-sizing: border-box;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .canvas-print-slide.canvas-print-slide-flow {
+    height: auto !important;
+    min-height: 7.5in;
+    overflow: visible !important;
+  }
+
+  .canvas-print-slide.canvas-print-slide-flow .sikas-scroll,
+  .canvas-print-slide.canvas-print-slide-flow [class*="overflow-auto"],
+  .canvas-print-slide.canvas-print-slide-flow [class*="overflow-y-auto"],
+  .canvas-print-slide.canvas-print-slide-flow [class*="overflow-hidden"] {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+  }
+
+  .canvas-print-slide.canvas-print-slide-flow table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .canvas-print-slide.canvas-print-slide-flow table thead {
+    display: table-header-group;
+    position: static !important;
+  }
+
+  .canvas-print-slide.canvas-print-slide-flow table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .canvas-print-slide:last-child {
+    page-break-after: auto;
+    break-after: auto;
   }
 }

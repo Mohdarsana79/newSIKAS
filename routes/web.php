@@ -7,6 +7,7 @@ use App\Http\Controllers\ArkasAgentController;
 use App\Http\Controllers\ArkasBkuAutofillController;
 use App\Http\Controllers\ArkasRkasAutofillController;
 use App\Http\Controllers\BapController;
+use App\Http\Controllers\CanvasController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DatabaseController;
 use App\Http\Controllers\KwitansiTemplateController;
@@ -337,6 +338,11 @@ Route::middleware('auth')->group(function () {
         Route::get('/export/inventaris', [SarprasExportController::class, 'exportInventaris'])->name('export.inventaris');
         Route::get('/export/kebutuhan', [SarprasExportController::class, 'exportKebutuhan'])->name('export.kebutuhan');
         Route::get('/export/qr-labels', [SarprasExportController::class, 'exportQrLabels'])->name('export.qr-labels');
+    });
+
+    Route::prefix('canvas')->name('canvas.')->group(function () {
+        Route::get('/', [CanvasController::class, 'index'])->name('index');
+        Route::get('/block/{blockKey}', [CanvasController::class, 'block'])->name('block');
     });
 
     Route::prefix('api/spj-templates/{type}')

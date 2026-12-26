@@ -1825,16 +1825,11 @@ class RkasPerubahanController extends Controller
 
             Log::info('🔍 [GRAFIK_DEBUG] Total pagu anggaran: '.number_format($totalPagu, 2));
 
-            // 1. Hitung anggaran BUKU - BERDASARKAN KODE KEGIATAN
+            // 1. Hitung anggaran BUKU - BERDASARKAN KODE REKENING (5.2.05.01.01.*)
             $bukuAnggaran = ($this->RkasPerubahan)::where(VariantConfig::penganggaranFk($this->variant), $penganggaranId)
-                ->whereHas('kodeKegiatan', function ($query) {
-                    // Kode kegiatan yang terkait dengan buku
-                    $query->where('kode', 'like', '05.02.%') // Pengembangan Perpustakaan
-                        ->orWhere('kode', 'like', '02.02.%') // Kegiatan pemberdayaan perpustakaan
-                        ->orWhere('kode', 'like', '03.02.%') // Pengembangan Perpustakaan
-                        ->orWhere('sub_program', 'ilike', '%perpustakaan%')
-                        ->orWhere('uraian', 'ilike', '%buku%')
-                        ->orWhere('uraian', 'ilike', '%perpustakaan%');
+                ->whereHas('rekeningBelanja', function ($query) {
+                    $query->where('kode_rekening', 'like', '5.2.05.01.01.%')
+                        ->orWhere('kode_rekening', '5.2.05.01.01');
                 })
                 ->get()
                 ->sum(function ($item) {
@@ -1848,12 +1843,12 @@ class RkasPerubahanController extends Controller
                 ->whereHas('kodeKegiatan', function ($query) {
                     // Kode kegiatan yang terkait dengan honor/gaji
                     $query->where('kode', 'like', '07.12.%') // Pembayaran Honor
-                        ->orWhere('sub_program', 'ilike', '%honor%')
-                        ->orWhere('sub_program', 'ilike', '%gaji%')
-                        ->orWhere('uraian', 'ilike', '%honor%')
-                        ->orWhere('uraian', 'ilike', '%gaji%')
-                        ->orWhere('uraian', 'ilike', '%pembayaran%guru%')
-                        ->orWhere('uraian', 'ilike', '%pembayaran%tenaga%');
+                        ->orWhereRaw('LOWER(sub_program) LIKE ?', ['%honor%'])
+                        ->orWhereRaw('LOWER(sub_program) LIKE ?', ['%gaji%'])
+                        ->orWhereRaw('LOWER(uraian) LIKE ?', ['%honor%'])
+                        ->orWhereRaw('LOWER(uraian) LIKE ?', ['%gaji%'])
+                        ->orWhereRaw('LOWER(uraian) LIKE ?', ['%pembayaran%guru%'])
+                        ->orWhereRaw('LOWER(uraian) LIKE ?', ['%pembayaran%tenaga%']);
                 })
                 ->get()
                 ->sum(function ($item) {

@@ -4,12 +4,12 @@
         "pin_updated_at": "2026-12-21T17:48:08+00:00",
         "token_hash": null,
         "token_created_at": null,
-        "helper_token_hash": null,
-        "helper_token_created_at": null,
+        "helper_token_hash": "61168b63ec4e7240e6ea8e96deefbb46e9ad451a01732ad4ff678572e252ac38",
+        "helper_token_created_at": "2026-12-25T15:41:09+00:00",
         "pairing_code_hash": null,
         "pairing_expires_at": null,
-        "helper_token_encrypted": null,
-        "helper_token_preview": null
+        "helper_token_encrypted": "eyJpdiI6IjNEZzF4enZjbGdqTFZzdFoxNEJvQWc9PSIsInZhbHVlIjoiTjVCWTJES2dGbXNCaVQ3eFowOU54MGJibWlRd0pLTzhIV29MRS9TdEVPbHN3a0pMRWNiampNYmhXbkNONTNITUhCZ1BwWEplL3ZqNmtIU1J0KzF5ZktJWjduNlhsT0J6eWo2cUc1ck96YTg9IiwibWFjIjoiYmVlYzdjNDgwMGU3NzRlMzJlNjk0OWFmZjFkOWY1NjhlNGE2NzhjNGFiNzgzNjRlZTY1NWEwMzg4NjQ3ZmU5YyIsInRhZyI6IiJ9",
+        "helper_token_preview": "de22ad73\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022a7369f"
     },
     "active_mode": "local"
 }

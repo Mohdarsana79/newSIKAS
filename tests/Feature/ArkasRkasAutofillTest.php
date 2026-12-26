@@ -604,7 +604,7 @@ class ArkasRkasAutofillTest extends TestCase
         $res = $this->getJson('/arkas-agent/rkas/profile?arkas_version=../../etc/passwd', $creds['headers_helper'])
             ->assertOk()
             ->assertJsonPath('arkas_version', '4.3.3')
-            ->assertJsonPath('profile_version', '2.3.0');
+            ->assertJsonPath('profile_version', '2.4.0');
 
         $this->assertContains('button-submit', $res->json('forbidden_button_labels'));
     }

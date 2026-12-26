@@ -1,7 +1,7 @@
 {
-  "profile_version": "2.3.0",
+  "profile_version": "2.4.0",
   "arkas_version": "4.3.3",
-  "updated_at": "2026-12-22",
+  "updated_at": "2026-12-25",
   "window": {
     "title_contains": ["ARKAS"],
     "process_name_contains": ["arkas_desktop"],
@@ -57,6 +57,14 @@
     "satuan_input": {
       "control_type": "EditControl",
       "automation_id_template": "anggaran_bulan.{index}.satuan"
+    },
+    "tambah_kegiatan_button": {
+      "control_type": "ButtonControl",
+      "name_contains": ["Tambah Kegiatan"]
+    },
+    "rkas_submit_button": {
+      "control_type": "ButtonControl",
+      "name_contains": ["button-submit", "Masukkan ke Anggaran", "Simpan"]
     }
   },
   "bku": {
@@ -161,7 +169,10 @@
       "dropdown_wait": 2500,
       "wait_enabled": 3000,
       "poll_interval": 150,
-      "after_select": 300
+      "after_select": 300,
+      "modal_open_wait": 4500,
+      "modal_close_wait": 6000,
+      "between_items": 600
     },
     "slow": {
       "after_focus": 250,
@@ -169,7 +180,10 @@
       "dropdown_wait": 5000,
       "wait_enabled": 6000,
       "poll_interval": 250,
-      "after_select": 500
+      "after_select": 500,
+      "modal_open_wait": 7000,
+      "modal_close_wait": 9000,
+      "between_items": 1000
     }
   }
 }

@@ -860,4 +860,87 @@ class BkuMultiKegiatanTest extends TestCase
                 )
             );
     }
+
+    public function test_store_and_update_bku_persists_custom_harga_satuan_different_from_rkas(): void
+    {
+        // RKAS A1 memiliki harga_satuan rencana 250.000; realisasi diubah ke 275.000 x 2 = 550.000
+        $this->actingAs($this->bendahara)->post(route('bku.store'), [
+            'penganggaran_id' => $this->penganggaran->id,
+            'bulan' => 'Februari',
+            'tanggal_nota' => '2026-02-12',
+            'jenis_transaksi' => 'non-tunai',
+            'nomor_nota' => 'BPU-HARGA-01',
+            'nama_toko' => 'Toko Uji Harga',
+            'alamat_toko' => 'Jl. Uji Harga No. 1',
+            'kegiatan_entries' => [
+                [
+                    'kegiatan_id' => $this->kegiatanA->id,
+                    'rekening_id' => $this->rekening1->id,
+                    'uraian_items' => [
+                        [
+                            'id' => $this->rkasA1->id,
+                            'uraian_text' => $this->rkasA1->uraian,
+                            'satuan' => $this->rkasA1->satuan,
+                            'volume' => 2,
+                            'harga_satuan' => 275000,
+                            'jumlah_belanja' => 550000,
+                            'kegiatan_id' => $this->kegiatanA->id,
+                            'rekening_id' => $this->rekening1->id,
+                        ],
+                    ],
+                ],
+            ],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $bku = BukuKasUmum::where('id_transaksi', 'BPU-HARGA-01')->firstOrFail();
+        $this->assertEquals(550000, (float) $bku->dibelanjakan);
+        $this->assertEquals(550000, (float) $bku->total_transaksi_kotor);
+
+        $detail = $bku->uraianDetails()->firstOrFail();
+        $this->assertEquals($this->rkasA1->id, (int) $detail->rkas_id);
+        $this->assertEquals(275000, (float) $detail->harga_satuan);
+        $this->assertEquals(2, (float) $detail->volume);
+        $this->assertEquals(550000, (float) $detail->jumlah);
+
+        // Update pembelanjaan: ubah harga_satuan ke 200.000 x 2 = 400.000
+        $this->actingAs($this->bendahara)->put(route('bku.update', $bku->id), [
+            'penganggaran_id' => $this->penganggaran->id,
+            'bulan' => 'Februari',
+            'tanggal_nota' => '2026-02-12',
+            'jenis_transaksi' => 'non-tunai',
+            'nomor_nota' => 'BPU-HARGA-01',
+            'nama_toko' => 'Toko Uji Harga',
+            'alamat_toko' => 'Jl. Uji Harga No. 1',
+            'sibling_bku_ids' => [$bku->id],
+            'kegiatan_entries' => [
+                [
+                    'bku_id' => $bku->id,
+                    'kegiatan_id' => $this->kegiatanA->id,
+                    'rekening_id' => $this->rekening1->id,
+                    'uraian_items' => [
+                        [
+                            'id' => $this->rkasA1->id,
+                            'uraian_text' => $this->rkasA1->uraian,
+                            'satuan' => $this->rkasA1->satuan,
+                            'volume' => 2,
+                            'harga_satuan' => 200000,
+                            'jumlah_belanja' => 400000,
+                            'kegiatan_id' => $this->kegiatanA->id,
+                            'rekening_id' => $this->rekening1->id,
+                        ],
+                    ],
+                ],
+            ],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $bku->refresh();
+        $this->assertEquals(400000, (float) $bku->dibelanjakan);
+        $this->assertEquals(400000, (float) $bku->total_transaksi_kotor);
+
+        $detailUpdated = $bku->uraianDetails()->firstOrFail();
+        $this->assertEquals($this->rkasA1->id, (int) $detailUpdated->rkas_id);
+        $this->assertEquals(200000, (float) $detailUpdated->harga_satuan);
+        $this->assertEquals(2, (float) $detailUpdated->volume);
+        $this->assertEquals(400000, (float) $detailUpdated->jumlah);
+    }
 }

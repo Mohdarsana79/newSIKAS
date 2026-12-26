@@ -23,15 +23,63 @@ from table_widget import ColumnSpec, QueueTableWidget
 from uia_base import FillReport
 
 BKU_TABLE_COLUMNS: list[ColumnSpec] = [
-    ("no", "No", 38, "center", False),
+    ("no", "No", 42, "center", False),
     ("jenis", "Jenis", 74, "center", False),
-    ("tanggal", "Tanggal", 96, "w", False),
+    ("tanggal", "Tanggal", 104, "w", False),
     ("pihak", "Toko / Penerima", 190, "w", True),
-    ("uraian", "Uraian / NTPN", 240, "w", True),
-    ("metode", "Metode", 80, "center", False),
-    ("nominal", "Nominal", 105, "e", False),
-    ("status", "Status", 82, "center", False),
+    ("uraian", "Uraian / NTPN", 260, "w", True),
+    ("metode", "Metode", 82, "center", False),
+    ("nominal", "Nominal", 114, "e", False),
+    ("status", "Status", 78, "center", False),
 ]
+
+BKU_COMPACT_COLUMNS = ["no", "uraian", "nominal", "status"]
+BKU_WIDE_COLUMNS = ["no", "uraian", "pihak", "tanggal", "jenis", "metode", "nominal", "status"]
+BKU_COMPACT_WIDTHS = {"no": 34, "nominal": 96, "status": 64}
+
+
+def _format_bku_tooltip(item: dict[str, Any]) -> str:
+    etype = str(item.get("entry_type") or "belanja")
+    e_label, _e_color = ENTRY_BADGE.get(etype, ("KAS", "#64748b"))
+    p_label, _p_color = STATUS_BADGE.get(str(item.get("progress_status") or "pending"), ("BELUM", "#64748b"))
+    nominal_text = _fmt_rupiah(item.get("nominal"))
+
+    nama_toko = str(item.get("nama_toko") or "").strip()
+    nama_penerima = str(item.get("nama_penerima_pembayaran") or "").strip()
+    pihak_text = nama_toko or (f"{nama_penerima} (Perorangan)" if nama_penerima else "")
+
+    lines: list[str] = []
+    if etype == "lapor_pajak":
+        ntpn_text = str(item.get("ntpn") or "-")
+        tgl_lapor = str(item.get("tanggal_label") or item.get("tanggal") or "-")
+        tgl_trx = str(item.get("tanggal_transaksi_label") or "")
+        lines.append(f"Uraian: Lapor {tgl_lapor} • NTPN: {ntpn_text}")
+        if pihak_text:
+            lines.append(f"Toko / Penerima: {pihak_text}")
+        if tgl_trx and tgl_trx != tgl_lapor:
+            lines.append(f"Tgl Transaksi: {tgl_trx}")
+        else:
+            lines.append(f"Tanggal: {tgl_lapor}")
+        lines.append(f"Nominal: {nominal_text}  |  {e_label}  |  {p_label}")
+    elif etype == "belanja":
+        uraian_text = str(item.get("uraian") or "-")
+        tgl_text = str(item.get("tanggal_label") or item.get("tanggal") or "-")
+        metode_text = "NON-TUNAI" if "non" in str(item.get("jenis_transaksi") or "").lower() else "TUNAI"
+        lines.append(f"Uraian: {uraian_text}")
+        if pihak_text:
+            lines.append(f"Toko / Penerima: {pihak_text}")
+        lines.append(f"Tanggal: {tgl_text}")
+        lines.append(f"Nominal: {nominal_text}  |  {e_label}  |  {metode_text}  |  {p_label}")
+    else:
+        uraian_text = str(item.get("uraian") or "-")
+        tgl_text = str(item.get("tanggal_label") or item.get("tanggal") or "-")
+        lines.append(f"Uraian: {uraian_text}")
+        if pihak_text:
+            lines.append(f"Toko / Penerima: {pihak_text}")
+        lines.append(f"Tanggal: {tgl_text}")
+        lines.append(f"Nominal: {nominal_text}  |  {e_label}  |  {p_label}")
+
+    return "\n".join(lines)
 
 ENTRY_BADGE = {
     "penerimaan": ("TERIMA", "#0284c7"),
@@ -198,6 +246,10 @@ class BkuPanel(ctk.CTkFrame):
             columns=BKU_TABLE_COLUMNS,
             on_select=self._on_table_select,
             style_prefix="Bku",
+            compact_columns=BKU_COMPACT_COLUMNS,
+            wide_columns=BKU_WIDE_COLUMNS,
+            compact_widths=BKU_COMPACT_WIDTHS,
+            tooltip_formatter=_format_bku_tooltip,
         )
         self.queue_table.grid(row=2, column=0, sticky="nsew", pady=(0, 4))
         self.list_frame = self.queue_table
